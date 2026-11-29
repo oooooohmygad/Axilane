@@ -209,11 +209,11 @@ struct ZxMeterDetailView: View {
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.label)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                    metric("总电压", snap?.totalVoltage.map { String(format: "%.2f", $0) }, "V")
-                    metric("充电电流", snap?.chargeCurrent.map { String(format: "%.1f", $0) }, "A")
-                    metric("放电电流", snap?.dischargeCurrent.map { String(format: "%.1f", $0) }, "A")
+                    metric("总电压", snap.map { String(format: "%.2f", $0.totalVoltage) }, "V")
+                    metric("充电电流", snap.map { String(format: "%.1f", $0.chargeCurrent) }, "A")
+                    metric("放电电流", snap.map { String(format: "%.1f", $0.dischargeCurrent) }, "A")
                     metric("温度", snap.flatMap { $0.temperature != 0 ? "\($0.temperature)" : nil }, "°C")
-                    metric("平均单串电压", snap?.avgCellVoltage.map { String(format: "%.3f", $0) }, "V")
+                    metric("平均单串电压", snap.map { String(format: "%.3f", $0.avgCellVoltage) }, "V")
                     metric("保护板", snap?.protectionBoard, nil)
                 }
             }

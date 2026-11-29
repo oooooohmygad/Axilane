@@ -125,7 +125,9 @@ final class DashcamStore: ObservableObject {
         Task {
             async let batteryResult = self.command(8013)
             async let recordResult = self.command(3014)
-            let (batteryRes, recordRes) = await (batteryResult, recordResult)
+            let (batteryPair, recordPair) = await (batteryResult, recordResult)
+            let (batteryRes, _) = batteryPair
+            let (recordRes, _) = recordPair
             if batteryRes.ok, let value = batteryRes.intValue(from: ["Battery", "Value", "Percent"]) {
                 battery = value
             }

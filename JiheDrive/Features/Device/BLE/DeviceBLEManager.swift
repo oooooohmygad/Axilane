@@ -597,6 +597,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             preferred = "FFE2"
         case .meterBlueBabe:
             preferred = "FFE2"
+        case .dashcam:
+            // 记录仪是 WiFi 设备，不会经蓝牙扫描连上；仅补穷举分支
+            preferred = "FFE1"
         }
         if let exact = session.characteristics[preferred] { return exact }
         if let notify = session.activeNotify, let chars = notify.service?.characteristics {

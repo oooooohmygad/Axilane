@@ -217,9 +217,17 @@ enum BlueBabeMeterProtocol {
 
     private static func value(_ hex: String, places: Int, signed: Bool) -> Double {
         let raw = uint(hex)
-        if signed, let intRaw = UInt64(hex, radix: 16) {
-            let bits = UInt64(hex.count * 4)
-            let adjusted = intRaw >= (1 << (bits - 1)) ? intRaw - (1 << bits) : Int64(intRaw)
+        if signed {
+            // 按位宽做补码有符号换算（8/16/32/64 位十六进制字段）
+            let width = Int(hex.count * 4)
+            let adjusted: Int64
+            if width >= 64 {
+                adjusted = Int64(bitPattern: raw)
+            } else if raw >= (UInt64(1) << (width - 1)) {
+                adjusted = Int64(bitPattern: raw) - (Int64(1) << width)
+            } else {
+                adjusted = Int64(raw)
+            }
             return Double(adjusted) / pow(10, Double(places))
         }
         return Double(raw) / pow(10, Double(places))

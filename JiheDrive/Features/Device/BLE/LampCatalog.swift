@@ -134,8 +134,15 @@ struct LampLibraryMode: Identifiable {
     struct Visual: Equatable {
         enum Effect: Equatable { case steady, breathe, strobe, flow, rainbow }
         /// RGB 0–1 三元组，1–2 个为渐变色，5 个为彩虹全谱
+        /// （元组数组无法自动合成 Equatable，手写逐位比较）
         var stops: [(Double, Double, Double)]
         var effect: Effect
+
+        static func == (lhs: Visual, rhs: Visual) -> Bool {
+            guard lhs.effect == rhs.effect, lhs.stops.count == rhs.stops.count else { return false }
+            for (a, b) in zip(lhs.stops, rhs.stops) where a != b { return false }
+            return true
+        }
     }
 
     /// 名称 → 主色/灯效推断（英文原名与中文名都参与匹配）

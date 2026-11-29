@@ -93,9 +93,10 @@ final class DashcamLiveDecoder {
         guard !starts.isEmpty else { return }
         for (ordinal, start) in starts.enumerated() {
             // NAL 数据止于下一个起始码的开头
+            let begin = start.pos
             let end = ordinal + 1 < starts.count ? starts[ordinal + 1].pos - starts[ordinal + 1].sc : bytes.count
-            guard start < end else { continue }
-            let nal = Data(bytes[start..<end])
+            guard begin < end else { continue }
+            let nal = Data(bytes[begin..<end])
             let nalType = nal.first! & 0x1F
             switch nalType {
             case 7: if sps != nal { sps = nal; formatDirty = true }
