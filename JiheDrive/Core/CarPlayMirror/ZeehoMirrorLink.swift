@@ -252,14 +252,15 @@ final class ZeehoMirrorLink {
             // 主动向仪表发起投屏请求
             currentState = .announcing
             // 投屏探测：每次尝试新建连接、4 次间隔 1.2s、JSON sortedKeys。
-            // 4 次做成诊断矩阵：官方极核 App 安卓包名是 com.cfmoto（春风动力），
-            // 新固件若校验 packageName/phoneType，旧矩阵（自家包名）会被仪表无声掐断。
-            // 命中即记录是哪组参数，日志据此收敛后续版本。
+            // 第 1 组直接照抄实测可用的安卓投屏实现（StreamSession.probeOnce）：
+            // phoneType=Android + packageName=com.motexaqixing.app.beta（官方 Beta 包名，
+            // 仪表 10930 / client-info 白名单值），帧格式与安卓 CastWire.writeControl 逐字节一致
+            // （16 字节 LE 头 + xor 校验 + seq=0）。后续组做兼容兜底。
             let ownPackage = Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive"
             let probeVariants: [(phoneType: String, packageName: String, tag: String)] = [
-                ("iOS", "com.cfmoto", "iOS+官方包名"),
+                ("Android", "com.motexaqixing.app.beta", "Android+官方Beta包名（安卓实测可用）"),
+                ("iOS", "com.motexaqixing.app.beta", "iOS+官方Beta包名"),
                 ("Android", "com.cfmoto", "Android+官方包名"),
-                ("Android", ownPackage, "Android+自家包名"),
                 ("iOS", ownPackage, "iOS+自家包名（参考实测路径）"),
             ]
             var accepted = false

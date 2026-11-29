@@ -108,8 +108,9 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         let upper = trimmed.uppercased()
         // 蓝宝计量模块：BlueBabe（小程序 BLE 类 regName）
         if upper.contains("BLUEBABE") || trimmed.contains("蓝宝") { return .meterBlueBabe }
-        // zx 计量模块：XDWL 系列或 XL 前缀（小程序 mixinDeviceLink 过滤词）
-        if upper.contains("XDWL") || upper.hasPrefix("XL") { return .meterZX }
+        // zx 计量模块：对齐小程序扫描白名单 ["XDWL", "Simple", "XL", "Simpler"]
+        // Simpler-FF07 等 Simple/Simpler 系列必须放行；XL 按小程序规则只认名字前两位
+        if upper.contains("XDWL") || upper.contains("SIMPLE") || upper.hasPrefix("XL") { return .meterZX }
         // 石栏：NB- / SL-
         if upper.contains("NB-") || upper.contains("SL-") { return .shilanLight }
         // 点睛仪表：VTB_EF_ 广播前缀（小程序 utils/product.js）
