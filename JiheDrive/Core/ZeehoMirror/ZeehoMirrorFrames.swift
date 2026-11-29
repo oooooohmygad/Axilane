@@ -98,7 +98,7 @@ enum ZeehoMirrorFrame {
     // MARK: - JSON
 
     static func json(_ object: [String: Any]) throws -> Data {
-        try JSONSerialization.data(withJSONObject: object)
+        try JSONSerialization.data(withJSONObject: object, options: [.sortedKeys])
     }
 
     static func object(_ data: Data) throws -> [String: Any] {

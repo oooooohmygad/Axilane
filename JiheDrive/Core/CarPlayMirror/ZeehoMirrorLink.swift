@@ -251,44 +251,51 @@ final class ZeehoMirrorLink {
 
             // 主动向仪表发起投屏请求
             currentState = .announcing
-            let announcement: ZeehoMirrorChannel
-            do {
-                announcement = try awaitConnect(host: targetIP, port: Ports.standard.announcement, name: "仪表公告通道")
-            } catch {
-                // 直连失败：仪表不一定是 .1，按 /24 自动发现（上次成功地址优先）后重试
-                guard let found = awaitAsync({ await Self.discoverDashboard(localIP: self.localIP, log: self.log) }),
-                      let address = found else {
-                    throw CPError.timeout("未在网段内发现仪表（10930）——请确认仪表已开启投屏/互联功能，或手动填写仪表 IP")
-                }
-                targetIP = address
-                announcement = try awaitConnect(host: address, port: Ports.standard.announcement, name: "仪表公告通道")
-            }
-            defer { announcement.close() }
-            // 投屏探测（对齐参考实现：phoneType 用 Android + 失败重试 3 次）
-            let request = try ZeehoMirrorFrame.encodeControl(
-                command: 0x70000010,
-                payload: try ZeehoMirrorFrame.json([
-                    "phoneType": "Android",
-                    "packageName": Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive",
-                ]))
+            // 投屏探测（完全对齐参考实现 probe()）：每次尝试新建连接、4 次间隔 1.2s、
+            // JSON sortedKeys；仪表收到探测后直接关连接 = 上一条死通道，绝不能复用
+            let probeBody = try ZeehoMirrorFrame.json([
+                "packageName": Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive",
+                "phoneType": "Android",
+            ])
+            let request = try ZeehoMirrorFrame.encodeControl(command: 0x70000010, payload: probeBody)
             var accepted = false
             var lastProbeError: Error?
-            for attempt in 1...3 {
+            for attempt in 1...4 {
+                let announcement: ZeehoMirrorChannel
+                do {
+                    announcement = try awaitConnect(host: targetIP, port: Ports.standard.announcement,
+                                                    name: "仪表公告通道#\(attempt)")
+                } catch {
+                    lastProbeError = error
+                    log("投屏探测第 \(attempt) 次连接失败：\(error.localizedDescription)")
+                    // 直连失败：仪表不一定是 .1，按 /24 自动发现（上次成功地址优先）后继续
+                    if attempt == 1 {
+                        if let found = awaitAsync({ await Self.discoverDashboard(localIP: self.localIP, log: self.log) }),
+                           let address = found {
+                            targetIP = address
+                        }
+                    }
+                    if attempt < 4 { Thread.sleep(forTimeInterval: 1.2) }
+                    continue
+                }
                 do {
                     try awaitWrite(announcement, request)
+                    log("已发送投屏探测（\(request.count) 字节），等待仪表同意…")
                     let reply = try ZeehoMirrorFrame.decodeControl { count in
                         try awaitRead(announcement, count: count, timeout: 4)
                     }
                     guard reply.command == 0x70000011,
                           let status = try? ZeehoMirrorFrame.object(reply.payload)["status"] as? Bool, status else {
-                        throw CPError.rejected("仪表未接受 iOS 投屏请求（0x\(String(reply.command, radix: 16))）")
+                        throw CPError.rejected("仪表未同意投屏（0x\(String(reply.command, radix: 16))）")
                     }
                     accepted = true
+                    announcement.close()
                     break
                 } catch {
                     lastProbeError = error
                     log("投屏探测第 \(attempt) 次失败：\(error.localizedDescription)")
-                    if attempt < 3 { Thread.sleep(forTimeInterval: 1.2) }
+                    announcement.close()
+                    if attempt < 4 { Thread.sleep(forTimeInterval: 1.2) }
                 }
             }
             guard accepted else {
