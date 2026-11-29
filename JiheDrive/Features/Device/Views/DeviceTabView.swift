@@ -17,13 +17,11 @@ struct DeviceTabView: View {
     @ObservedObject private var blueBabeStore = BlueBabeMeterStore.shared
     @ObservedObject private var zxStore = ZxMeterStore.shared
 
-    @State private var showPowerPassword = false
     @State private var showScan = false
     @State private var showBLELogs = false
     @State private var showClearAllConfirm = false
     @State private var showDeviceSettings = false
     @State private var scanFilter: DeviceKind?
-    @State private var pendingKind: DeviceKind?
     @State private var path = NavigationPath()
 
     var body: some View {
@@ -76,20 +74,8 @@ struct DeviceTabView: View {
             .preference(key: DeviceDetailActiveKey.self, value: !path.isEmpty)
             .sheet(isPresented: $showScan) {
                 DeviceScanSheet(filter: scanFilter) { device in
-                    // 扫描页手动改分类可能绕过入口校验，进入前对大灯类再验一次 8 位密码
-                    if device.kind.requiresPowerAuth && !DeviceAuth.isVerified() {
-                        pendingKind = device.kind
-                        showPowerPassword = true
-                        return
-                    }
                     session.resetServiceAuth()
                     path.append(device.kind)
-                }
-            }
-            .sheet(isPresented: $showPowerPassword) {
-                PowerPasswordSheet {
-                    scanFilter = pendingKind
-                    showScan = true
                 }
             }
             .sheet(isPresented: $showBLELogs) { bleLogSheet }
@@ -232,6 +218,23 @@ struct DeviceTabView: View {
         .accessibilityLabel(label)
     }
 
+    /// 行车记录仪定制图标：机身 + 镜头 + 顶部支架（替代通用摄像机符号）
+    private func dashcamGlyph(color: Color) -> some View {
+        ZStack {
+            // 顶部支架：横条 + 连接颈
+            Rectangle().fill(color).frame(width: 12, height: 2.5).offset(y: -11)
+            Rectangle().fill(color).frame(width: 3, height: 4).offset(y: -8.2)
+            // 机身
+            RoundedRectangle(cornerRadius: 4.5, style: .continuous)
+                .fill(color)
+                .frame(width: 26, height: 15)
+            // 镜头（镂空感：白圈 + 色芯）
+            Circle().fill(Color.white.opacity(0.92)).frame(width: 9.5, height: 9.5)
+            Circle().fill(color).frame(width: 4.5, height: 4.5)
+        }
+        .frame(width: 24, height: 24)
+    }
+
     private func deviceCard(_ kind: DeviceKind) -> some View {
         // 记录仪走 WiFi 直连（DashcamStore），其余按蓝牙连接状态
         let connected = kind == .dashcam ? dashcamStore.isConnected : ble.isConnected(kind)
@@ -259,9 +262,13 @@ struct DeviceTabView: View {
                                     startPoint: .topLeading, endPoint: .bottomTrailing
                                 )
                             )
-                        Image(systemName: kind.icon)
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(accent)
+                        if kind == .dashcam {
+                            dashcamGlyph(color: accent)
+                        } else {
+                            Image(systemName: kind.icon)
+                                .font(.system(size: 20, weight: .semibold))
+                                .foregroundStyle(accent)
+                        }
                     }
                     .frame(width: 46, height: 46)
 
@@ -463,12 +470,6 @@ struct DeviceTabView: View {
     // MARK: - 交互
 
     private func requestScan(filter: DeviceKind?) {
-        // 石栏大灯（NB-/SL-）沿用小程序的 8 位开机密码；BMS 不需要
-        if let filter, filter.requiresPowerAuth, !DeviceAuth.isVerified() {
-            pendingKind = filter
-            showPowerPassword = true
-            return
-        }
         scanFilter = filter
         showScan = true
     }

@@ -35,6 +35,11 @@ struct MirrorView: View {
     /// 氛围光联动（写穿到 BMSOverlayConfig 持久化）
     @State private var ambientGlowMode = BMSOverlayConfig.glowMode
     @State private var ambientGlowMax = BMSOverlayConfig.glowMaxValue
+    /// 车把按键控制（音量键 → 手势 → CarPlay 页面操作）
+    @State private var handlebarEnabled = CPHandlebarSettings.enabled
+    @State private var handlebarLockOnly = CPHandlebarSettings.lockOnly
+    @State private var handlebarTargetVolume = CPHandlebarSettings.targetVolume
+    @State private var handlebarDoubleTapMs = Double(CPHandlebarSettings.doubleTapMs)
     /// 氛围光实时颜色（保护板功率/电流 → 绿→橙→红）
     private var ambientGlowColor: Color? {
         guard ambientGlowMode != .off else { return nil }
@@ -182,6 +187,7 @@ struct MirrorView: View {
     /// 回后台自动画中画
     private func handleScenePhase(_ phase: ScenePhase) {
         guard phase == .background,
+              controller.phase.isRunning,
               controller.hasVideo,
               !controller.isPictureInPictureActive,
               !showFullscreen else { return }
@@ -606,6 +612,7 @@ struct MirrorView: View {
                     wifiSetupCard
                     displayConfigCard
                     outputSettingsCard
+                    handlebarSettingsCard
                     bmsOverlaySettingsCard
                     ambientGlowCard
                 }
@@ -1153,6 +1160,83 @@ struct MirrorView: View {
                 }
 
                 startButton
+            }
+        }
+    }
+
+    // MARK: - 车把按键控制（音量键 → 手势 → CarPlay 页面操作）
+
+    /// 借鉴春风 150SCF 修改版：车机把车把按键映射成 iPhone 音量键后，
+    /// App 监听音量 ±1 判定单击/双击/长按，转发成 CarPlay 旋钮/媒体键。
+    private var handlebarSettingsCard: some View {
+        AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                settingsIconTitle("车把按键控制", icon: "hand.draw.fill", tint: Theme.indigo)
+
+                Toggle("启用车把按键控制", isOn: $handlebarEnabled)
+                    .font(Theme.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.label)
+                    .tint(Theme.brand)
+                    .onChange(of: handlebarEnabled) { _, value in
+                        controller.setHandlebarEnabled(value)
+                    }
+
+                Text("前提：手机播放音乐后连接车机，按车把按键能改变 iPhone 系统音量。默认映射：▲▼单击切换菜单、▲双击确认、▼双击主页。")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if handlebarEnabled {
+                    Toggle("仅在锁屏时接管音量键", isOn: $handlebarLockOnly)
+                        .font(Theme.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.label)
+                        .tint(Theme.brand)
+                        .onChange(of: handlebarLockOnly) { _, value in
+                            CPHandlebarSettings.lockOnly = value
+                            controller.handlebarSettingsChanged()
+                        }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("双击间隔")
+                                .font(Theme.footnote)
+                                .foregroundStyle(Theme.label)
+                            Spacer()
+                            Text("\(Int(handlebarDoubleTapMs)) ms")
+                                .font(Theme.caption.weight(.semibold))
+                                .foregroundStyle(Theme.brand)
+                        }
+                        Slider(value: $handlebarDoubleTapMs, in: 150...600, step: 25)
+                            .tint(Theme.brand)
+                            .onChange(of: handlebarDoubleTapMs) { _, value in
+                                CPHandlebarSettings.doubleTapMs = Int(value)
+                                controller.handlebarSettingsChanged()
+                            }
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("判定后目标音量")
+                                .font(Theme.footnote)
+                                .foregroundStyle(Theme.label)
+                            Spacer()
+                            Text("\(Int(handlebarTargetVolume * 100))%")
+                                .font(Theme.caption.weight(.semibold))
+                                .foregroundStyle(Theme.brand)
+                        }
+                        Slider(value: $handlebarTargetVolume, in: 0.1...1.0, step: 0.05)
+                            .tint(Theme.brand)
+                            .onChange(of: handlebarTargetVolume) { _, value in
+                                CPHandlebarSettings.targetVolume = value
+                                controller.handlebarSettingsChanged()
+                            }
+                    }
+
+                    Text("每次手势判定后音量拨回上方目标值。手机连车机、车机连耳机的接法不适用。")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }

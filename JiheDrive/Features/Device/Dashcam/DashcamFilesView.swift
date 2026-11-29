@@ -43,11 +43,17 @@ final class DashcamFilesStore: ObservableObject {
         defer { loading = false }
         var text = ""
         if store.scheme == "Qz", !store.host.isEmpty {
+            // 官方 ready2RemoteFile 序列：停录像 → 进回放模式，列表才有效
+            _ = await store.rawPost("/app/setparamvalue?param=rec&value=0")
+            _ = await store.rawPost("/app/playback?param=enter")
             // 官方分类：loop=循环录像 event=紧急 emr=碰撞；photo 兜底
             for folder in ["loop", "event", "emr", "photo"] {
                 let (ok, body) = await store.rawGet("/app/getfilelist?folder=\(folder)&start=0&end=99999")
                 if ok { text += "\n" + body }
             }
+            // 官方 leaveRemoteFile：退出回放与录像模式（回直播时 startLive 会重新 enterrecorder）
+            _ = await store.rawPost("/app/playback?param=exit")
+            _ = await store.rawPost("/app/exitrecorder")
         } else {
             let (res, status) = await store.send(3015)
             text = res.raw

@@ -22,6 +22,9 @@ final class MainThreadHangMonitor: @unchecked Sendable {
     private var hangStart: CFTimeInterval?
     private var lastOngoingStamp: CFTimeInterval = 0
     private var ring: [String] = []
+    /// 后台暂停标记：退后台后进程随时会被系统冻结，主 RunLoop 心跳停走是正常现象，
+    /// 不停摆的检查会把「后台挂起」误报成主线程卡死
+    private var paused = false
 
     private static let reportFile: URL = {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -33,12 +36,37 @@ final class MainThreadHangMonitor: @unchecked Sendable {
     /// App 启动时调用一次（必须在主线程）
     func start() {
         installRunloopObserver()
+        installPhaseObservers()
         queue.async { [weak self] in
             guard let self else { return }
             while true {
                 Thread.sleep(forTimeInterval: 1.0)
                 self.check()
             }
+        }
+    }
+
+    /// 退后台暂停检查，回前台重置心跳。
+    /// 进程被冻结再唤醒时，监视线程可能先于主线程醒来，此时心跳还是挂起前的旧值，
+    /// 若不重置就会误报「主线程卡死 N 分钟」。通知在主线程派发，与锁配合即可。
+    private func installPhaseObservers() {
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock()
+            self.paused = true
+            self.hangStart = nil
+            self.lock.unlock()
+        }
+        NotificationCenter.default.addObserver(
+            forName: UIApplication.willEnterForegroundNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            guard let self else { return }
+            self.lock.lock()
+            self.paused = false
+            self.lastBeat = CACurrentMediaTime()
+            self.lock.unlock()
         }
     }
 
@@ -92,6 +120,11 @@ final class MainThreadHangMonitor: @unchecked Sendable {
     }
 
     private func check() {
+        lock.lock()
+        let isPaused = paused
+        lock.unlock()
+        if isPaused { return }
+
         let now = CACurrentMediaTime()
         lock.lock()
         let beat = lastBeat

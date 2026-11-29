@@ -379,10 +379,19 @@ final class DashcamStore: ObservableObject {
         fpsCounter = 0
         fpsWindowStart = Date()
         Task {
-            // 拉流前先让设备开启直播流
-            let (res, _) = await self.command(2015, par: 1)
-            if !res.ok {
-                self.appendLog("开启直播流失败（\(res.status)），仍尝试拉流")
+            // 拉流前先让设备开启直播流：
+            // Ly 方案走旧 CGI cmd=2015；Qz 方案对 2015 一律回 Status=-1（8888 也一样），
+            // 官方 idGoLive 的 QzIC.ready2CamLive 序列是 enterrecorder → rec=1，之后 RTSP 才监听 554。
+            if scheme == "Qz" {
+                let (enter, enterText) = await rawPost("/app/enterrecorder")
+                if !enter { appendLog("进入录像模式失败：\(enterText)") }
+                let (rec, recText) = await rawPost("/app/setparamvalue?param=rec&value=1")
+                if !rec { appendLog("开启直播录像失败：\(recText)") }
+            } else {
+                let (res, _) = await self.command(2015, par: 1)
+                if !res.ok {
+                    self.appendLog("开启直播流失败（\(res.status)），仍尝试拉流")
+                }
             }
             let client = DashcamRTSPClient(host: self.host)
             client.onLog = { text in Task { @MainActor in self.appendLog("RTSP \(text)") } }
@@ -415,7 +424,13 @@ final class DashcamStore: ObservableObject {
         client?.stop()
         decoder.invalidate()
         Task {
-            _ = await self.command(2015, par: 0)
+            // 退出序列对齐官方 leaveRemoteFile：Qz 走 exitrecorder + playback exit，Ly 走 2015 par=0
+            if scheme == "Qz" {
+                _ = await rawPost("/app/exitrecorder")
+                _ = await rawPost("/app/playback?param=exit")
+            } else {
+                _ = await self.command(2015, par: 0)
+            }
             if let reason {
                 self.appendLog("已停流（\(reason)）")
             } else {

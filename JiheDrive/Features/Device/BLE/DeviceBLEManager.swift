@@ -1,5 +1,6 @@
 import Foundation
 import CoreBluetooth
+import UIKit
 
 /// 单条待下发写入（可分片）：串行队列的队列项
 private final class PendingWrite {
@@ -326,11 +327,20 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             log("自动连接上次\(kind.shortTitle)：\(device.displayName)")
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                do {
-                    try await self.connect(device)
-                    self.log("自动连接\(kind.shortTitle)成功")
-                } catch {
-                    self.log("自动连接\(kind.shortTitle)失败：\(error.localizedDescription)")
+                // 每次启动每台设备最多尝试 2 次；已退后台就不再试，
+                // 否则进程冻结期间计时停走，回前台后会突然补跑蓝牙连接
+                for attempt in 1...2 {
+                    guard UIApplication.shared.applicationState == .active else {
+                        self.log("App 已退后台，停止自动回连\(kind.shortTitle)")
+                        return
+                    }
+                    do {
+                        try await self.connect(device)
+                        self.log("自动连接\(kind.shortTitle)成功")
+                        return
+                    } catch {
+                        self.log("自动连接\(kind.shortTitle)失败 \(attempt)/2：\(error.localizedDescription)")
+                    }
                 }
             }
         }
@@ -414,6 +424,10 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             guard let self, let session,
                   session.connectionState == .connecting || session.connectionState == .discovering else { return }
             self.failConnect(session, DeviceBLEError.timeout)
+            // 连接超时属于主动放弃本次尝试：先关重连标记再 cancel，
+            // 否则 didDisconnect 会把它送进 scheduleReconnect 的
+            // 5 次 × 10 秒重连循环（启动回连失败时表现为后台反复连蓝牙）
+            session.autoReconnect = false
             if session.peripheral.state != .disconnected {
                 self.central.cancelPeripheralConnection(session.peripheral)
             }
@@ -880,6 +894,8 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         if wasConnected {
             log("\(session.device.kind.shortTitle) 断开\(error.map { "：\($0.localizedDescription)" } ?? "")")
         }
+        // scheduleReconnect 内部看 session.autoReconnect：连接超时主动放弃时
+        // 已把该标记关掉（见 connectCore 的超时 WorkItem），不会进重连循环
         scheduleReconnect(session)
     }
 }

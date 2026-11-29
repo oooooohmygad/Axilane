@@ -23,11 +23,22 @@ final class BMSStore: ObservableObject {
             UserDefaults.standard.set(pollInterval, forKey: "device.bms.pollInterval")
         }
     }
-    /// 读取长度：对齐小程序诊断帧 7EA1010000F55862AA55 的 0xF5（245 字节）
-    @Published var readLength: UInt8 = 0xF5
-    @Published var customFuncHex = "01"
-    @Published var customAddressHex = "0000"
-    @Published var customDataHex = ""
+    /// 读取长度：对齐小程序诊断帧 7EA1010000F55862AA55 的 0xF5（245 字节）；帧调试四项均持久化（重装/重启不丢）
+    @Published var readLength: UInt8 = {
+        let stored = UserDefaults.standard.uint(forKey: "device.bms.readLength")
+        return stored != 0 ? UInt8(clamping: stored) : 0xF5
+    }() {
+        didSet { UserDefaults.standard.set(UInt(readLength), forKey: "device.bms.readLength") }
+    }
+    @Published var customFuncHex = UserDefaults.standard.string(forKey: "device.bms.customFunc") ?? "01" {
+        didSet { UserDefaults.standard.set(customFuncHex, forKey: "device.bms.customFunc") }
+    }
+    @Published var customAddressHex = UserDefaults.standard.string(forKey: "device.bms.customAddress") ?? "0000" {
+        didSet { UserDefaults.standard.set(customAddressHex, forKey: "device.bms.customAddress") }
+    }
+    @Published var customDataHex = UserDefaults.standard.string(forKey: "device.bms.customData") ?? "" {
+        didSet { UserDefaults.standard.set(customDataHex, forKey: "device.bms.customData") }
+    }
 
     private let antDecoder = BMSFrameDecoder()
     private let yanyang = YanyangProtocol()

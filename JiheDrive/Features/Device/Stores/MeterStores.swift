@@ -255,6 +255,8 @@ final class ZxMeterStore: ObservableObject {
 
     @Published private(set) var snapshot: ZxMeterSnapshot?
     @Published private(set) var meterSnapshot: MeterSnapshot?
+    /// 保护板 BMS 深层数据（单体电压/MOS/温度/循环次数）
+    @Published private(set) var bms: ZxBmsData?
     @Published private(set) var lastError: String?
     @Published private(set) var isPolling = false
     @Published private(set) var logs: [String] = []
@@ -300,15 +302,26 @@ final class ZxMeterStore: ObservableObject {
     func clearCache() {
         snapshot = nil
         meterSnapshot = nil
+        bms = nil
         lastError = nil
         logs = []
         rxBuffer = []
+    }
+
+    /// 固件是否支持 BMS 数据帧（小程序 isBMSVisible 判据：XBMS/TBMS 前缀）
+    private var bmsSupported: Bool {
+        let fw = snapshot?.firmwareVersion ?? ""
+        return fw.hasPrefix("XBMS") || fw.hasPrefix("TBMS")
     }
 
     private func pollOnce() async {
         guard let ble, ble.isConnected(.meterZX) else { return }
         do {
             try await ble.write(ZxMeterProtocol.realtimeFrame(), kind: .meterZX)
+            if bmsSupported {
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                try await ble.write(ZxMeterProtocol.bmsQueryFrame(), kind: .meterZX)
+            }
         } catch {
             lastError = error.localizedDescription
             appendLog("读取失败：\(error.localizedDescription)")
@@ -318,11 +331,11 @@ final class ZxMeterStore: ObservableObject {
     private func feed(_ data: Data) {
         rxBuffer += [UInt8](data)
         for frame in ZxMeterProtocol.extractFrames(from: &rxBuffer) {
-            guard frame.count >= 7, frame[5] == 0xA0 else { continue }
+            guard frame.count >= 7 else { continue }
             let cmd = frame[6]
             switch cmd {
             case ZxMeterCommand.realtime:
-                guard frame.count >= 48 else { continue }
+                guard frame.count >= 48, frame[5] == 0xA0 else { continue }
                 var snap = ZxMeterProtocol.parseRealtime(frame)
                 if snap.deviceMac.isEmpty { snap.deviceMac = snapshot?.deviceMac ?? "" }
                 snapshot = snap
@@ -336,13 +349,25 @@ final class ZxMeterStore: ObservableObject {
                         try? await ble.write(ZxMeterProtocol.mcVersionFrame(), kind: .meterZX)
                     }
                 }
+            case ZxMeterCommand.bms:
+                // 响应头按小程序判据 [2]==01 [4]==10 [6]==0A 校验，不依赖 [5]==0xA0
+                guard frame[2] == 0x01, frame[4] == 0x10, let snap = snapshot else { continue }
+                let boardBound = !snap.protectionBoard.isEmpty && snap.protectionBoard != "未绑定保护板"
+                if let parsed = ZxMeterProtocol.parseBMS(frame,
+                                                         firmware: snap.firmwareVersion,
+                                                         software: snap.softwareVersion,
+                                                         boardBound: boardBound) {
+                    bms = parsed
+                }
             case ZxMeterCommand.mac:
+                guard frame[5] == 0xA0 else { continue }
                 if let mac = ZxMeterProtocol.parseMac(frame), var snap = snapshot {
                     snap.deviceMac = mac
                     snapshot = snap
                     publishMeter(snap)
                 }
             case ZxMeterCommand.mcVersion:
+                guard frame[5] == 0xA0 else { continue }
                 if let version = ZxMeterProtocol.parseMCVersion(frame), var snap = snapshot {
                     snap.mcHardware = version.hw
                     snap.mcSoftware = version.sw

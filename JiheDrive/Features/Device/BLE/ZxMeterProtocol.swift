@@ -13,6 +13,30 @@ enum ZxMeterCommand {
     static let realtime: UInt8 = 0x01
     static let mac: UInt8 = 0x03
     static let mcVersion: UInt8 = 0x10
+    /// 保护板 BMS 数据帧（查询数据 0x55 与主控版本同型，命令号 0x0A + 电池组序号）
+    static let bms: UInt8 = 0x0A
+}
+
+/// 保护板 BMS 深层数据（cmd 0x0A 响应），字段偏移对齐小程序 pages/mine/mine.js parseBmsData
+struct ZxBmsData {
+    var totalCapacity: Double = 0
+    var chargeMosOn = false
+    var dischargeMosOn = false
+    var soc = 0
+    var remainCapacity: Double = 0
+    var totalVoltage: Double = 0
+    var current: Double = 0
+    var power: Int = 0
+    var maxCellVoltage: Double = 0
+    var minCellVoltage: Double = 0
+    var avgCellVoltage: Double = 0
+    var diffCellVoltage: Double = 0
+    var cycles = 0
+    var mosTemp = 0
+    var balTemp = 0
+    var cellTemps: [Int] = []
+    /// 已采到的单体电压（V），序号 = 下标 + 1
+    var cellVoltages: [Double] = []
 }
 
 struct ZxMeterSnapshot {
@@ -105,6 +129,11 @@ enum ZxMeterProtocol {
         frame([0x6A, 0xA6, 0x01, 0x01, 0x10, 0xA0, ZxMeterCommand.mcVersion, 0x55])
     }
 
+    /// BMS 数据查询帧：命令号 0x0A + 电池组序号（XBMS 单组固定 0）
+    static func bmsQueryFrame(batteryIndex: Int = 0) -> Data {
+        frame([0x6A, 0xA6, 0x01, 0x01, 0x10, 0xA0, ZxMeterCommand.bms + UInt8(batteryIndex), 0x55])
+    }
+
     static func bindQueryFrame() -> Data {
         // 小程序 index.js goToUnbind 中的固定查询帧
         frame([0x6A, 0xA6, 0xAA, 0x66, 0x15, 0x00, 0x0A,
@@ -137,7 +166,12 @@ enum ZxMeterProtocol {
             for length in stride(from: 8, through: min(buffer.count, 120), by: 1) {
                 let candidate = Array(buffer[0..<length])
                 let expect = crc(Array(candidate[0..<(length - 2)]))
-                if candidate[length - 2] == expect[0] && candidate[length - 1] == expect[1] {
+                let exact = candidate[length - 2] == expect[0] && candidate[length - 1] == expect[1]
+                // 部分固件 BMS 帧校验和的高字节差 1（对齐小程序 r - ((r>>8)-1) 容错）
+                let r = UInt16(expect[0]) << 8 | UInt16(expect[1])
+                let variant = r &- ((r >> 8) &- 1)
+                let loose = candidate[length - 2] == UInt8(variant >> 8) && candidate[length - 1] == UInt8(variant & 0xFF)
+                if exact || loose {
                     parsed = candidate
                     break
                 }
@@ -175,6 +209,9 @@ enum ZxMeterProtocol {
         case ZxMeterCommand.realtime:
             guard bytes.count >= 48 else { return nil }
             return .snapshot(parseRealtime(bytes))
+        case ZxMeterCommand.bms:
+            guard bytes.count >= 60 else { return nil }
+            return .other(cmd: cmd) // BMS 帧字段依赖 snapshot 上下文，在 store 内解析
         case ZxMeterCommand.mac:
             guard bytes.count >= 14 else { return nil }
             return .other(cmd: cmd) // MAC 由 snapshot 路径处理；单独 MAC 帧在 store 内处理
@@ -242,6 +279,57 @@ enum ZxMeterProtocol {
         let slice = t[8..<14]
         guard !slice.contains(0x00) else { return nil }
         return slice.map { String(format: "%02X", $0) }.joined(separator: ":")
+    }
+
+    /// BMS 数据帧（命令 0x0A）：字段偏移对齐小程序 parseBmsData；
+    /// 剩余容量字段（[98..<100]）仅 XBMS485 新固件存在，按小程序 XB4826>=910 判据启用。
+    static func parseBMS(_ t: [UInt8], firmware: String, software: String, boardBound: Bool) -> ZxBmsData? {
+        guard t.count >= 60 else { return nil }
+        func u16(_ i: Int) -> Int { Int(t[i]) << 8 | Int(t[i + 1]) }
+        func u32(_ i: Int) -> Int { (u16(i) << 16) | u16(i + 2) }
+        func i32(_ i: Int) -> Int { let v = u32(i); return v > 2147483647 ? v - 4294967296 : v }
+        // 温度：i16，超界归 0（小程序同款钳制）
+        func temp(_ i: Int) -> Int {
+            var v = u16(i)
+            if v > 32767 { v -= 65536 }
+            return (v < -40 || v > 100) ? 0 : v
+        }
+        var d = ZxBmsData()
+        d.totalCapacity = Double(u32(8)) * 0.001
+        d.chargeMosOn = t[12] == 1
+        d.dischargeMosOn = t[13] == 1
+        d.soc = Int(t[14])
+        let hwNum = firmware.hasPrefix("XBMS485") ? (Int(firmware.dropFirst(7)) ?? 0) : 0
+        let swNum = software.hasPrefix("XB4826") ? (Int(software.dropFirst(6)) ?? 0) : 0
+        let hasRemainField = firmware.hasPrefix("XBMS485") && ((swNum >= 910 && hwNum < 20) || (hwNum >= 20 && boardBound))
+        if hasRemainField, t.count >= 100 {
+            let raw = u16(98)
+            let value = Double(raw) * 0.01
+            if raw != 0xFFFF, raw != 0, d.totalCapacity > 0, value <= d.totalCapacity {
+                d.remainCapacity = value
+            }
+        }
+        if d.remainCapacity == 0 {
+            d.remainCapacity = d.totalCapacity * Double(d.soc) * 0.01
+        }
+        d.totalVoltage = Double(u16(15)) * 0.01
+        d.current = Double(i32(17)) * 0.001
+        d.power = i32(21)
+        d.maxCellVoltage = Double(u16(25)) * 0.001
+        d.minCellVoltage = Double(u16(28)) * 0.001
+        d.avgCellVoltage = Double(u16(31)) * 0.001
+        d.diffCellVoltage = Double(u16(33)) * 0.001
+        d.cycles = u16(35)
+        d.balTemp = temp(37)
+        d.mosTemp = temp(39)
+        d.cellTemps = (0..<4).map { temp(41 + $0 * 2) }
+        if t.count >= 100 {
+            d.cellVoltages = (0..<24).compactMap { i -> Double? in
+                let raw = u16(50 + i * 2)
+                return raw > 0 ? Double(raw) * 0.001 : nil
+            }
+        }
+        return d
     }
 
     /// 主控版本帧（命令 10）：[8..<18] 硬件 [18..<28] 软件

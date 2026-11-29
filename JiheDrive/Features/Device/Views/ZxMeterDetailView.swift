@@ -15,6 +15,7 @@ struct ZxMeterDetailView: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 8) {
                 heroCard
+                if let bms = store.bms { bmsCard(bms) }
                 if let snap, !snap.bmsName.isEmpty || !snap.bmsMac.isEmpty {
                     bmsBindCard(snap)
                 }
@@ -182,6 +183,122 @@ struct ZxMeterDetailView: View {
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    // MARK: - 保护板 BMS 看板
+
+    /// 保护板看板：MOS 状态 + 电压/电流/压差/循环 + 六路温度 + 单体电压列表（对齐小程序 BMS 数据页）
+    private func bmsCard(_ b: ZxBmsData) -> some View {
+        let maxV = b.cellVoltages.max()
+        let minV = b.cellVoltages.min()
+        return AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 8) {
+                    Text("保护板 BMS")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.label)
+                    Spacer()
+                    mosPill("充电 MOS", on: b.chargeMosOn)
+                    mosPill("放电 MOS", on: b.dischargeMosOn)
+                }
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()),
+                                    GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    statCell("总电压", b.totalVoltage > 0 ? String(format: "%.2f", b.totalVoltage) : nil, "V")
+                    statCell("电流", String(format: "%.2f", b.current), "A")
+                    statCell("功率", "\(b.power)", "W")
+                    statCell("循环次数", b.cycles > 0 ? "\(b.cycles)" : nil, nil)
+                    statCell("最高电压", b.maxCellVoltage > 0 ? String(format: "%.3f", b.maxCellVoltage) : nil, "V")
+                    statCell("最低电压", b.minCellVoltage > 0 ? String(format: "%.3f", b.minCellVoltage) : nil, "V")
+                    statCell("平均电压", b.avgCellVoltage > 0 ? String(format: "%.3f", b.avgCellVoltage) : nil, "V")
+                    statCell("压差", b.diffCellVoltage > 0 ? String(format: "%.3f", b.diffCellVoltage) : nil, "V")
+                }
+                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
+                    tempCell("mos 温度", b.mosTemp)
+                    tempCell("均衡温度", b.balTemp)
+                    for (index, value) in b.cellTemps.enumerated() {
+                        tempCell("电池温度\(index + 1)", value)
+                    }
+                }
+                if !b.cellVoltages.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("单体电压")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.label)
+                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                            ForEach(Array(b.cellVoltages.enumerated()), id: \.offset) { index, volt in
+                                cellView(index: index + 1, volt: volt, isMax: volt == maxV, isMin: volt == minV)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func mosPill(_ label: String, on: Bool) -> some View {
+        HStack(spacing: 4) {
+            Circle().fill(on ? Theme.green : Theme.secondary).frame(width: 6, height: 6)
+            Text("\(label) \(on ? "打开" : "关闭")")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(on ? Theme.green : Theme.secondary)
+        }
+    }
+
+    private func statCell(_ label: String, _ value: String?, _ unit: String?) -> some View {
+        VStack(spacing: 4) {
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value ?? "--")
+                    .font(.system(size: 14, weight: .semibold, design: .rounded))
+                    .foregroundStyle(value == nil ? Theme.tertiary : Theme.label)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                if let unit, value != nil {
+                    Text(unit)
+                        .font(.system(size: 10))
+                        .foregroundStyle(Theme.tertiary)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func tempCell(_ label: String, _ value: Int) -> some View {
+        HStack {
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.secondary)
+            Spacer()
+            Text("\(value)°C")
+                .font(.system(size: 13, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.label)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 8)
+        .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    /// 单体电压格：最高亮红、最低亮黄（对齐小程序配色）
+    private func cellView(index: Int, volt: Double, isMax: Bool, isMin: Bool) -> some View {
+        let background = isMax ? Color.red.opacity(0.10) : (isMin ? Color.yellow.opacity(0.16) : Theme.surfaceAlt)
+        let foreground = isMax ? Theme.red : (isMin ? Color(hex: 0xB45309) : Theme.label)
+        return HStack(spacing: 8) {
+            Text("\(index)")
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.secondary)
+                .frame(width: 22)
+            Spacer()
+            Text(String(format: "%.3f V", volt))
+                .font(.system(size: 14, weight: .semibold, design: .rounded))
+                .foregroundStyle(foreground)
+        }
+        .padding(.horizontal, 10)
+        .padding(.vertical, 9)
+        .background(background, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     // MARK: - 电池信息网格

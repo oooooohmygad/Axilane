@@ -50,14 +50,14 @@ enum DeviceKind: String, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .bms: return "蚂蚁 / 彦阳 · 电压 / 电流 / 单体 / 保护"
-        case .shilanLight: return "石栏协议 · NB- / SL- 大灯高低调节"
-        case .charger: return "蚂蚁充电机 · 充电状态 / 历史日志 / 帧调试"
-        case .dianjingMeter: return "点睛仪表 · VTB_EF_ · 电压 / 里程 / 零百测速"
-        case .lamp: return "速牛灯具 · 亮度 / 色温 / 角度 / RGB 调试"
-        case .dashcam: return "实验 · WiFi 直连 · 实时画面 / 录像控制 / 状态"
-        case .meterZX: return "XDWL 电量显示 · SOC / 车型 / BMS 绑定信息"
-        case .meterBlueBabe: return "BlueBabe 电量计 · 实时数据 / 校准 / 能量记录"
+        case .bms: return "蚂蚁 / 彦阳"
+        case .shilanLight: return "石栏协议"
+        case .charger: return "蚂蚁充电机"
+        case .dianjingMeter: return "点睛仪表"
+        case .lamp: return "速牛灯具"
+        case .dashcam: return "WiFi 直连"
+        case .meterZX: return "XDWL 电量显示"
+        case .meterBlueBabe: return "BlueBabe 电量计"
         }
     }
 
@@ -91,14 +91,6 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .dashcam: return Color(hex: 0x8B5CF6)
         case .meterZX: return Color(hex: 0x2BD1A0)
         case .meterBlueBabe: return Color(hex: 0xF2730C)
-        }
-    }
-
-    /// 石栏沿用小程序的 8 位开机密码校验，其余设备不需要
-    var requiresPowerAuth: Bool {
-        switch self {
-        case .bms, .charger, .dianjingMeter, .lamp, .dashcam, .meterZX, .meterBlueBabe: return false
-        case .shilanLight: return true
         }
     }
 
