@@ -548,9 +548,12 @@ final class CPVideoTranscoder {
                 transformed = cropped.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             }
         }
-        var composed = transformed.composited(over:
-            ambientEdgeGlow(around: transformed.extent, snapshot: snap)
-                .composited(over: CIImage(color: .black)))
+        var composed: CIImage
+        if let glow = ambientEdgeGlow(around: transformed.extent, snapshot: snap) {
+            composed = transformed.composited(over: glow.composited(over: CIImage(color: .black)))
+        } else {
+            composed = transformed.composited(over: CIImage(color: .black))
+        }
         // 极核投屏：叠画烧进编码帧，仪表端直接看到 BMS HUD
         if snap != nil {
             composed = BMSOverlayBurnIn.composite(
