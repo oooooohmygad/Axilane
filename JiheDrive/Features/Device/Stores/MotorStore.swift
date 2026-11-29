@@ -4,8 +4,6 @@ import Foundation
 final class MotorStore: ObservableObject {
     @Published private(set) var params = MotorParams()
     @Published private(set) var paramsLoaded = false
-    /// 最近一次收到的「内容非法」参数帧（限位异常等），供 UI 给出针对性操作
-    @Published private(set) var invalidParams: MotorParams?
     @Published private(set) var busy = false
     @Published private(set) var status = "等待读取参数"
     @Published private(set) var logs: [String] = []
@@ -47,7 +45,6 @@ final class MotorStore: ObservableObject {
     func clearCache() {
         params = MotorParams()
         paramsLoaded = false
-        invalidParams = nil
         busy = false
         status = "等待读取参数"
         logs = []
@@ -157,18 +154,12 @@ final class MotorStore: ObservableObject {
             case .params(let received):
                 apply(received)
                 paramsLoaded = true
-                invalidParams = nil
                 retryCount = 0
                 status = "参数已读取"
-            case .paramsInvalid(let received):
+            case .paramsInvalid:
                 // 设备参数存储损坏/未初始化（如限位 0–241），官方小程序同样判「需要初始化」
-                invalidParams = received
                 retryCount = 0
-                if received.selfMode {
-                    status = "参数非法（限位 \(received.minPercent)–\(received.maxPercent)）且自检模式开着：先关闭自检验证，无效再到设置点车型预设重写限位"
-                } else {
-                    status = "设备参数未初始化（限位 \(received.minPercent)–\(received.maxPercent)），到右上角设置里点一次车型预设即可恢复"
-                }
+                status = "设备参数未初始化（限位异常），到右上角设置里点一次车型预设即可恢复"
             case .unknown(let code):
                 status = "未知命令 \(code)"
             }
@@ -188,18 +179,6 @@ final class MotorStore: ObservableObject {
     }
 
     // MARK: - 控制指令
-
-    /// 实验路径：自检开着时限位字段可能是自检行程值（如 max=241 非 0–100 量纲）。
-    /// 用协议命令直接关闭自检（与小程序 setSelfTest(false) 逐字节一致），ACK 后自动重读验证
-    func disableSelfTestAndReload() {
-        let mode = invalidParams?.workingMode ?? workingMode
-        let dir = invalidParams?.selfModeDir ?? params.selfModeDir
-        Task {
-            await send([7, 2, 3, 0, UInt8(mode), UInt8(dir)], timeout: 8.0)
-            try? await Task.sleep(nanoseconds: 1_000_000_000)
-            loadParams()
-        }
-    }
 
     func moveTo(percent: Double) {
         let value = min(100, max(0, percent))
