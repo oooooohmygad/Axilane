@@ -128,33 +128,16 @@ final class CPVideoTranscoder {
         bufferLock.unlock()
         guard let image else { return nil }
 
+        // ensureEncoder 需在锁内；EncodeFrame/CompleteFrames 可能在当前线程同步触发
+        // handleEncoded 回调（回调本身要 encodeLock），所以必须在锁外调用，
+        // 否则自锁挂死喂帧线程，进而让 stop() 等锁触发看门狗。
         encodeLock.lock()
-        var session: VTCompressionSession?
-        var presentation = CMTime()
+        let session: VTCompressionSession
+        let force: Bool
         do {
             session = try ensureEncoder()
-            let scaled = try fittedBuffer(image)
-            var force = forceKeyframe
-            if encoderParamSets == nil { force = true }
-            presentation = CMTime(seconds: now, preferredTimescale: 1_000)
+            force = forceKeyframe || encoderParamSets == nil
             encodedResult = nil
-            let status = VTCompressionSessionEncodeFrame(
-                session!,
-                imageBuffer: scaled,
-                presentationTimeStamp: presentation,
-                duration: CMTime(value: 1, timescale: CMTimeScale(fps)),
-                frameProperties: force
-                    ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
-                    : nil,
-                sourceFrameRefcon: nil,
-                infoFlagsOut: nil)
-            guard status == noErr else {
-                throw CPError.malformed("编码帧失败（\(status)）")
-            }
-            VTCompressionSessionCompleteFrames(session!, untilPresentationTimeStamp: presentation)
-        } catch CPError.malformed {
-            encodeLock.unlock()
-            return nil // 帧丢弃类错误静默（编码器忙）
         } catch {
             encodeLock.unlock()
             invalidateEncoder()
@@ -163,6 +146,29 @@ final class CPVideoTranscoder {
             return nil
         }
         encodeLock.unlock()
+
+        let scaled: CVPixelBuffer
+        do {
+            scaled = try fittedBuffer(image)
+        } catch {
+            return nil
+        }
+        let presentation = CMTime(seconds: now, preferredTimescale: 1_000)
+        let status = VTCompressionSessionEncodeFrame(
+            session,
+            imageBuffer: scaled,
+            presentationTimeStamp: presentation,
+            duration: CMTime(value: 1, timescale: CMTimeScale(fps)),
+            frameProperties: force
+                ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
+                : nil,
+            sourceFrameRefcon: nil,
+            infoFlagsOut: nil)
+        guard status == noErr else {
+            lastCodecFailure = ProcessInfo.processInfo.systemUptime
+            return nil
+        }
+        VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: presentation)
 
         // 短轮询等待输出回调（回调线程自行持锁写结果）
         var result: Result<Data, Error>?
@@ -588,12 +594,21 @@ final class CPVideoTranscoder {
     }
 
     private func invalidateEncoder() {
+        // 不能在主线程同步等 encodeLock：喂帧线程可能正持锁做
+        // VTCompressionSessionEncodeFrame，VideoToolbox 同步回调会让主线程卡死，
+        // 触发 iOS scene-update 看门狗（0x8BADF00D）。
+        // 只清引用，实际 Invalidate 交给持锁的编码路径在下次调用时发现。
         encodeLock.lock()
-        defer { encodeLock.unlock() }
-        if let encoder { VTCompressionSessionInvalidate(encoder) }
+        let session = encoder
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
+        encodeLock.unlock()
+        if let session {
+            DispatchQueue.global(qos: .userInitiated).async {
+                VTCompressionSessionInvalidate(session)
+            }
+        }
     }
 
     private func handleEncoded(sampleBuffer: CMSampleBuffer, flags: VTEncodeInfoFlags) {
