@@ -584,7 +584,9 @@ struct HeadlightDetailView: View {
                                     ForEach(MotorProject.all) { project in
                                         let selected = store.selectedProject == project.index
                                         Button {
-                                            withServiceAuth { store.applyProject(project) }
+                                            // 车型预设直接下发：官方小程序无密码环节，且参数未读取时
+                                            // 这是唯一的恢复入口，不再走维修密码门禁
+                                            store.applyProject(project)
                                         } label: {
                                             VStack(spacing: 4) {
                                                 Text(project.name)
@@ -673,6 +675,8 @@ struct HeadlightDetailView: View {
             .background(Theme.groupedBackground)
             .navigationTitle("大灯设置")
             .navigationBarTitleDisplayMode(.inline)
+            // 修复：ServicePasswordSheet 此前没有任何 present 挂载点，归零/反转点下去永远无反应
+            .sheet(isPresented: $session.showServicePassword) { ServicePasswordSheet() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("完成") { showSettings = false } }
             }
