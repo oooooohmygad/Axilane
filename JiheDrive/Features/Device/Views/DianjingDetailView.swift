@@ -160,9 +160,21 @@ struct DianjingDetailView: View {
         }
     }
 
-    /// 单屏/轮切切换下发（寄存器 7：状态 + 轮换时间 + 参与主题一起写）。
-    /// 切到轮切时若参与主题不足 2 个，自动补 A01/A02 兜底（单主题"轮切"看起来毫无反应）。
+    /// 单屏/轮切切换下发。单屏：寄存器 7 只带一个主题（当前选中/使用中的样式，
+    /// 之前把整份轮切列表带上去会导致单屏行为异常），再写寄存器 4 强制立即生效；
+    /// 轮切：参与主题不足 2 个时自动补 A01/A02 兜底（单主题"轮切"看起来毫无反应）。
     private func applyModeSwitch(_ mode: Int) {
+        if mode == 1 {
+            let current = (pendingStyle ?? store.dialStyle).uppercased()
+            let single = current.count >= 3 ? String(current.prefix(3)) : "A01"
+            pendingStyle = nil
+            Task {
+                await store.setAutoStyleSwitch(state: 1, time: max(5, rotationTimeDraft), styles: [single])
+                try? await Task.sleep(nanoseconds: 120_000_000)
+                await store.setDialStyle(single)
+            }
+            return
+        }
         if mode == 2, rotationSelection.count < 2 {
             rotationSelection = ["A01", "A02"]
         }
@@ -308,7 +320,14 @@ struct DianjingDetailView: View {
                         styles: rotationSelection.sorted())
                 }
             } else if let style = pendingStyle {
-                Task { await store.setDialStyle(style) }
+                // 单屏：先写寄存器 7（单屏 + 该主题），再写寄存器 4 强制立即显示。
+                // 只写寄存器 4 实测仪表不切换（build 223 的回归）
+                pendingStyle = nil
+                Task {
+                    await store.setAutoStyleSwitch(state: 1, time: max(5, rotationTimeDraft), styles: [style])
+                    try? await Task.sleep(nanoseconds: 120_000_000)
+                    await store.setDialStyle(style)
+                }
             }
         } label: {
             Text(buttonTitle)

@@ -19,7 +19,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
-	<string>224</string>
+	<string>225</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchScreen</key>
@@ -63,6 +63,8 @@
 	</array>
 	<key>NSPhotoLibraryUsageDescription</key>
 	<string>从相册选择图片或视频作为车辆页背景，文件只保存在本机。</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>保存记录仪实时画面截图到相册，文件只保存在本机。</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

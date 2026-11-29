@@ -151,6 +151,8 @@ final class CPMirrorController: ObservableObject {
     let pip = CPPictureInPicture()
     private var bootstrap: CPBootstrap?
     private var bootstrapWatchTask: Task<Void, Never>?
+    /// 启动后画面未出的自救：10/18 秒各补发一次关键帧请求（停止/再启动偶发黑屏兜底）
+    private var firstFrameWatchTask: Task<Void, Never>?
     private var networkRestartCount = 0
     private var receiver: CPReceiver?
     private var zeehoLink: ZeehoMirrorLink?
@@ -190,6 +192,7 @@ final class CPMirrorController: ObservableObject {
         self.hasVideo = false
         self.dashboardActive = false
         self.pendingControlConnected = false
+        self.startFirstFrameWatch(token: token)
         self.transcoder.onKeyframeNeeded = { [weak self] in self?.requestKeyFrame() }
         // 每次启动前应用最新画面/投屏参数（分辨率/帧率/外观/极核帧率码率编码档）
         self.transcoder.configureCastSettings()
@@ -290,12 +293,29 @@ final class CPMirrorController: ObservableObject {
         self.receiver = receiver
     }
 
+    /// 启动后画面未出的自救：停止→再启动偶发黑屏时补发关键帧请求；
+    /// 出画后自动退出，不干扰正常会话。
+    private func startFirstFrameWatch(token: UUID) {
+        firstFrameWatchTask?.cancel()
+        firstFrameWatchTask = Task { [weak self] in
+            for wait in [10.0, 18.0] {
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+                guard let self, !Task.isCancelled, self.startToken == token else { return }
+                guard self.phase.isRunning, !self.localVideoReceived else { return }
+                self.requestKeyFrame()
+                self.appendLog("启动 \(Int(wait)) 秒仍无画面：已再次请求关键帧（重启会话或导出运行日志定位）")
+            }
+        }
+    }
+
     func stop() {
         startToken = UUID()
         UIApplication.shared.isIdleTimerDisabled = false
         CPKeepAlive.shared.stop()
         bootstrapWatchTask?.cancel()
         bootstrapWatchTask = nil
+        firstFrameWatchTask?.cancel()
+        firstFrameWatchTask = nil
         networkRestartCount = 0
         feederTask?.cancel()
         feederTask = nil

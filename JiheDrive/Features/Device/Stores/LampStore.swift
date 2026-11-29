@@ -26,6 +26,8 @@ final class LampStore: ObservableObject {
     @Published private(set) var deviceMode: Int?
     /// 最近一次下发被设备确认的命令（回显"已生效"徽标用）
     @Published private(set) var lastAckedCommand: UInt8?
+    /// 回显来源：nil=无 / "设备回报" / "上次下发（本地记忆）"
+    @Published private(set) var echoSource: String?
 
     private let decoder = LampFrameDecoder()
     private weak var ble: DeviceBLEManager?
@@ -49,6 +51,7 @@ final class LampStore: ObservableObject {
         }
         serial = 0
         commandBusy = false
+        restoreEchoCache()
         ble.registerDataHandler("lamp") { [weak self] data in
             Task { @MainActor in self?.feed(data) }
         }
@@ -126,6 +129,7 @@ final class LampStore: ObservableObject {
                 try await ble.write(frame, kind: .lamp, useResponse: true)
             }
             appendLog("\(label)：\(frame.hexString)")
+            lastError = ""
         } catch {
             lastError = error.localizedDescription
             appendLog("发送失败：\(error.localizedDescription)")
@@ -136,15 +140,18 @@ final class LampStore: ObservableObject {
 
     /// RGB 颜色（通用命令 80）
     func setColor(red: Int, green: Int, blue: Int) async {
+        let payload = [UInt8(max(0, min(255, red))), UInt8(max(0, min(255, green))), UInt8(max(0, min(255, blue)))]
         await send(parent: 2, command: LampProtocol.GenericCommand.rgbColor,
-                   payload: [UInt8(red), UInt8(green), UInt8(blue)],
-                   genericMapped: true, label: "设置 RGB 颜色")
+                   payload: payload, genericMapped: true, label: "设置 RGB 颜色")
+        recordLocalEcho(command: LampProtocol.GenericCommand.rgbColor, payload: payload)
     }
 
     /// 通用控制：亮度（81）/ 模式速度（82）
     func setGeneric(_ command: UInt8, value: Int) async {
-        await send(parent: 2, command: command, payload: [UInt8(value)], genericMapped: true,
+        let payload = [UInt8(max(0, min(255, value)))]
+        await send(parent: 2, command: command, payload: payload, genericMapped: true,
                    label: command == LampProtocol.GenericCommand.brightness ? "设置灯光亮度" : "设置模式速度")
+        recordLocalEcho(command: command, payload: payload)
     }
 
     /// 灯效模式选择（原命令 85 → 普通协议 08 / 紧凑 93）。
@@ -153,6 +160,7 @@ final class LampStore: ObservableObject {
         let payload = [UInt8(max(1, min(0x6A, mode)))]
         await send(parent: 2, command: LampProtocol.GenericCommand.mode,
                    payload: payload, genericMapped: true, label: "设置灯效模式", channel: channel)
+        recordLocalEcho(command: LampProtocol.GenericCommand.mode, payload: payload)
     }
 
     /// 应用模式库中的一条模式（每产品独立数据）：模式号走通用命令，
@@ -201,25 +209,92 @@ final class LampStore: ObservableObject {
             if data.count >= 3 {
                 deviceColor = LampRGBState(r: Int(data[0]), g: Int(data[1]), b: Int(data[2]))
                 lastAckedCommand = command
+                echoSource = "设备回报"
+                persistEcho()
             }
         case 0x03, 0x81 where data.count >= 1:
             if data.count >= 1 {
                 deviceBrightness = Int(data[0])
                 lastAckedCommand = command
+                echoSource = "设备回报"
+                persistEcho()
             }
         case 0x04, 0x82 where data.count >= 1:
             if data.count >= 1 {
                 deviceSpeed = Int(data[0])
                 lastAckedCommand = command
+                echoSource = "设备回报"
+                persistEcho()
             }
         case 0x08, 0x85 where data.count >= 1:
             if data.count >= 1 {
                 deviceMode = Int(data[0])
                 lastAckedCommand = command
+                echoSource = "设备回报"
+                persistEcho()
             }
         default:
             break
         }
+    }
+
+    // MARK: - 本地回显记忆
+    // 灯具协议没有已知的"读取当前设置"命令（参考实现也只有设置回包），
+    // 回显按两级兜底：设备回报 > 本地记忆（上次下发值，重进详情页时恢复）。
+
+    private struct LampEchoCache: Codable {
+        var r: Int
+        var g: Int
+        var b: Int
+        var brightness: Int
+        var speed: Int
+        var mode: Int
+    }
+
+    private var echoCacheKey: String {
+        let name = ble?.connectedDevice(for: .lamp)?.name ?? "unknown"
+        return "device.lamp.echo.\(name)"
+    }
+
+    /// 下发成功后乐观更新回显（设备不回包时也有值可显示）
+    private func recordLocalEcho(command: UInt8, payload: [UInt8]) {
+        guard lastError.isEmpty else { return }
+        switch command {
+        case LampProtocol.GenericCommand.rgbColor where payload.count >= 3:
+            deviceColor = LampRGBState(r: Int(payload[0]), g: Int(payload[1]), b: Int(payload[2]))
+        case LampProtocol.GenericCommand.brightness where payload.count >= 1:
+            deviceBrightness = Int(payload[0])
+        case LampProtocol.GenericCommand.modeSpeed where payload.count >= 1:
+            deviceSpeed = Int(payload[0])
+        case LampProtocol.GenericCommand.mode where payload.count >= 1:
+            deviceMode = Int(payload[0])
+        default:
+            return
+        }
+        echoSource = "上次下发（本地记忆）"
+        persistEcho()
+    }
+
+    private func persistEcho() {
+        guard let color = deviceColor else { return }
+        let cache = LampEchoCache(r: color.r, g: color.g, b: color.b,
+                                  brightness: deviceBrightness ?? 0,
+                                  speed: deviceSpeed ?? 0,
+                                  mode: deviceMode ?? 0)
+        if let data = try? JSONEncoder().encode(cache) {
+            UserDefaults.standard.set(data, forKey: echoCacheKey)
+        }
+    }
+
+    private func restoreEchoCache() {
+        guard let data = UserDefaults.standard.data(forKey: echoCacheKey),
+              let cache = try? JSONDecoder().decode(LampEchoCache.self, from: data) else { return }
+        deviceColor = LampRGBState(r: cache.r, g: cache.g, b: cache.b)
+        if cache.brightness > 0 { deviceBrightness = cache.brightness }
+        if cache.speed > 0 { deviceSpeed = cache.speed }
+        if cache.mode > 0 { deviceMode = cache.mode }
+        echoSource = "上次下发（本地记忆）"
+        appendLog("已恢复上次灯光设置（本地记忆）")
     }
 
     private func appendLog(_ text: String) {

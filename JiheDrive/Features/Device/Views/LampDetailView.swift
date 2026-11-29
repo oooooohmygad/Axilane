@@ -14,6 +14,8 @@ struct LampDetailView: View {
     @State private var hue: Double = 0
     @State private var saturation: Double = 1
     @State private var appliedModeId: String?
+    /// 模式库当前选中的分组（开机/行车/转向…；失效时自动回退第一个分组）
+    @State private var selectedGroupKey: String = ""
     @State private var toast: String?
     @State private var copyToast = false
     /// 发送合并标记：拖动期间只排一拍，到点发最新值（不反复取消/新建 Task，避免 UI 抖动）
@@ -237,9 +239,11 @@ struct LampDetailView: View {
                                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                                             .strokeBorder(Theme.separator.opacity(0.6), lineWidth: 2)
                                     )
-                                Text("设备回显")
+                                Text(store.echoSource ?? "设备回显")
                                     .font(.system(size: 10, weight: .semibold))
                                     .foregroundStyle(store.deviceColor == nil ? Theme.tertiary : Theme.secondary)
+                                    .lineLimit(1)
+                                    .minimumScaleFactor(0.7)
                             }
                         }
                         Text(saturation < 0.06 ? "白色" : "R\(rgb.r) G\(rgb.g) B\(rgb.b)")
@@ -449,21 +453,38 @@ struct LampDetailView: View {
                         .foregroundStyle(Theme.secondary)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 } else {
-                    ForEach(libraryGroups, id: \.id) { group in
-                        VStack(alignment: .leading, spacing: 8) {
-                            HStack(spacing: 6) {
-                                Text(group.title)
-                                    .font(.system(size: 13, weight: .bold))
-                                    .foregroundStyle(Theme.label)
-                                Text("\(group.modes.count) 个")
-                                    .font(.system(size: 11, weight: .semibold))
-                                    .foregroundStyle(Theme.tertiary)
-                            }
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
-                                ForEach(group.modes) { mode in
-                                    libraryModeTile(mode)
+                    // 分组 tab（开机/行车/转向/急刹…），横滑切换
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 8) {
+                            ForEach(libraryGroups, id: \.id) { group in
+                                let selected = group.id == activeGroupKey
+                                Button {
+                                    selectedGroupKey = group.id
+                                } label: {
+                                    HStack(spacing: 5) {
+                                        Text(group.title)
+                                        Text("\(group.modes.count)")
+                                            .font(.system(size: 10, weight: .heavy))
+                                            .opacity(0.75)
+                                    }
+                                    .font(.system(size: 12.5, weight: .bold))
+                                    .foregroundStyle(selected ? Color.white : Theme.label)
+                                    .padding(.horizontal, 13)
+                                    .padding(.vertical, 7)
+                                    .background(
+                                        selected ? AnyShapeStyle(Theme.brand) : AnyShapeStyle(Theme.surfaceAlt),
+                                        in: Capsule())
                                 }
+                                .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
                             }
+                        }
+                        .padding(.vertical, 1)
+                    }
+
+                    // 当前分组的模式网格：色块动画预览 + 名称
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 2), spacing: 7) {
+                        ForEach(activeGroupModes) { mode in
+                            libraryModeTile(mode)
                         }
                     }
                 }
@@ -471,7 +492,17 @@ struct LampDetailView: View {
         }
     }
 
-    /// 模式格：名称 + 编号，点按即下发；设备回报的当前模式号也会高亮
+    /// 当前选中的分组（状态里的 key 失效时回退第一个分组，产品切换后自动跟随）
+    private var activeGroupKey: String {
+        if libraryGroups.contains(where: { $0.id == selectedGroupKey }) { return selectedGroupKey }
+        return libraryGroups.first?.id ?? ""
+    }
+
+    private var activeGroupModes: [LampLibraryMode] {
+        libraryGroups.first { $0.id == activeGroupKey }?.modes ?? []
+    }
+
+    /// 模式格：色块动画预览 + 名称 + 编号，点按即下发；设备回报的当前模式号也会高亮
     private func libraryModeTile(_ mode: LampLibraryMode) -> some View {
         let selected = appliedModeId == mode.id
             || (store.deviceMode != nil && mode.number == store.deviceMode)
@@ -484,30 +515,28 @@ struct LampDetailView: View {
                           : "下发失败：\(store.lastError)")
             }
         } label: {
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(spacing: 7) {
+                LampModePreviewChip(visual: mode.visual)
+                    .frame(height: 26)
                 Text(mode.displayName)
                     .font(.system(size: 12, weight: .semibold))
                     .foregroundStyle(selected ? Theme.brand : Theme.label)
-                    .lineLimit(2)
-                    .multilineTextAlignment(.leading)
+                    .lineLimit(1)
+                    .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 4) {
-                    Text("编号 \(mode.no)")
-                    Text(mode.groupTitle)
-                        .font(.system(size: 10, weight: .semibold, design: .default))
-                }
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundStyle(selected ? Theme.brand : Theme.tertiary)
+                Text("编号 \(mode.no)")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .foregroundStyle(selected ? Theme.brand : Theme.tertiary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(.horizontal, 8)
-            .padding(.vertical, 8)
+            .padding(8)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 selected ? Theme.brand.opacity(0.10) : Theme.surfaceAlt,
-                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
                     .strokeBorder(selected ? Theme.brand.opacity(0.55) : Theme.separator.opacity(0.5), lineWidth: 1)
             )
         }
@@ -652,6 +681,64 @@ struct LampDetailView: View {
             Text(title)
                 .font(.system(size: 15, weight: .bold))
                 .foregroundStyle(Theme.label)
+        }
+    }
+}
+
+/// 模式色块动画预览：按名称推断的色板/灯效渲染——
+/// 彩虹=全谱流光、呼吸=明暗脉动、频闪=急闪、流动=亮带横扫、常亮=静态渐变。
+/// 动画走 Core Animation（repeatForever），仅可见格子各自跑，不占主线程。
+struct LampModePreviewChip: View {
+    let visual: LampLibraryMode.Visual
+
+    @State private var hueShift = false
+    @State private var breathe = false
+    @State private var strobe = false
+    @State private var flowing = false
+
+    private var colors: [Color] {
+        visual.stops.map { Color(red: $0.0, green: $0.1, blue: $0.2) }
+    }
+
+    private var opacityLevel: Double {
+        switch visual.effect {
+        case .breathe: return breathe ? 0.45 : 1.0
+        case .strobe: return strobe ? 0.2 : 1.0
+        default: return 1.0
+        }
+    }
+
+    var body: some View {
+        GeometryReader { geo in
+            ZStack {
+                LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing)
+                    .hueRotation(.degrees(visual.effect == .rainbow && hueShift ? 360 : 0))
+                if visual.effect == .flow {
+                    LinearGradient(colors: [.white.opacity(0), .white.opacity(0.85), .white.opacity(0)],
+                                   startPoint: .leading, endPoint: .trailing)
+                        .frame(width: geo.size.width * 0.55)
+                        .offset(x: flowing ? geo.size.width * 1.3 : -geo.size.width * 1.3)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 7, style: .continuous))
+        .opacity(opacityLevel)
+        .onAppear(perform: startAnimation)
+    }
+
+    private func startAnimation() {
+        switch visual.effect {
+        case .rainbow:
+            withAnimation(.linear(duration: 4).repeatForever(autoreverses: false)) { hueShift = true }
+        case .breathe:
+            withAnimation(.easeInOut(duration: 1.2).repeatForever(autoreverses: true)) { breathe = true }
+        case .strobe:
+            withAnimation(.easeInOut(duration: 0.35).repeatForever(autoreverses: true)) { strobe = true }
+        case .flow:
+            withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { flowing = true }
+        case .steady:
+            break
         }
     }
 }

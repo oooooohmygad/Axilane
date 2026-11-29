@@ -1,6 +1,25 @@
 import Foundation
 import CoreBluetooth
 
+/// 单条待下发写入（可分片）：串行队列的队列项
+private final class PendingWrite {
+    let data: Data
+    let characteristic: CBCharacteristic
+    let type: CBCharacteristicWriteType
+    let continuation: CheckedContinuation<Void, Error>
+    var offset = 0
+    var timeout: DispatchWorkItem?
+    var finished = false
+
+    init(data: Data, characteristic: CBCharacteristic,
+         type: CBCharacteristicWriteType, continuation: CheckedContinuation<Void, Error>) {
+        self.data = data
+        self.characteristic = characteristic
+        self.type = type
+        self.continuation = continuation
+    }
+}
+
 /// 设备页统一蓝牙中心：扫描、连接、服务发现、特征读写、通知分发、断线重连。
 /// 每类设备（DeviceKind）可同时各连一台；同类再连会替换旧的。
 /// 所有 CoreBluetooth 回调都在 main queue 上，UI 可直接观察 @Published 状态。
@@ -26,10 +45,12 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         var pendingServices = 0
         var connectContinuation: CheckedContinuation<Void, Error>?
         var notifyContinuation: CheckedContinuation<Void, Error>?
-        var writeContinuation: CheckedContinuation<Void, Error>?
+        // 写入串行队列：上一条未完成前排队下发。旧实现直接覆盖 writeContinuation，
+        // 被覆盖的续体只能等 3s 超时，期间后续指令排队被拒——「时而调节不了」的根因
+        var writeQueue: [PendingWrite] = []
+        var currentWrite: PendingWrite?
         var connectTimeout: DispatchWorkItem?
         var notifyTimeout: DispatchWorkItem?
-        var writeTimeout: DispatchWorkItem?
         var autoReconnect = false
         var reconnectTask: Task<Void, Never>?
 
@@ -451,6 +472,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.reconnectTask?.cancel()
         session.reconnectTask = nil
         cancelPendingConnect(session)
+        failPendingWrites(session)
         let kind = session.device.kind
         if session.peripheral.state != .disconnected {
             central?.cancelPeripheralConnection(session.peripheral)
@@ -502,6 +524,15 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             case .gatt2760: preferredNotify = "00002760-08C2-11E1-9073-0E8AC72E0002"
             default: preferredNotify = "FFE2"
             }
+        case .meterZX:
+            // zx 计量模块：动态发现，常见 FFE1 通知 / FFE2 写入，找不到走通用兜底
+            preferredNotify = "FFE1"
+        case .meterBlueBabe:
+            // 蓝宝计量模块：FFE0 服务 / FFE1 通知 / FFE2 写入
+            preferredNotify = "FFE1"
+        case .dashcam:
+            // 记录仪是 WiFi 设备，不会经蓝牙扫描连上；仅补穷举分支
+            preferredNotify = "FFE1"
         }
         guard let notify = session.characteristics[preferredNotify]
                 ?? session.characteristics.values.first(where: { $0.properties.contains(.notify) }) else {
@@ -562,6 +593,10 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             case .gatt2760: preferred = "00002760-08C2-11E1-9073-0E8AC72E0001"
             default: preferred = "FFE1"
             }
+        case .meterZX:
+            preferred = "FFE2"
+        case .meterBlueBabe:
+            preferred = "FFE2"
         }
         if let exact = session.characteristics[preferred] { return exact }
         if let notify = session.activeNotify, let chars = notify.service?.characteristics {
@@ -636,35 +671,20 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         guard let characteristic = activeWriteCharacteristic(session) else {
             throw DeviceBLEError.characteristicMissing
         }
-        let p = session.peripheral
         let useResponseFinal = useResponse || !characteristic.properties.contains(.writeWithoutResponse)
         let type: CBCharacteristicWriteType = useResponseFinal ? .withResponse : .withoutResponse
-        let maxLength = max(20, min(512, p.maximumWriteValueLength(for: type) - 3))
-        var offset = 0
-
-        while offset < data.count {
-            let length = min(maxLength, data.count - offset)
-            let chunk = data.subdata(in: offset..<(offset + length))
-            if useResponseFinal {
-                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    session.writeContinuation = continuation
-                    let timer = DispatchWorkItem { [weak session] in
-                        guard let session else { return }
-                        let cont = session.writeContinuation
-                        session.writeContinuation = nil
-                        cont?.resume(throwing: DeviceBLEError.timeout)
-                    }
-                    session.writeTimeout = timer
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timer)
-                    p.writeValue(chunk, for: characteristic, type: type)
-                }
-            } else {
-                p.writeValue(chunk, for: characteristic, type: type)
-                try? await Task.sleep(nanoseconds: 20_000_000)
-            }
-            offset += length
-        }
         log("\(kind.shortTitle) 发送 \(data.count) 字节：\(data.map { String(format: "%02X", $0) }.joined())")
+        // 入队串行下发：任何时刻一条会话只有一个在途写入，didWriteValueFor 不会错配
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let item = PendingWrite(data: data, characteristic: characteristic,
+                                    type: type, continuation: continuation)
+            let enqueue = { [weak self] in
+                guard let self else { return }
+                session.writeQueue.append(item)
+                self.drainWriteQueue(session)
+            }
+            if Thread.isMainThread { enqueue() } else { DispatchQueue.main.async(execute: enqueue) }
+        }
     }
 
     /// 兼容旧调用：仅一台已连接时可省略 kind
@@ -676,15 +696,72 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         throw DeviceBLEError.notConnected
     }
 
-    private func finishWrite(_ session: Session, _ error: Error?) {
-        session.writeTimeout?.cancel()
-        session.writeTimeout = nil
-        let continuation = session.writeContinuation
-        session.writeContinuation = nil
+    // MARK: 写入队列驱动（主线程调用）
+
+    /// 队列空闲时取下一条开始下发；带应答的每一片等 didWriteValueFor 后再发下一片
+    private func drainWriteQueue(_ session: Session) {
+        guard session.currentWrite == nil, !session.writeQueue.isEmpty else { return }
+        let item = session.writeQueue.removeFirst()
+        session.currentWrite = item
+        writeNextChunk(session, item)
+    }
+
+    private func writeNextChunk(_ session: Session, _ item: PendingWrite) {
+        let maxLength = max(20, min(512, session.peripheral.maximumWriteValueLength(for: item.type) - 3))
+        let end = min(item.offset + maxLength, item.data.count)
+        let chunk = item.data.subdata(in: item.offset..<end)
+        item.offset = end
+        scheduleWriteTimeout(session, item)
+        session.peripheral.writeValue(chunk, for: item.characteristic, type: item.type)
+        if item.type == .withoutResponse {
+            // 无应答写没有回调，直接推进（分片由系统队列缓冲）
+            advanceWrite(session, item, error: nil)
+        }
+    }
+
+    private func scheduleWriteTimeout(_ session: Session, _ item: PendingWrite) {
+        item.timeout?.cancel()
+        let timer = DispatchWorkItem { [weak self, weak item] in
+            guard let self, let item else { return }
+            self.finishWrite(session, item, DeviceBLEError.timeout)
+        }
+        item.timeout = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timer)
+    }
+
+    private func advanceWrite(_ session: Session, _ item: PendingWrite, error: Error?) {
         if let error {
-            continuation?.resume(throwing: error)
+            finishWrite(session, item, error)
+        } else if item.offset >= item.data.count {
+            finishWrite(session, item, nil)
         } else {
-            continuation?.resume()
+            writeNextChunk(session, item)
+        }
+    }
+
+    private func finishWrite(_ session: Session, _ item: PendingWrite, _ error: Error?) {
+        guard !item.finished else { return }
+        item.finished = true
+        item.timeout?.cancel()
+        item.timeout = nil
+        if session.currentWrite === item { session.currentWrite = nil }
+        if let error {
+            item.continuation.resume(throwing: error)
+        } else {
+            item.continuation.resume()
+        }
+        drainWriteQueue(session)
+    }
+
+    /// 断开时把在途/排队中的写入全部以失败收尾，避免挂到 3s 超时
+    private func failPendingWrites(_ session: Session) {
+        for item in session.writeQueue {
+            item.finished = true
+            item.continuation.resume(throwing: DeviceBLEError.notConnected)
+        }
+        session.writeQueue.removeAll()
+        if let item = session.currentWrite {
+            finishWrite(session, item, DeviceBLEError.notConnected)
         }
     }
 
@@ -888,7 +965,7 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         didWriteValueFor characteristic: CBCharacteristic,
         error: Error?
     ) {
-        guard let session = session(for: peripheral) else { return }
-        finishWrite(session, error)
+        guard let session = session(for: peripheral), let item = session.currentWrite else { return }
+        advanceWrite(session, item, error: error)
     }
 }

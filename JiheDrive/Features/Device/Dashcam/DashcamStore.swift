@@ -1,0 +1,356 @@
+import Foundation
+import CoreImage
+import UIKit
+import SwiftUI
+
+/// 极核记录仪（实验）：WiFi 直连 Novatek 方案设备（192.168.1.254 / 192.168.169.1）。
+/// HTTP CGI 控制协议来自 idGoLive 逆向（RequestInfo.java 全命令表），
+/// 实时画面走 RTSP（拉流前先发 cmd=2015 开直播流）。
+@MainActor
+final class DashcamStore: ObservableObject {
+
+    static let shared = DashcamStore()
+
+    enum Phase: Equatable {
+        case idle
+        case probing
+        case connected
+        case failed(String)
+    }
+
+    // 连接状态
+    @Published private(set) var phase: Phase = .idle
+    @Published private(set) var host: String = ""
+    /// Ly 方案（192.168.1.254）/ Qz 方案（192.168.169.1）
+    @Published private(set) var scheme: String = ""
+
+    // 状态轮询结果
+    @Published private(set) var battery: Int?
+    @Published private(set) var recording = false
+    @Published private(set) var recordSeconds: Int?
+    @Published private(set) var cardStatus: String?
+    @Published private(set) var firmware: String?
+    @Published private(set) var ssid: String?
+    @Published private(set) var sdFreeText: String?
+
+    // 实时画面
+    @Published private(set) var liveActive = false
+    @Published private(set) var liveFPS: Double = 0
+    let decoder = DashcamLiveDecoder()
+
+    @Published private(set) var logs: [String] = []
+
+    /// Ly 方案默认，Qz 方案备选（idGoLive 按 ping 区分两方案）
+    private let candidateHosts = ["192.168.1.254", "192.168.169.1"]
+    private var heartbeatTimer: Timer?
+    private var pollTimer: Timer?
+    private var fpsCounter = 0
+    private var fpsWindowStart = Date()
+    private var rtspClient: DashcamRTSPClient?
+
+    // MARK: - 连接
+
+    func connect() {
+        guard phase != .probing else { return }
+        phase = .probing
+        appendLog("开始探测记录仪…")
+        Task {
+            var connectedHost: String?
+            for candidate in self.candidateHosts {
+                // 探测以 HTTP 200 为准：心跳响应体各固件字段不一，不依赖 XML 结构
+                let (_, httpStatus) = await self.command(8888, host: candidate)
+                if httpStatus == 200 {
+                    connectedHost = candidate
+                    break
+                }
+            }
+            guard let host = connectedHost else {
+                self.phase = .failed("未找到记录仪。请先在系统设置里连上记录仪的 WiFi（192.168.1.254 / 192.168.169.1 网段）。")
+                self.appendLog("两个候选地址均无响应")
+                return
+            }
+            self.host = host
+            self.scheme = host == "192.168.1.254" ? "Ly" : "Qz"
+            self.phase = .connected
+            self.appendLog("已连上 \(host)（\(self.scheme) 方案）")
+            self.startTimers()
+            self.refreshStatus()
+        }
+    }
+
+    func disconnect() {
+        stopLive()
+        stopTimers()
+        phase = .idle
+        battery = nil
+        recording = false
+        recordSeconds = nil
+        cardStatus = nil
+        firmware = nil
+        ssid = nil
+        sdFreeText = nil
+        appendLog("已断开")
+    }
+
+    var isConnected: Bool { phase == .connected }
+
+    private func startTimers() {
+        stopTimers()
+        // 心跳 cmd=8888：App 每 10 秒发一次，否则部分固件断连
+        heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isConnected else { return }
+                _ = await self.command(8888)
+            }
+        }
+        // 状态轮询：电量 8013 + 录像状态 3014
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isConnected else { return }
+                self.refreshStatus()
+            }
+        }
+    }
+
+    private func stopTimers() {
+        heartbeatTimer?.invalidate()
+        heartbeatTimer = nil
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
+    // MARK: - 状态刷新
+
+    func refreshStatus() {
+        Task {
+            async let batteryResult = self.command(8013)
+            async let recordResult = self.command(3014)
+            let (batteryRes, recordRes) = await (batteryResult, recordResult)
+            if batteryRes.ok, let value = batteryRes.intValue(from: ["Battery", "Value", "Percent"]) {
+                battery = value
+            }
+            recording = recordRes.recordingFlag
+            if recordRes.ok, recordSeconds == nil || recording {
+                let (duration, _) = await self.command(2016)
+                if duration.ok, let seconds = duration.intValue(from: ["Time", "Value", "Duration"]) {
+                    recordSeconds = seconds
+                }
+            }
+            if firmware == nil {
+                let (fw, _) = await self.command(3012)
+                if fw.ok { firmware = fw.stringValue(from: ["Version", "Value"]) ?? fw.tagValue("Str") }
+            }
+            if ssid == nil {
+                let (name, _) = await self.command(3029)
+                if name.ok { ssid = name.stringValue(from: ["SSID", "Value", "Str"]) ?? name.tagValue("Str") }
+            }
+            if cardStatus == nil {
+                let (card, _) = await self.command(3024)
+                if card.ok {
+                    cardStatus = card.stringValue(from: ["SD", "Value", "Status"]) ?? (card.ok ? "正常" : "未知")
+                }
+            }
+            if sdFreeText == nil {
+                let (space, _) = await self.command(3017)
+                if space.ok, let text = space.stringValue(from: ["Free", "Value", "Space"]) {
+                    sdFreeText = text
+                }
+            }
+        }
+    }
+
+    // MARK: - 控制
+
+    /// 拍照（存记录仪 SD 卡）
+    func capture() {
+        Task {
+            let (res, _) = await command(1001)
+            appendLog(res.ok ? "拍照成功" : "拍照失败（\(res.status)）")
+        }
+    }
+
+    /// 录像开/关（cmd=2001）
+    func toggleRecord() {
+        let target = recording ? 0 : 1
+        Task {
+            let (res, _) = await command(2001, par: target)
+            if res.ok {
+                recording = target == 1
+                recordSeconds = nil
+                appendLog(target == 1 ? "开始录像" : "停止录像")
+            } else {
+                appendLog("录像\(target == 1 ? "启动" : "停止")失败（\(res.status)）")
+            }
+        }
+    }
+
+    // MARK: - 实时画面（RTSP）
+
+    func startLive() {
+        guard isConnected else { return }
+        guard !liveActive else { return }
+        liveActive = true
+        fpsCounter = 0
+        fpsWindowStart = Date()
+        Task {
+            // 拉流前先让设备开启直播流
+            let (res, _) = await self.command(2015, par: 1)
+            if !res.ok {
+                self.appendLog("开启直播流失败（\(res.status)），仍尝试拉流")
+            }
+            let client = DashcamRTSPClient(host: self.host)
+            client.onLog = { text in Task { @MainActor in self.appendLog("RTSP \(text)") } }
+            client.onError = { text in
+                Task { @MainActor in
+                    self.appendLog("RTSP 错误：\(text)")
+                    self.stopLive(reason: text)
+                }
+            }
+            client.onParameterSets = { sps, pps in
+                Task { @MainActor in self.decoder.setParameterSets(sps: sps, pps: pps) }
+            }
+            client.onAccessUnit = { annexB in
+                Task { @MainActor in
+                    self.decoder.feed(annexB: annexB)
+                    self.noteFrame()
+                }
+            }
+            self.rtspClient = client
+            client.start()
+            self.appendLog("开始拉流 rtsp://\(self.host)")
+        }
+    }
+
+    func stopLive(reason: String? = nil) {
+        guard liveActive else { return }
+        liveActive = false
+        let client = rtspClient
+        rtspClient = nil
+        client?.stop()
+        decoder.invalidate()
+        Task {
+            _ = await self.command(2015, par: 0)
+            if let reason {
+                self.appendLog("已停流（\(reason)）")
+            } else {
+                self.appendLog("已停流")
+            }
+        }
+    }
+
+    private func noteFrame() {
+        fpsCounter += 1
+        let elapsed = Date().timeIntervalSince(fpsWindowStart)
+        if elapsed >= 2 {
+            liveFPS = Double(fpsCounter) / elapsed
+            fpsCounter = 0
+            fpsWindowStart = Date()
+        }
+    }
+
+    /// 最新画面转 JPEG（保存截图用；不翻转，与 CPVideoTranscoder.jpegLatest 同链路）
+    func snapshotJPEG() -> UIImage? {
+        guard let (buffer, _) = decoder.snapshot() else { return nil }
+        let ciImage = CIImage(cvPixelBuffer: buffer)
+        let context = CIContext(options: [.cacheIntermediates: false])
+        let extent = ciImage.extent.integral
+        guard let cgImage = context.createCGImage(ciImage, from: extent) else { return nil }
+        return UIImage(cgImage: cgImage)
+    }
+
+    // MARK: - HTTP CGI
+
+    struct CGIResponse {
+        let ok: Bool
+        let status: Int
+        let raw: String
+        let tags: [String: String]
+
+        /// 3014 录像状态：Novatek 返回 <Recording>1/0</Recording>（个别固件 <Status> 复用）
+        var recordingFlag: Bool {
+            if let v = tags["Recording"] { return v == "1" }
+            return false
+        }
+
+        func intValue(from keys: [String]) -> Int? {
+            for key in keys {
+                if let text = tags[key], let value = Int(text.trimmingCharacters(in: .whitespaces)) {
+                    return value
+                }
+            }
+            return nil
+        }
+
+        func stringValue(from keys: [String]) -> String? {
+            for key in keys where !(tags[key]?.isEmpty ?? true) {
+                return tags[key]
+            }
+            return nil
+        }
+
+        func tagValue(_ key: String) -> String? { tags[key] }
+    }
+
+    /// 发 CGI 命令：http://<host>/?custom=1&cmd=<CMD>&par=<par>&str=<str>
+    /// 返回 (解析结果, HTTP 状态码)
+    private func command(_ cmd: Int, par: Int? = nil, str: String? = nil, host target: String? = nil) async -> (CGIResponse, Int) {
+        let targetHost = target ?? self.host
+        guard !targetHost.isEmpty else {
+            return (CGIResponse(ok: false, status: -1, raw: "未连接", tags: [:]), -1)
+        }
+        var url = "http://\(targetHost)/?custom=1&cmd=\(cmd)"
+        if let par { url += "&par=\(par)" }
+        if let str { url += "&str=\(str)" }
+        guard let requestURL = URL(string: url) else {
+            return (CGIResponse(ok: false, status: -1, raw: "URL 无效", tags: [:]), -1)
+        }
+        var request = URLRequest(url: requestURL)
+        request.timeoutInterval = 4
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? -1
+            let text = String(data: data, encoding: .utf8) ?? ""
+            let parsed = Self.parseCGI(text)
+            let ok = httpStatus == 200 && (parsed.status == 0 || parsed.tags.isEmpty == false)
+            return (CGIResponse(ok: ok, status: parsed.status, raw: text, tags: parsed.tags), httpStatus)
+        } catch {
+            return (CGIResponse(ok: false, status: -1, raw: error.localizedDescription, tags: [:]), -1)
+        }
+    }
+
+    /// CGI 响应是 XML（<?xml...><Function><Cmd>8013</Cmd><Status>0</Status>...），
+    /// 各固件字段名不一，宽松抽全部 tag → value 对
+    private static func parseCGI(_ text: String) -> (status: Int, tags: [String: String]) {
+        var tags: [String: String] = [:]
+        var position = text.startIndex
+        while let open = text.range(of: "<", range: position..<text.endIndex) {
+            guard let close = text.range(of: ">", range: open.upperBound..<text.endIndex) else { break }
+            let tag = String(text[open.upperBound..<close.lowerBound])
+            // 结束标签跳过
+            if !tag.hasPrefix("/") && !tag.hasPrefix("?") && !tag.contains(" ") {
+                if let valueEnd = text.range(of: "</\(tag)>", range: close.upperBound..<text.endIndex) {
+                    tags[tag] = String(text[close.upperBound..<valueEnd.lowerBound])
+                    position = valueEnd.upperBound
+                    continue
+                }
+            }
+            position = close.upperBound
+        }
+        let status = Int(tags["Status"] ?? "") ?? (tags.isEmpty ? -1 : 0)
+        return (status, tags)
+    }
+
+    private func appendLog(_ text: String) {
+        let stamp = DateFormatter.stamp.string(from: Date())
+        logs.insert("[\(stamp)] \(text)", at: 0)
+        if logs.count > 120 { logs.removeLast(logs.count - 120) }
+    }
+}
+
+private extension DateFormatter {
+    static let stamp: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss"
+        return formatter
+    }()
+}

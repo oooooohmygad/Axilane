@@ -64,6 +64,7 @@ struct CPPreviewView: View {
             hub: controller.frameHub,
             paused: paused,
             onTap: onTap,
+            interactive: interactive,
             onTouches: interactive ? { controller.touches($0) } : { _ in },
             onKeyframeNeeded: { controller.requestKeyFrame() },
             fillsScreen: fillsScreen)
@@ -75,6 +76,7 @@ struct PreviewUIViewRepresentable: UIViewRepresentable {
     let hub: CPVideoFrameHub
     var paused: Bool = false
     var onTap: (() -> Void)? = nil
+    let interactive: Bool
     let onTouches: ([(id: Int, x: Double, y: Double, down: Bool)]) -> Void
     let onKeyframeNeeded: () -> Void
     var fillsScreen: Bool = false
@@ -82,6 +84,7 @@ struct PreviewUIViewRepresentable: UIViewRepresentable {
     func makeUIView(context: Context) -> CPDisplaySurface {
         let view = CPDisplaySurface()
         view.onTouches = onTouches
+        view.forwardsTouches = interactive
         view.onKeyframeNeeded = onKeyframeNeeded
         view.onTap = onTap
         view.fillsScreen = fillsScreen
@@ -97,6 +100,7 @@ struct PreviewUIViewRepresentable: UIViewRepresentable {
 
     func updateUIView(_ view: CPDisplaySurface, context: Context) {
         view.onTouches = onTouches
+        view.forwardsTouches = interactive
         view.onKeyframeNeeded = onKeyframeNeeded
         view.onTap = onTap
         view.fillsScreen = fillsScreen
@@ -194,6 +198,8 @@ final class CPDisplaySurface: UIView {
     var onKeyframeNeeded: (() -> Void)?
     var onDecodeError: ((String) -> Void)?
     var onTap: (() -> Void)?
+    /// true = 触摸转发 CarPlay（预览区拖动优先于页面滚动）；false = 纯展示
+    var forwardsTouches = true
     /// true = 画面铺满容器（裁切溢出），显示层与触控换算都按 aspect fill；
     /// false = 等比缩放留黑边（默认）
     var fillsScreen: Bool = false {
@@ -244,6 +250,7 @@ final class CPDisplaySurface: UIView {
         pan.cancelsTouchesInView = false
         pan.delegate = self
         addGestureRecognizer(pan)
+        panRecognizer = pan
         NotificationCenter.default.addObserver(
             self, selector: #selector(decodeFailed(_:)),
             name: .AVSampleBufferDisplayLayerFailedToDecode, object: displayLayer)
@@ -256,6 +263,9 @@ final class CPDisplaySurface: UIView {
     override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
         true
     }
+
+    /// 预览的拖动识别器（弱引用会脱管，用强引用持住）
+    private var panRecognizer: UIPanGestureRecognizer?
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended else { return }
@@ -668,5 +678,13 @@ extension CPDisplaySurface: UIGestureRecognizerDelegate {
     func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
                            shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
         true
+    }
+
+    /// 触摸转发模式下，页面滚动必须等本预览的拖动失败才能开始：
+    /// 预览区内滑动只操作 CarPlay，不再带动整页上下滚动（页面滚动走预览区外）。
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === panRecognizer, forwardsTouches else { return false }
+        return otherGestureRecognizer is UIPanGestureRecognizer
     }
 }

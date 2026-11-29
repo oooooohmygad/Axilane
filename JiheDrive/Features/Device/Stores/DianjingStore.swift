@@ -135,7 +135,14 @@ final class DianjingStore: ObservableObject {
         } catch {
             appendLog("读取失败：\(error.localizedDescription)")
         }
+        // 每 8 拍（约 4s）补读一次轮切寄存器，保持单屏/轮切状态与仪表一致
+        pollCount += 1
+        if pollCount % 8 == 0 {
+            try? await ble.write(DianjingProtocol.readFrame(DianjingRegister.autoStyleSwitch), kind: .dianjingMeter)
+        }
     }
+
+    private var pollCount = 0
 
     private func feed(_ data: Data) {
         for frame in decoder.feed(data) {
@@ -148,9 +155,11 @@ final class DianjingStore: ObservableObject {
             case DianjingRegister.deviceID:
                 deviceID = DianjingProtocol.ascii(frame.data)
             case DianjingRegister.dialStyle:
-                // 清洗尾部空白/不可见字符，否则选中主题无法高亮
+                // 清洗尾部空白/不可见字符，否则选中主题无法高亮；
+                // SET 应答 target 也是 4 且 data 为空，不能把"使用中"清掉
                 let raw = DianjingProtocol.ascii(frame.data)
-                dialStyle = raw.filter { $0.isLetter || $0.isNumber }.uppercased()
+                let cleaned = raw.filter { $0.isLetter || $0.isNumber }.uppercased()
+                if !cleaned.isEmpty { dialStyle = cleaned }
             case DianjingRegister.autoStyleSwitch:
                 // 布局（对齐点睛小程序）：[状态, 主题数, 时间低, 时间高, 主题名ASCII×3字节…]
                 let d = frame.data

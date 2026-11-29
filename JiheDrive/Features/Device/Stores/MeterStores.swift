@@ -1,0 +1,378 @@
+import Foundation
+
+// MARK: - 计量模块统一快照（BMS 页叠加显示用）
+
+struct MeterSnapshot: Identifiable {
+    enum Source: String {
+        case blueBabe = "蓝宝计量"
+        case zx = "zx计量"
+    }
+
+    let id: String
+    let source: Source
+    let soc: Double?
+    let totalVoltage: Double?
+    let current: Double?
+    let power: Double?
+    let temperature: Double?
+    let cellCount: Int?
+    let remainCapacity: Double?
+    let remainMileage: Double?
+    let statusText: String
+    let updatedAt: Date
+
+    var isStale: Bool { Date().timeIntervalSince(updatedAt) > 8 }
+}
+
+// MARK: - 蓝宝计量模块 Store
+
+@MainActor
+final class BlueBabeMeterStore: ObservableObject {
+    static let shared = BlueBabeMeterStore()
+
+    @Published private(set) var snapshot: MeterSnapshot?
+    @Published private(set) var table1: BlueBabeTable1?
+    @Published private(set) var table2: BlueBabeTable2?
+    @Published private(set) var lastError: String?
+    @Published private(set) var isPolling = false
+    @Published private(set) var logs: [String] = []
+    /// 6 位匹配码（设备密码），持久化；错码时设备回 0x41
+    @Published var matchCodeText: String = {
+        let stored = UserDefaults.standard.string(forKey: "device.bluebabe.matchCode") ?? ""
+        return stored.isEmpty ? "666666" : stored
+    }() {
+        didSet {
+            let clean = String(matchCodeText.filter { $0.isNumber }.prefix(6))
+            UserDefaults.standard.set(clean, forKey: "device.bluebabe.matchCode")
+        }
+    }
+
+    private weak var ble: DeviceBLEManager?
+    private var pollTask: Task<Void, Never>?
+    private var rxBuffer: Data = Data()
+
+    private var matchCode: [UInt8] { BlueBabeMeterProtocol.matchCode(from: matchCodeText) }
+
+    func attach(_ ble: DeviceBLEManager) {
+        self.ble = ble
+        rxBuffer = Data()
+        appendLog("蓝宝计量协议就绪（匹配码 \(matchCodeText)）")
+        ble.registerDataHandler("bluebabeMeter", kind: .meterBlueBabe) { [weak self] data in
+            Task { @MainActor in self?.feed(data) }
+        }
+    }
+
+    func deactivate() {
+        ble?.unregisterDataHandler("bluebabeMeter")
+        stopPolling()
+    }
+
+    func startPolling() {
+        pollTask?.cancel()
+        isPolling = true
+        pollTask = Task { [weak self] in
+            guard let self else { return }
+            var tick = 0
+            while !Task.isCancelled {
+                await self.pollOnce(readTable2: tick % 10 == 0)
+                tick += 1
+                try? await Task.sleep(nanoseconds: 400_000_000)
+            }
+        }
+    }
+
+    func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+        isPolling = false
+    }
+
+    func clearCache() {
+        snapshot = nil
+        table1 = nil
+        table2 = nil
+        lastError = nil
+        logs = []
+        rxBuffer = Data()
+    }
+
+    private func pollOnce(readTable2: Bool) async {
+        guard let ble, ble.isConnected(.meterBlueBabe) else { return }
+        do {
+            let frame1 = BlueBabeMeterProtocol.readFrame(dataNumber: 1, start: 0, length: 117, matchCode: matchCode)
+            try await ble.write(frame1, kind: .meterBlueBabe)
+            if readTable2 {
+                try? await Task.sleep(nanoseconds: 80_000_000)
+                let frame2 = BlueBabeMeterProtocol.readFrame(dataNumber: 2, start: 0, length: 134, matchCode: matchCode)
+                try await ble.write(frame2, kind: .meterBlueBabe)
+            }
+        } catch {
+            lastError = error.localizedDescription
+            appendLog("读取失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func feed(_ data: Data) {
+        rxBuffer.append(data)
+        var searchStart = rxBuffer.startIndex
+        // 帧尾 E5 分帧：CRC 不符时 E5 可能是数据字节，继续向后找
+        while let e5 = rxBuffer[searchStart...].firstIndex(of: 0xE5) {
+            guard let fa = rxBuffer[searchStart...e5].firstIndex(of: 0xFA) else {
+                searchStart = rxBuffer.index(after: e5)
+                continue
+            }
+            let candidate = Data(rxBuffer[fa...e5])
+            guard candidate.count >= 17 else {
+                searchStart = rxBuffer.index(after: e5)
+                continue
+            }
+            do {
+                let response = try BlueBabeMeterProtocol.parse(candidate)
+                rxBuffer.removeSubrange(fa...e5)
+                searchStart = rxBuffer.startIndex
+                handle(response)
+            } catch BlueBabeError.cs {
+                searchStart = rxBuffer.index(after: e5)
+            } catch {
+                rxBuffer.removeSubrange(fa...e5)
+                searchStart = rxBuffer.startIndex
+                lastError = error.localizedDescription
+                appendLog("解析失败：\(error.localizedDescription)")
+            }
+        }
+        // 对齐帧头：丢掉首个 FA 之前的杂散字节
+        if let fa = rxBuffer.firstIndex(of: 0xFA), fa > rxBuffer.startIndex {
+            rxBuffer.removeSubrange(rxBuffer.startIndex..<fa)
+        }
+        if rxBuffer.count > 512 { rxBuffer.removeAll() }
+    }
+
+    /// 表1 数据域 117 字节、表2 134 字节，按长度区分
+    private func handle(_ response: BlueBabeMeterProtocol.Response) {
+        switch response.command {
+        case BlueBabeCommand.readParameters:
+            if response.dataBytes.count >= 130 {
+                applyTable2(BlueBabeMeterProtocol.parseTable2(response.dataHex))
+            } else if response.dataBytes.count >= 110 {
+                applyTable1(BlueBabeMeterProtocol.parseTable1(response.dataHex))
+            }
+        default:
+            appendLog("写应答：\(response.dataHex.prefix(24))…")
+        }
+        lastError = nil
+    }
+
+    private func applyTable1(_ t: BlueBabeTable1) {
+        table1 = t
+        let snap = MeterSnapshot(
+            id: "bluebabe",
+            source: .blueBabe,
+            soc: t.meterSOC,
+            totalVoltage: t.meterVoltage,
+            current: t.meterCurrent,
+            power: t.meterPower,
+            temperature: t.meterTemperature,
+            cellCount: table2?.batterySeriesCount,
+            remainCapacity: t.remainCapacity,
+            remainMileage: t.remainingMileage,
+            statusText: t.batteryStatus ?? "--",
+            updatedAt: Date()
+        )
+        snapshot = snap
+    }
+
+    private func applyTable2(_ t: BlueBabeTable2) {
+        table2 = t
+    }
+
+    // MARK: - 设备操作（校准 / 清记录 / 重启）
+
+    func calibrateVoltage(_ volts: Double) async -> String {
+        guard volts > 0 else { return "请输入有效电压" }
+        return await sendSystem(dataNumber: 18, value: UInt32(volts * 1000), byteCount: 4, label: "电压校准")
+    }
+
+    func calibrateChargeCurrent(_ amps: Double) async -> String {
+        guard amps > 0 else { return "请输入有效电流" }
+        return await sendSystem(dataNumber: 17, value: UInt32(amps * 1000), byteCount: 4, label: "充电电流校准")
+    }
+
+    func calibrateNoLoadCurrent() async -> String {
+        await sendSystem(dataNumber: 16, value: 0, byteCount: 2, label: "空载电流校准")
+    }
+
+    private func sendSystem(dataNumber: UInt8, value: UInt32, byteCount: Int, label: String) async -> String {
+        guard let ble, ble.isConnected(.meterBlueBabe) else { return "请先连接设备" }
+        let frame = BlueBabeMeterProtocol.writeSystemFrame(dataNumber: dataNumber, value: value,
+                                                           byteCount: byteCount, matchCode: matchCode)
+        do {
+            try await ble.write(frame, kind: .meterBlueBabe, useResponse: true)
+            appendLog("\(label) 已发送")
+            return "\(label) 写入成功"
+        } catch {
+            appendLog("\(label) 失败：\(error.localizedDescription)")
+            return "\(label) 失败：\(error.localizedDescription)"
+        }
+    }
+
+    func clearEnergyRecord(charge: Bool) async -> String {
+        guard let ble, ble.isConnected(.meterBlueBabe) else { return "请先连接设备" }
+        let frame = charge
+            ? BlueBabeMeterProtocol.operatingFrame(dataNumber: 9, start: 20, writeLength: 65, value: 0, matchCode: matchCode)
+            : BlueBabeMeterProtocol.operatingFrame(dataNumber: 8, start: 18, writeLength: 33, value: 0, matchCode: matchCode)
+        do {
+            try await ble.write(frame, kind: .meterBlueBabe, useResponse: true)
+            appendLog(charge ? "已清除充电能量记录" : "已清除放电能量记录")
+            return charge ? "已清除充电能量记录" : "已清除放电能量记录"
+        } catch {
+            return "操作失败：\(error.localizedDescription)"
+        }
+    }
+
+    func restartDevice() async -> String {
+        guard let ble, ble.isConnected(.meterBlueBabe) else { return "请先连接设备" }
+        let frame = BlueBabeMeterProtocol.operatingFrame(dataNumber: 3, start: 48, writeLength: 49, value: 0, matchCode: matchCode)
+        do {
+            try await ble.write(frame, kind: .meterBlueBabe, useResponse: true)
+            appendLog("设备重启指令已发送")
+            return "设备复位成功，请重新连接"
+        } catch {
+            return "操作失败：\(error.localizedDescription)"
+        }
+    }
+
+    private func appendLog(_ text: String) {
+        logs.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(text)")
+        if logs.count > 40 { logs.removeFirst(logs.count - 40) }
+    }
+}
+
+// MARK: - zx 计量模块 Store
+
+@MainActor
+final class ZxMeterStore: ObservableObject {
+    static let shared = ZxMeterStore()
+
+    @Published private(set) var snapshot: ZxMeterSnapshot?
+    @Published private(set) var meterSnapshot: MeterSnapshot?
+    @Published private(set) var lastError: String?
+    @Published private(set) var isPolling = false
+    @Published private(set) var logs: [String] = []
+
+    private weak var ble: DeviceBLEManager?
+    private var pollTask: Task<Void, Never>?
+    private var rxBuffer: [UInt8] = []
+    private var mcVersionChecked = false
+
+    func attach(_ ble: DeviceBLEManager) {
+        self.ble = ble
+        rxBuffer = []
+        mcVersionChecked = false
+        appendLog("zx计量协议就绪（XDWL 6A A6）")
+        ble.registerDataHandler("zxMeter", kind: .meterZX) { [weak self] data in
+            Task { @MainActor in self?.feed(data) }
+        }
+    }
+
+    func deactivate() {
+        ble?.unregisterDataHandler("zxMeter")
+        stopPolling()
+    }
+
+    func startPolling() {
+        pollTask?.cancel()
+        isPolling = true
+        pollTask = Task { [weak self] in
+            guard let self else { return }
+            while !Task.isCancelled {
+                await self.pollOnce()
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            }
+        }
+    }
+
+    func stopPolling() {
+        pollTask?.cancel()
+        pollTask = nil
+        isPolling = false
+    }
+
+    func clearCache() {
+        snapshot = nil
+        meterSnapshot = nil
+        lastError = nil
+        logs = []
+        rxBuffer = []
+    }
+
+    private func pollOnce() async {
+        guard let ble, ble.isConnected(.meterZX) else { return }
+        do {
+            try await ble.write(ZxMeterProtocol.realtimeFrame(), kind: .meterZX)
+        } catch {
+            lastError = error.localizedDescription
+            appendLog("读取失败：\(error.localizedDescription)")
+        }
+    }
+
+    private func feed(_ data: Data) {
+        rxBuffer += [UInt8](data)
+        for frame in ZxMeterProtocol.extractFrames(from: &rxBuffer) {
+            guard frame.count >= 7, frame[5] == 0xA0 else { continue }
+            let cmd = frame[6]
+            switch cmd {
+            case ZxMeterCommand.realtime:
+                guard frame.count >= 48 else { continue }
+                var snap = ZxMeterProtocol.parseRealtime(frame)
+                if snap.deviceMac.isEmpty { snap.deviceMac = snapshot?.deviceMac ?? "" }
+                snapshot = snap
+                publishMeter(snap)
+                lastError = nil
+                if !mcVersionChecked {
+                    mcVersionChecked = true
+                    Task { [weak self] in
+                        guard let self, let ble = self.ble, ble.isConnected(.meterZX) else { return }
+                        try? await ble.write(ZxMeterProtocol.macQueryFrame(), kind: .meterZX)
+                        try? await ble.write(ZxMeterProtocol.mcVersionFrame(), kind: .meterZX)
+                    }
+                }
+            case ZxMeterCommand.mac:
+                if let mac = ZxMeterProtocol.parseMac(frame), var snap = snapshot {
+                    snap.deviceMac = mac
+                    snapshot = snap
+                    publishMeter(snap)
+                }
+            case ZxMeterCommand.mcVersion:
+                if let version = ZxMeterProtocol.parseMCVersion(frame), var snap = snapshot {
+                    snap.mcHardware = version.hw
+                    snap.mcSoftware = version.sw
+                    snapshot = snap
+                }
+            default:
+                appendLog("收到命令 0x\(String(cmd, radix: 16))，\(frame.count) 字节")
+            }
+        }
+    }
+
+    private func publishMeter(_ snap: ZxMeterSnapshot) {
+        meterSnapshot = MeterSnapshot(
+            id: "zx",
+            source: .zx,
+            soc: snap.meterSOC,
+            totalVoltage: snap.meterVoltage,
+            current: snap.meterCurrent,
+            power: snap.meterPower,
+            temperature: snap.meterTemperature,
+            cellCount: snap.cellCount > 0 ? snap.cellCount : nil,
+            remainCapacity: snap.remainCapacity > 0 ? snap.remainCapacity : nil,
+            remainMileage: nil,
+            statusText: snap.isCharging ? "充电中" : (snap.commOnline ? "通讯中" : "未通讯"),
+            updatedAt: Date()
+        )
+    }
+
+    private func appendLog(_ text: String) {
+        logs.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(text)")
+        if logs.count > 40 { logs.removeFirst(logs.count - 40) }
+    }
+}

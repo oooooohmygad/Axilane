@@ -11,6 +11,7 @@ enum CPDisplayConfig {
         case p480 = "480P"
         case p720 = "720P"
         case p1080 = "1080P"
+        case p1440 = "2K"
 
         var id: String { rawValue }
         var width: Int {
@@ -18,6 +19,7 @@ enum CPDisplayConfig {
             case .p480: return 800
             case .p720: return 1280
             case .p1080: return 1920
+            case .p1440: return 2560
             }
         }
         var height: Int {
@@ -25,6 +27,7 @@ enum CPDisplayConfig {
             case .p480: return 480
             case .p720: return 720
             case .p1080: return 1080
+            case .p1440: return 1440
             }
         }
     }

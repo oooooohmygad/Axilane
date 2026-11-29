@@ -73,10 +73,7 @@ struct MirrorView: View {
     private var mainScrollView: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
-                LargeTitle(
-                    "CarPlay",
-                    subtitle: bodySubtitle
-                ) {
+                LargeTitle("CarPlay") {
                     HStack(spacing: 10) {
                         circleIcon("gearshape.fill", label: "CarPlay 设置") { showSettings = true }
                         circleIcon("doc.text.magnifyingglass", label: "运行日志") { showLogs = true }
@@ -92,13 +89,6 @@ struct MirrorView: View {
             .padding(.top, 8)
             .padding(.bottom, 118)
         }
-    }
-
-    private var bodySubtitle: String {
-        if controller.hasVideo {
-            return "画面已就绪 · 点画面进全屏操作，直接点按/滑动"
-        }
-        return "启动后画面在上方，点画面进全屏直接操作"
     }
 
     /// onAppear / onChange / sheet / 全屏 cover 等生命周期修饰（从 body 拆出）
@@ -141,9 +131,14 @@ struct MirrorView: View {
                 handleFullscreenToggle(active)
             }
             // 回后台自动切画中画：画面已出且画中画未激活时才启动（已开启
-            // canStartPictureInPictureAutomaticallyFromInline，无需用户手势）
+            // canStartPictureInPictureAutomaticallyFromInline，无需用户手势）。
+            // resignActive 比 scenePhase 更早触发：App 还完全活跃时先把画中画拉起，
+            // 避免后台启动失败导致进程挂起、CarPlay 会话断掉
             .onChange(of: scenePhase) { _, phase in
                 handleScenePhase(phase)
+            }
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                handleScenePhase(.background)
             }
             .fullScreenCover(isPresented: $showFullscreen) {
                 fullscreenView
@@ -570,7 +565,6 @@ struct MirrorView: View {
         ) {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
-                    settingsHeroBanner
                     wifiSetupCard
                     displayConfigCard
                     outputSettingsCard
@@ -587,75 +581,6 @@ struct MirrorView: View {
         // 扫码弹窗挂在内层 Wi-Fi 卡上：从设置弹窗内部弹出（叠加呈现），
         // 挂在外层会与设置弹窗抢同一呈现通道，表现为「关掉设置才弹扫码」
         .sheet(isPresented: $showQRScan) { qrScanSheet }
-    }
-
-    /// 顶部氛围条：当前分辨率 / 叠画状态一览
-    private var settingsHeroBanner: some View {
-        ZStack(alignment: .bottomLeading) {
-            RoundedRectangle(cornerRadius: 20, style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [
-                            Color(hex: 0x0B1220),
-                            Color(hex: 0x16324A),
-                            Theme.brand.opacity(0.55)
-                        ],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    )
-                )
-            // 假预览比例窗
-            HStack(alignment: .bottom, spacing: 14) {
-                ZStack(alignment: bmsOverlayPosition.alignment) {
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .fill(Color.white.opacity(0.08))
-                        .overlay(
-                            Image(systemName: "car.side.fill")
-                                .font(.system(size: 22, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.22))
-                        )
-                    if bmsOverlayEnabled {
-                        BMSOverlayCard(
-                            realtime: bmsStore.realtime,
-                            connected: ble.isConnected(.bms),
-                            size: .compact,
-                            fields: bmsOverlayFields,
-                            compactChrome: true
-                        )
-                        .scaleEffect(0.72, anchor: bmsOverlayPosition.unitPoint)
-                        .padding(6)
-                    }
-                }
-                .frame(width: 168, height: 168 / streamAspect)
-                .overlay(
-                    RoundedRectangle(cornerRadius: 10, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
-                )
-
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("实时预览布局")
-                        .font(.system(size: 15, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                    Text("\(CPDisplayConfig.resolution.rawValue) · \(CPDisplayConfig.fps.title)")
-                        .font(.system(size: 12, weight: .medium, design: .rounded))
-                        .foregroundStyle(.white.opacity(0.7))
-                    HStack(spacing: 6) {
-                        Circle()
-                            .fill(bmsOverlayEnabled ? Theme.green : Color.white.opacity(0.35))
-                            .frame(width: 7, height: 7)
-                        Text(bmsOverlayEnabled ? "BMS 叠画已开 · \(bmsOverlayPosition.title)" : "BMS 叠画关闭")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.78))
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(.bottom, 2)
-                Spacer(minLength: 0)
-            }
-            .padding(16)
-        }
-        .frame(maxWidth: .infinity)
-        .frame(height: 132)
     }
 
     /// 画面参数卡：分辨率 / 帧率 / 外观 / 图标大小（对齐 CarWithin 参数面）。

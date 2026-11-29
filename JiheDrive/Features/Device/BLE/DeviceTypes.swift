@@ -13,6 +13,12 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     case dianjingMeter
     /// 速牛灯具（5A A5 TLV 帧，按广播名分 5 种传输通道）
     case lamp
+    /// 极核记录仪（实验）：WiFi 直连 192.168.1.254 / 192.168.169.1，不走蓝牙
+    case dashcam
+    /// zx 计量模块（XDWL 电量显示模块，6A A6 协议）
+    case meterZX
+    /// 蓝宝计量模块（BlueBabe 电量计，FA 50 Modbus 变体协议）
+    case meterBlueBabe
 
     var id: String { rawValue }
 
@@ -23,6 +29,9 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .charger: return "充电器"
         case .dianjingMeter: return "点睛仪表"
         case .lamp: return "速牛灯具"
+        case .dashcam: return "记录仪"
+        case .meterZX: return "zx计量"
+        case .meterBlueBabe: return "蓝宝计量"
         }
     }
 
@@ -33,6 +42,9 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .charger: return "充电器"
         case .dianjingMeter: return "点睛仪表"
         case .lamp: return "速牛灯具"
+        case .dashcam: return "记录仪"
+        case .meterZX: return "zx计量"
+        case .meterBlueBabe: return "蓝宝计量"
         }
     }
 
@@ -43,6 +55,9 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .charger: return "蚂蚁充电机 · 充电状态 / 历史日志 / 帧调试"
         case .dianjingMeter: return "点睛仪表 · VTB_EF_ · 电压 / 里程 / 零百测速"
         case .lamp: return "速牛灯具 · 亮度 / 色温 / 角度 / RGB 调试"
+        case .dashcam: return "实验 · WiFi 直连 · 实时画面 / 录像控制 / 状态"
+        case .meterZX: return "XDWL 电量显示 · SOC / 车型 / BMS 绑定信息"
+        case .meterBlueBabe: return "BlueBabe 电量计 · 实时数据 / 校准 / 能量记录"
         }
     }
 
@@ -53,11 +68,17 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .charger: return "powerplug.fill"
         case .dianjingMeter: return "speedometer"
         case .lamp: return "lightbulb.fill"
+        case .dashcam: return "videocam.fill"
+        case .meterZX: return "gauge"
+        case .meterBlueBabe: return "cpu.fill"
         }
     }
 
-    /// 设备页主推：保护板 + 石栏 + 充电机 + 仪表 + 灯具
-    static let primaryKinds: [DeviceKind] = [.bms, .shilanLight, .charger, .dianjingMeter, .lamp]
+    /// 设备页主推：保护板 + 石栏 + 充电机 + 仪表 + 灯具 + 记录仪 + 计量模块
+    static let primaryKinds: [DeviceKind] = [.bms, .shilanLight, .charger, .dianjingMeter, .lamp, .dashcam, .meterZX, .meterBlueBabe]
+
+    /// 蓝牙扫描筛选里出现的类型（记录仪走 WiFi 直连，不进蓝牙扫描）
+    static let scannableKinds: [DeviceKind] = [.bms, .shilanLight, .charger, .dianjingMeter, .lamp, .meterZX, .meterBlueBabe]
 
     /// 各设备类主题色（设备卡 / 扫描列表共用一套视觉语言）
     var accent: Color {
@@ -67,13 +88,16 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .charger: return .orange
         case .dianjingMeter: return .indigo
         case .lamp: return Color(hex: 0xF59E0B)
+        case .dashcam: return Color(hex: 0x8B5CF6)
+        case .meterZX: return Color(hex: 0x2BD1A0)
+        case .meterBlueBabe: return Color(hex: 0xF2730C)
         }
     }
 
     /// 石栏沿用小程序的 8 位开机密码校验，其余设备不需要
     var requiresPowerAuth: Bool {
         switch self {
-        case .bms, .charger, .dianjingMeter, .lamp: return false
+        case .bms, .charger, .dianjingMeter, .lamp, .dashcam, .meterZX, .meterBlueBabe: return false
         case .shilanLight: return true
         }
     }
@@ -82,6 +106,10 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     static func classify(name: String, serviceUUIDs: [CBUUID]?) -> DeviceKind? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = trimmed.uppercased()
+        // 蓝宝计量模块：BlueBabe（小程序 BLE 类 regName）
+        if upper.contains("BLUEBABE") || trimmed.contains("蓝宝") { return .meterBlueBabe }
+        // zx 计量模块：XDWL 系列或 XL 前缀（小程序 mixinDeviceLink 过滤词）
+        if upper.contains("XDWL") || upper.hasPrefix("XL") { return .meterZX }
         // 石栏：NB- / SL-
         if upper.contains("NB-") || upper.contains("SL-") { return .shilanLight }
         // 点睛仪表：VTB_EF_ 广播前缀（小程序 utils/product.js）

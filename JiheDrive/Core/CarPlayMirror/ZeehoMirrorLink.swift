@@ -2,9 +2,11 @@ import Foundation
 import UIKit
 import Network
 
-/// 极核仪表 PXC 投屏会话（2026-11-28 按 CarWithin 参考实现全面对齐）。
-/// 手机监听 10922(控制)/10921(媒体)/10920(视频)，主动连仪表 10930 发起投屏请求；
-/// 仪表回连后完成 RSA 身份协商，媒体通道下发采集配置（0x10→0x11）与开流（0x70→0x71），
+/// 极核仪表 PXC 投屏会话（2026-11-29 按 xmz28/CarWithin 台铃/极核参考实现全面对齐）。
+/// 手机监听 10922(控制)/10921(媒体)/10920(视频) + 10711(媒体)/10710(视频，一代固件)，
+/// 主动连仪表 10930 发投屏探测（phoneType=iOS）；仪表回连后完成 RSA 身份协商，
+/// 0x20000 后手机主动发开始投屏通知（0x20590 control=1）并每 2 秒心跳；
+/// 媒体通道下发采集配置（0x10→0x11）与开流（0x70→0x71），
 /// 随后在媒体/视频通道上用 0x72 逐帧"拉"H.264，手机回 [u32 长度][Annex-B 帧]。
 /// 显示差异收敛在 DisplayProfile：媒体配置阶段仪表会上报实际面板尺寸，
 /// 会话按协商结果回 0x11 并把输出尺寸暴露给上层（转码器按此重编码）。
@@ -54,9 +56,12 @@ final class ZeehoMirrorLink {
         let auxiliary: UInt16
         let video: UInt16
         let announcement: UInt16
-        /// 对齐参考实现 PxcConnection：手机监听 10920(视频)/10921(媒体)/10922(控制)，
-        /// 仪表回连这三个端口；10930 只用于投屏请求探测。
+        /// PXC 手机侧端口：10922 控制 / 10921 媒体 / 10920 视频；
+        /// 台铃/极核一代固件回连 10711(媒体)/10710(视频)，两套都监听，回连哪套都能接。
+        /// 10930 只用于投屏请求探测。
         static let standard = Ports(control: 10922, auxiliary: 10921, video: 10920, announcement: 10930)
+        static let legacyAuxiliary: UInt16 = 10711
+        static let legacyVideo: UInt16 = 10710
     }
 
     struct PhoneProfile {
@@ -100,9 +105,7 @@ final class ZeehoMirrorLink {
     private(set) var negotiatedName: String = DisplayProfile.zeeho62.name
 
     private let queue = DispatchQueue(label: "jihedrive.zeeho.link", qos: .userInitiated)
-    private var controlListener: ZeehoMirrorListener?
-    private var auxiliaryListener: ZeehoMirrorListener?
-    private var videoListener: ZeehoMirrorListener?
+    private var listeners: [ZeehoMirrorListener] = []
     private var controlChannel: ZeehoMirrorChannel?
     private var auxiliaryChannel: ZeehoMirrorChannel?
     private var videoChannel: ZeehoMirrorChannel?
@@ -112,6 +115,8 @@ final class ZeehoMirrorLink {
     private var signedHUID: Data?
     private var configured = false
     private var mediaStarted = false
+    /// 已主动发送 0x20590 开始投屏通知（停止时据此回发 control=0）。
+    private var mirrorStartSent = false
     private var closed = true
     private var targetIP: String = ""
     private var localIP: String = ""
@@ -149,6 +154,7 @@ final class ZeehoMirrorLink {
         negotiatedName = Self.DisplayProfile.zeeho62.name
         closed = false
         failure = nil
+        mirrorStartSent = false
         while frameRequestSemaphore.wait(timeout: .now()) == .success {}
         currentState = .listening
         report("正在监听仪表回连端口…")
@@ -162,15 +168,19 @@ final class ZeehoMirrorLink {
             self.closed = true
             heartbeat?.cancel()
             heartbeat = nil
-            controlListener?.stop()
-            auxiliaryListener?.stop()
-            videoListener?.stop()
+            // 会话健康时主动通知仪表停止投屏（对齐参考 close()）
+            if self.failure == nil, self.mirrorStartSent, let channel = self.controlChannel,
+               let payload = try? ZeehoMirrorFrame.json(["control": 0]),
+               let frame = try? ZeehoMirrorFrame.encodeControl(command: 0x20590, identifier: UInt32.max,
+                                                               payload: payload) {
+                _ = try? self.awaitWrite(channel, frame)
+                self.log("已通知仪表停止投屏（0x20590 control=0）")
+            }
+            for listener in self.listeners { listener.stop() }
+            self.listeners.removeAll()
             controlChannel?.close()
             auxiliaryChannel?.close()
             videoChannel?.close()
-            controlListener = nil
-            auxiliaryListener = nil
-            videoListener = nil
             controlChannel = nil
             auxiliaryChannel = nil
             videoChannel = nil
@@ -178,6 +188,7 @@ final class ZeehoMirrorLink {
             self.signedHUID = nil
             self.configured = false
             self.mediaStarted = false
+            self.mirrorStartSent = false
             self.currentState = .closed
         }
     }
@@ -201,15 +212,12 @@ final class ZeehoMirrorLink {
         closed = true
         heartbeat?.cancel()
         heartbeat = nil
-        controlListener?.stop()
-        auxiliaryListener?.stop()
-        videoListener?.stop()
+        mirrorStartSent = false
+        for listener in listeners { listener.stop() }
+        listeners.removeAll()
         controlChannel?.close()
         auxiliaryChannel?.close()
         videoChannel?.close()
-        controlListener = nil
-        auxiliaryListener = nil
-        videoListener = nil
         controlChannel = nil
         auxiliaryChannel = nil
         videoChannel = nil
@@ -230,37 +238,32 @@ final class ZeehoMirrorLink {
             let identity = try ZeehoMirrorIdentity.load()
             self.identity = identity
 
-            // 先全部监听，再请求仪表反向连接
-            let listeners: [(UInt16, ZeehoMirrorListener)] = try [
-                Ports.standard.control, Ports.standard.auxiliary, Ports.standard.video,
-            ].map { port in
+            // 先全部监听，再请求仪表反向连接（PXC 三口 + 台铃/极核一代 10711/10710）
+            for port in [Ports.standard.control, Ports.standard.auxiliary, Ports.standard.video,
+                         Ports.legacyAuxiliary, Ports.legacyVideo] {
                 let listener = ZeehoMirrorListener(queue: queue)
                 try listener.start(port: port) { [weak self] channel in
                     self?.accept(channel, port: port)
                 }
-                return (port, listener)
+                self.listeners.append(listener)
             }
-            for (port, listener) in listeners {
-                switch port {
-                case Ports.standard.control: controlListener = listener
-                case Ports.standard.auxiliary: auxiliaryListener = listener
-                default: videoListener = listener
-                }
-            }
-            log("已监听 \(localIP):\(Ports.standard.control)/\(Ports.standard.auxiliary)/\(Ports.standard.video)")
+            log("已监听 \(localIP):\(Ports.standard.control)/\(Ports.standard.auxiliary)/\(Ports.standard.video)/\(Ports.legacyAuxiliary)/\(Ports.legacyVideo)")
 
             // 主动向仪表发起投屏请求
             currentState = .announcing
-            // 投屏探测（完全对齐参考实现 probe()）：每次尝试新建连接、4 次间隔 1.2s、
-            // JSON sortedKeys；仪表收到探测后直接关连接 = 上一条死通道，绝不能复用
-            let probeBody = try ZeehoMirrorFrame.json([
-                "packageName": Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive",
-                "phoneType": "Android",
-            ])
-            let request = try ZeehoMirrorFrame.encodeControl(command: 0x70000010, payload: probeBody)
+            // 投屏探测（对齐参考 TailingConnection）：每次尝试新建连接、4 次间隔 1.2s、
+            // JSON sortedKeys；极核仪表按 phoneType 校验（台铃/极核参考发 "iOS"），
+            // 前两次发 iOS（参考实测路径），后两次发 Android 兜底新固件
+            let probePhoneTypes = ["iOS", "iOS", "Android", "Android"]
             var accepted = false
             var lastProbeError: Error?
             for attempt in 1...4 {
+                let phoneType = probePhoneTypes[attempt - 1]
+                let probeBody = try ZeehoMirrorFrame.json([
+                    "packageName": Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive",
+                    "phoneType": phoneType,
+                ])
+                let request = try ZeehoMirrorFrame.encodeControl(command: 0x70000010, payload: probeBody)
                 let announcement: ZeehoMirrorChannel
                 do {
                     announcement = try awaitConnect(host: targetIP, port: Ports.standard.announcement,
@@ -280,15 +283,17 @@ final class ZeehoMirrorLink {
                 }
                 do {
                     try awaitWrite(announcement, request)
-                    log("已发送投屏探测（\(request.count) 字节），等待仪表同意…")
+                    log("已发送投屏探测（\(request.count) 字节 · phoneType=\(phoneType)），等待仪表同意…")
                     let reply = try ZeehoMirrorFrame.decodeControl { count in
                         try awaitRead(announcement, count: count, timeout: 4)
                     }
+                    let text = String(data: reply.payload, encoding: .utf8) ?? ""
                     guard reply.command == 0x70000011,
                           let status = try? ZeehoMirrorFrame.object(reply.payload)["status"] as? Bool, status else {
-                        throw CPError.rejected("仪表未同意投屏（0x\(String(reply.command, radix: 16))）")
+                        throw CPError.rejected("仪表未同意投屏（0x\(String(reply.command, radix: 16))）\(text)")
                     }
                     accepted = true
+                    log("仪表同意投屏\(text.isEmpty ? "" : "：\(text)")，正在等它回连…")
                     announcement.close()
                     break
                 } catch {
@@ -493,17 +498,17 @@ final class ZeehoMirrorLink {
         }
         log("仪表已回连 TCP\(port)")
         switch port {
-        case Ports.standard.video:
+        case Ports.standard.control:
             // 对齐参考实现：每端口接受多路回连并各自起读取循环
             // （部分仪表会开第二条控制/媒体连接；重复连接不再直接关闭）
-            if videoChannel == nil { videoChannel = channel }
-            handleAuxiliary(channel)
-        case Ports.standard.auxiliary:
+            if controlChannel == nil { controlChannel = channel }
+            handleControl(channel)
+        case Ports.standard.auxiliary, Ports.legacyAuxiliary:
             if auxiliaryChannel == nil { auxiliaryChannel = channel }
             handleAuxiliary(channel)
         default:
-            if controlChannel == nil { controlChannel = channel }
-            handleControl(channel)
+            if videoChannel == nil { videoChannel = channel }
+            handleAuxiliary(channel)
         }
     }
 
@@ -527,21 +532,22 @@ final class ZeehoMirrorLink {
     private func dispatchControl(_ request: ZeehoMirrorFrame.Control, channel: ZeehoMirrorChannel) async throws {
         var payload = Data()
         switch request.command {
-        case 0x10000, 0x20000, 0x10740, 0x10040, 0x70000000:
+        case 0x10000, 0x10740, 0x10040, 0x70000000:
             break
+        case 0x20000:
+            // 通道选择确认后主动推进会话（对齐参考 TailingConnection）：
+            // state → 显示模式 → mask → 极核开始投屏通知，随后 2 秒心跳保活
+            try await replyControl(request, channel: channel, payload: Data())
+            try await startMirrorSession(on: channel)
+            return
         case 0x10690, 0x10780:
             break // 仪表上报 FTP 速率/日志，仅确认收到
         case 0x103e0:
-            // SN 校验：回执后按参考实现主动回 0x201c0 校验结果
+            // SN 校验：仅回执 0x103e1（对齐参考 TailingConnection；0x201c0 是春风 EasyConn 专属）
             let object = try? ZeehoMirrorFrame.object(request.payload)
             let sn = (object?["sn"]).map { "\($0)" } ?? ""
-            log("仪表请求序列号校验（sn=\(sn)）")
+            log("仪表请求序列号校验（sn=\(sn)），已回执")
             try await replyControl(request, channel: channel, payload: Data())
-            let result: [String: Any] = ["isOk": true, "errCode": 0, "errMsg": "",
-                                         "id": sn, "client_set": "easy_conn"]
-            try await channel.write(try ZeehoMirrorFrame.encodeControl(
-                command: 0x201c0, payload: try ZeehoMirrorFrame.json(result)))
-            log("SN 校验通过，已回 0x201c0")
             return
         case 0x10010:
             let object = try ZeehoMirrorFrame.object(request.payload)
@@ -563,10 +569,10 @@ final class ZeehoMirrorLink {
                 "token": 0,
                 "pubkey": try ZeehoMirrorIdentity.publicKeyDER(identity).base64EncodedString(),
                 "encryptedHUID": signature.base64EncodedString(),
-                "bluetoothName": "JiheDrive",
+                "bluetoothName": "",
                 "supportH264IFrame": true,
-                "supportFunction": 0,
-                "appVersionFingerPrint": "jihedrive",
+                "supportFunction": 128,
+                "mirrorRequestReconnect": true,
             ])
             try await replyControl(request, channel: channel, payload: payload)
             self.huid = huid
@@ -607,6 +613,58 @@ final class ZeehoMirrorLink {
         let payload = try ZeehoMirrorFrame.json(object)
         try await channel.write(try ZeehoMirrorFrame.encodeControl(command: command,
                                                                    identifier: identifier, payload: payload))
+    }
+
+    /// 手机显示参数（对齐参考 TailingPhoneInfo.display）。
+    /// mode 2 = 竖屏值（宽高取 min/max），mode 1 = 原样；旋转角固定 0。
+    private static func phoneDisplay(mode: Int) -> [String: Any] {
+        let screen = UIScreen.main
+        let width = Int(screen.bounds.width * screen.scale)
+        let height = Int(screen.bounds.height * screen.scale)
+        return ["displayRotation": 0,
+                "width": mode == 2 ? min(width, height) : width,
+                "height": mode == 2 ? max(width, height) : height,
+                "enableAccessibility": false,
+                "enableAOAHid": false,
+                "mode": mode]
+    }
+
+    /// 0x20000 后的主动推进序列 + 开始投屏通知 + 心跳（对齐参考 TailingConnection）。
+    private func startMirrorSession(on channel: ZeehoMirrorChannel) async throws {
+        guard !mirrorStartSent else { return }
+        mirrorStartSent = true
+        try await sendControl(channel, command: 0x204c0, identifier: 1, object: ["state": 0, "msg": ""])
+        try await sendControl(channel, command: 0x20020, identifier: 2, object: Self.phoneDisplay(mode: 2))
+        try await sendControl(channel, command: 0x20030, identifier: 3, object: Self.phoneDisplay(mode: 1))
+        try await channel.write(try ZeehoMirrorFrame.encodeControl(command: 0x20050, identifier: 4))
+        try await sendControl(channel, command: 0x205a0, identifier: 5, object: ["isMaskVisible": false])
+        try await sendControl(channel, command: 0x20590, identifier: 6, object: ["control": 1])
+        log("已发送开始投屏通知（0x20590 control=1），每 2 秒心跳保活")
+        startHeartbeat(channel)
+    }
+
+    /// 0x70000000 会话保活：每 2 秒一帧，identifier 递增。
+    private func startHeartbeat(_ channel: ZeehoMirrorChannel) {
+        heartbeat?.cancel()
+        let timer = DispatchSource.makeTimerSource(queue: queue)
+        var identifier: UInt32 = 7
+        timer.schedule(deadline: .now() + 2, repeating: 2)
+        timer.setEventHandler { [weak self] in
+            guard let self, self.stateLock.withLock({ !self.closed }) else { return }
+            let current = identifier
+            identifier &+= 1
+            Task.detached { [weak self] in
+                guard let self else { return }
+                do {
+                    try await channel.write(try ZeehoMirrorFrame.encodeControl(
+                        command: 0x70000000, identifier: current))
+                } catch {
+                    self.log("会话心跳发送失败：\(error.localizedDescription)")
+                }
+            }
+        }
+        timer.resume()
+        heartbeat = timer
     }
 
     /// 媒体通道（10921，视频通道 10920 同协议）：媒体配置、开流与逐帧拉取。
@@ -663,13 +721,11 @@ final class ZeehoMirrorLink {
                 output = (Self.even(Int(width)), Self.even(Int(height)))
                 name = "极核仪表 \(Self.even(Int(width)))×\(Self.even(Int(height)))"
             }
-            // 响应格式对齐参考 PxcConnection：[编码器 u32][宽 u16][高 u16][扩展标志 u8]
+            // 响应格式对齐参考 TailingConnection：[编码器 u32][宽 u16][高 u16]（无扩展字节）
             let encoder: UInt32 = request.payload.count >= 12 ? request.payload.uint32LE(8) : 2
-            let ext: UInt8 = request.payload.count >= 30 ? request.payload[request.payload.startIndex + 29] : 0
             ZeehoMirrorFrame.appendLE(&payload, encoder == 0 ? UInt32(2) : encoder)
             ZeehoMirrorFrame.appendLE(&payload, UInt16(output.width))
             ZeehoMirrorFrame.appendLE(&payload, UInt16(output.height))
-            payload.append(ext)
             response = 0x11
             configured = true
             outputSize = output
@@ -688,12 +744,12 @@ final class ZeehoMirrorLink {
         case 0x40:
             response = 0x41
         case 0x30:
-            ZeehoMirrorFrame.appendLE(&payload, UInt32(3))
+            ZeehoMirrorFrame.appendLE(&payload, UInt32(5002))
             ZeehoMirrorFrame.appendLE(&payload, UInt32(1))
             response = 0x31
         case 0x60:
-            // 扩展采集配置：参考实现回 {"state": 0}
-            payload = try ZeehoMirrorFrame.json(["state": 0])
+            // 扩展采集配置：参考实现回 {"supportFunction": 0}
+            payload = try ZeehoMirrorFrame.json(["supportFunction": 0])
             response = 0x61
         case 0x20:
             return // 仪表反控触摸：不执行

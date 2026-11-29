@@ -13,6 +13,9 @@ struct DeviceTabView: View {
     @StateObject private var chargerStore = ChargerStore()
     @StateObject private var dianjingStore = DianjingStore()
     @StateObject private var lampStore = LampStore()
+    @ObservedObject private var dashcamStore = DashcamStore.shared
+    @ObservedObject private var blueBabeStore = BlueBabeMeterStore.shared
+    @ObservedObject private var zxStore = ZxMeterStore.shared
 
     @State private var showPowerPassword = false
     @State private var showScan = false
@@ -27,12 +30,7 @@ struct DeviceTabView: View {
         NavigationStack(path: $path) {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
-                    LargeTitle(
-                        "设备",
-                        subtitle: ble.isConnected
-                            ? "已连接 \(ble.connectedDevices.count) 类 · \(ble.connectedDevices.keys.map(\.shortTitle).sorted().joined(separator: "、"))"
-                            : "保护板 · 石栏 · 充电器 · 点睛仪表 · 速牛灯具 · 可同时连接"
-                    ) {
+                    LargeTitle("设备") {
                         HStack(spacing: 8) {
                             circleButton(icon: "magnifyingglass", label: "扫描设备") {
                                 requestScan(filter: nil)
@@ -113,8 +111,10 @@ struct DeviceTabView: View {
             if tab == .device {
                 syncListPolling()
             } else {
-                // 多类同时连接：离开设备页只停扫描，保持已连接设备的轮询
+                // 多类同时连接：离开设备页只停扫描，保持已连接设备的轮询；
+                // 记录仪实时画面停掉（RTSP 常驻吃电，回详情页再开）
                 ble.stopScan()
+                dashcamStore.stopLive()
             }
         }
         .onChange(of: ble.powerState) { _, state in
@@ -175,6 +175,20 @@ struct DeviceTabView: View {
         } else {
             lampStore.deactivate()
         }
+
+        if kinds.contains(.meterBlueBabe) {
+            blueBabeStore.attach(ble)
+            blueBabeStore.startPolling()
+        } else {
+            blueBabeStore.deactivate()
+        }
+
+        if kinds.contains(.meterZX) {
+            zxStore.attach(ble)
+            zxStore.startPolling()
+        } else {
+            zxStore.deactivate()
+        }
     }
 
     /// 停掉全部 Store 的轮询与回调（连接状态不动）；回到设备页由 syncListPolling 恢复
@@ -185,6 +199,8 @@ struct DeviceTabView: View {
         chargerStore.deactivate()
         dianjingStore.deactivate()
         lampStore.deactivate()
+        blueBabeStore.stopPolling()
+        zxStore.stopPolling()
     }
 
     /// 清除全部蓝牙缓存并断开：BLE 记忆/扫描/日志 + 各设备 Store 缓存 + 鉴权缓存
@@ -196,6 +212,8 @@ struct DeviceTabView: View {
         chargerStore.clearCache()
         dianjingStore.clearCache()
         lampStore.clearCache()
+        blueBabeStore.clearCache()
+        zxStore.clearCache()
         DeviceAuth.clearVerified()
         session.resetServiceAuth()
         syncListPolling()
@@ -215,10 +233,16 @@ struct DeviceTabView: View {
     }
 
     private func deviceCard(_ kind: DeviceKind) -> some View {
-        let connected = ble.isConnected(kind)
-        let device = ble.connectedDevice(for: kind)
+        // 记录仪走 WiFi 直连（DashcamStore），其余按蓝牙连接状态
+        let connected = kind == .dashcam ? dashcamStore.isConnected : ble.isConnected(kind)
+        let device = kind == .dashcam ? nil : ble.connectedDevice(for: kind)
         let accent = kind.accent
         return AppleCard(padding: 14, onTap: {
+            if kind == .dashcam {
+                // 不进蓝牙扫描：详情页内自动探测 192.168.1.254 / 192.168.169.1
+                path.append(kind)
+                return
+            }
             if connected {
                 path.append(kind)
             } else {
@@ -257,8 +281,8 @@ struct DeviceTabView: View {
                     }
 
                     Spacer(minLength: 4)
-                    if connected {
-                        // 只断这一类，其它已连接设备保持
+                    if connected && kind != .dashcam {
+                        // 只断这一类，其它已连接设备保持（记录仪在详情页内断开）
                         Button {
                             ble.disconnect(kind)
                         } label: {
@@ -269,9 +293,9 @@ struct DeviceTabView: View {
                         .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
                         .accessibilityLabel("断开\(kind.title)")
                     }
-                    Image(systemName: connected ? "chevron.right" : "magnifyingglass")
+                    Image(systemName: connected || kind == .dashcam ? "chevron.right" : "magnifyingglass")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(connected ? Theme.tertiary : accent)
+                        .foregroundStyle(connected || kind == .dashcam ? Theme.tertiary : accent)
                 }
 
                 if connected {
@@ -345,6 +369,33 @@ struct DeviceTabView: View {
                 summaryTile(value: lampStore.catalogProductName ?? "通用 RGB", unit: "", label: "产品", color: Theme.brand)
                 summaryTile(value: "\(lampStore.libraryModes.count)", unit: "个", label: "模式库", color: Theme.teal)
                 summaryTile(value: lampStore.transport?.title ?? "--", unit: "", label: "通道", color: Theme.secondary)
+            })
+        case .dashcam:
+            // 记录仪：电量 / 录像状态 / 实时画面帧率 / 直连地址
+            return AnyView(HStack(spacing: 8) {
+                summaryTile(value: dashcamStore.battery.map { "\($0)" } ?? "--", unit: "%", label: "电量", color: Theme.green)
+                summaryTile(value: dashcamStore.recording ? "录像中" : "待机", unit: "", label: "状态",
+                            color: dashcamStore.recording ? Theme.red : Theme.secondary)
+                summaryTile(value: dashcamStore.liveActive ? String(format: "%.0f", dashcamStore.liveFPS) : "--",
+                            unit: dashcamStore.liveActive ? "fps" : "", label: "实时画面",
+                            color: dashcamStore.liveActive ? Theme.brand : Theme.secondary)
+                summaryTile(value: dashcamStore.host.isEmpty ? "--" : dashcamStore.host, unit: "", label: "地址", color: Theme.secondary)
+            })
+        case .meterZX:
+            let snap = zxStore.snapshot
+            return AnyView(HStack(spacing: 8) {
+                summaryTile(value: snap.flatMap { $0.soc > 0 ? "\($0.soc)" : nil } ?? "--", unit: "%", label: "电量", color: Color(hex: 0x2BD1A0))
+                summaryTile(value: snap.flatMap { $0.totalVoltage > 0 ? String(format: "%.1f", $0.totalVoltage) : nil } ?? "--", unit: "V", label: "电压", color: Theme.brand)
+                summaryTile(value: snap.flatMap { $0.dischargeCurrent > 0 ? String(format: "%.1f", $0.dischargeCurrent) : nil } ?? "--", unit: "A", label: "放电电流", color: .orange)
+                summaryTile(value: snap.flatMap { $0.carModel.isEmpty ? nil : $0.carModel } ?? "--", unit: "", label: "车型", color: Theme.secondary)
+            })
+        case .meterBlueBabe:
+            let t1 = blueBabeStore.table1
+            return AnyView(HStack(spacing: 8) {
+                summaryTile(value: t1?.meterSOC.map { String(format: "%.0f", $0) } ?? "--", unit: "%", label: "电量", color: Color(hex: 0xF2730C))
+                summaryTile(value: t1?.totalVoltage.map { String(format: "%.1f", $0) } ?? "--", unit: "V", label: "电压", color: Theme.brand)
+                summaryTile(value: t1?.totalCurrent.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
+                summaryTile(value: t1?.batteryStatus ?? "--", unit: "", label: "状态", color: Theme.secondary)
             })
         }
     }
@@ -572,6 +623,9 @@ struct DeviceTabView: View {
         case .charger: ChargerDetailView(store: chargerStore)
         case .dianjingMeter: DianjingDetailView(store: dianjingStore)
         case .lamp: LampDetailView(store: lampStore)
+        case .dashcam: DashcamDetailView(store: dashcamStore)
+        case .meterZX: ZxMeterDetailView(store: zxStore)
+        case .meterBlueBabe: BlueBabeMeterDetailView(store: blueBabeStore)
         }
     }
 }

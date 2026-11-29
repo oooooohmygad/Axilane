@@ -128,6 +128,71 @@ struct LampLibraryMode: Identifiable {
         default: return groupName.isEmpty ? "其他" : groupName
         }
     }
+
+    // MARK: 模式视觉档案（模式库无颜色字段，按名称词表推断主色与灯效）
+
+    struct Visual: Equatable {
+        enum Effect: Equatable { case steady, breathe, strobe, flow, rainbow }
+        /// RGB 0–1 三元组，1–2 个为渐变色，5 个为彩虹全谱
+        var stops: [(Double, Double, Double)]
+        var effect: Effect
+    }
+
+    /// 名称 → 主色/灯效推断（英文原名与中文名都参与匹配）
+    var visual: Visual {
+        let lower = name.lowercased()
+        let text = lower + " " + displayName
+
+        // 1) 主色：红蓝绿黄紫青橙粉白，命中即用
+        let colorTable: [(String, (Double, Double, Double))] = [
+            ("red", (0.95, 0.22, 0.22)), ("蓝", (0.25, 0.5, 1.0)),
+            ("blue", (0.25, 0.5, 1.0)), ("绿", (0.2, 0.85, 0.4)),
+            ("green", (0.2, 0.85, 0.4)), ("黄", (1.0, 0.85, 0.2)),
+            ("yellow", (1.0, 0.85, 0.2)), ("紫", (0.7, 0.35, 1.0)),
+            ("purple", (0.7, 0.35, 1.0)), ("青", (0.2, 0.9, 0.95)),
+            ("cyan", (0.2, 0.9, 0.95)), ("橙", (1.0, 0.55, 0.15)),
+            ("orange", (1.0, 0.55, 0.15)), ("粉", (1.0, 0.45, 0.7)),
+            ("pink", (1.0, 0.45, 0.7)), ("白", (0.98, 0.98, 1.0)),
+            ("white", (0.98, 0.98, 1.0)), ("amber", (1.0, 0.62, 0.1)),
+        ]
+        var color: (Double, Double, Double)?
+        for (word, rgb) in colorTable where text.contains(word) {
+            color = rgb
+            break
+        }
+
+        // 2) 灯效类型：频闪 > 呼吸 > 流动 > 彩虹 > 常亮
+        let strobeWords = ["flash", "strobe", "blink", "twinkle", "闪"]
+        let breatheWords = ["breathing", "breathe", "pulse", "heart", "呼吸", "心跳", "脉冲"]
+        let flowWords = ["wave", "chase", "flow", "meteor", "running", "scan", "sweep",
+                         "comet", "snake", "star", "spark", "fire", "water", "trail",
+                         "波浪", "追逐", "流动", "流星", "跑马", "扫描", "扫光", "彗星",
+                         "蛇形", "星空", "火花", "火焰", "水波"]
+        let rainbowWords = ["rainbow", "colorful", "gradient", "彩虹", "七彩", "渐变"]
+
+        let effect: Visual.Effect
+        if strobeWords.contains(where: text.contains) {
+            effect = .strobe
+        } else if breatheWords.contains(where: text.contains) {
+            effect = .breathe
+        } else if flowWords.contains(where: text.contains) {
+            effect = .flow
+        } else if rainbowWords.contains(where: text.contains) && color == nil {
+            effect = .rainbow
+        } else {
+            effect = .steady
+        }
+
+        // 3) 色板：七彩/彩虹词命中即用全谱（可与呼吸/频闪等效果叠加）；
+        //    单色配深浅两档渐变；无色词回退暖白
+        if rainbowWords.contains(where: text.contains) && color == nil {
+            return Visual(stops: [(1.0, 0.3, 0.3), (1.0, 0.75, 0.25), (0.4, 0.9, 0.4),
+                                  (0.2, 0.85, 0.95), (0.5, 0.45, 1.0)], effect: effect)
+        }
+        let base = color ?? (0.92, 0.92, 0.97)
+        let dim = (base.0 * 0.5, base.1 * 0.5, base.2 * 0.55)
+        return Visual(stops: [base, dim], effect: effect)
+    }
 }
 
 enum LampModeLibrary {

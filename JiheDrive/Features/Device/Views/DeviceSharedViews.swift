@@ -322,7 +322,8 @@ struct DeviceScanSheet: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 filterChip(nil, title: "全部", icon: "circle.grid.2x2.fill", tint: Theme.brand)
-                ForEach(DeviceKind.allCases) { kind in
+                // 记录仪走 WiFi 直连不进蓝牙扫描，只列 scannableKinds
+                ForEach(DeviceKind.scannableKinds) { kind in
                     filterChip(kind, title: kind.shortTitle, icon: kind.icon, tint: kind.accent)
                 }
             }
