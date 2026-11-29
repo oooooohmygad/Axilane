@@ -46,7 +46,7 @@ enum CPInfo {
         var oemIconLabel: String = "极核智行"
 
         static func `default`(deviceID: String) -> Configuration {
-            // 画面参数来自设置（CPDisplayConfig）：默认与极核 6.2 寸仪表一致；
+            // 画面参数来自设置（CPDisplayConfig）：默认 720P 档 × 仪表 32:15 比例（投极核满屏）；
             // 物理宽度决定 CarPlay 主屏图标大小（mm 越大图标越小）
             Configuration(name: "JiheDrive", deviceID: deviceID,
                           width: CPDisplayConfig.width, height: CPDisplayConfig.height,

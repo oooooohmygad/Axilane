@@ -74,8 +74,11 @@ final class CPVideoSurface: NSObject {
 final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate {
     let surface = CPVideoSurface()
     private var controller: AVPictureInPictureController?
-    private var displayLink: CADisplayLink?
     private(set) var isActive = false
+    /// 推帧开关：startFeed 后每个新解码帧经 frameAvailable 推入显示层
+    private var feeding = false
+    /// 合并令牌：主队列里已有待处理推帧时不再排队（去抖，速率跟随解码帧率）
+    private var pushPending = false
     /// 就绪观察（对齐 CarWithin CarPlayPictureInPicture：绝不阻塞等待）
     private var possibleObservation: NSKeyValueObservation?
     private var pendingStart = false
@@ -85,7 +88,7 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
     var onStopped: (() -> Void)?
     /// 画中画窗的播放/暂停按钮 → 控制 CarPlay 媒体（true=播放 false=暂停）
     var onMediaCommand: ((_ play: Bool) -> Void)?
-    /// 帧来源（主线程 display link 调用）：返回最新解码帧与递增帧号。
+    /// 帧来源（推帧时在主队列调用）：返回最新解码帧与递增帧号。
     var frameProvider: (() -> (buffer: CVPixelBuffer, frame: Int)?)?
 
     override init() {
@@ -140,29 +143,32 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
         startDeadline = nil
     }
 
-    /// 有解码画面后开始持续喂数（画中画就绪的前提）。
+    /// 有解码画面后开启推帧（画中画就绪的前提）。
+    /// 不用 CADisplayLink：回后台主线程 runloop 挂起、display link 停摆，画面冻结——
+    /// 改由转码器解码回调经 frameAvailable 推帧（GCD 主队列后台仍会执行，对齐 CarWithin）。
     func startFeed() {
-        if displayLink == nil {
-            DispatchQueue.main.async { [weak self] in
-                guard let self else { return }
-                // 显示层必须已挂在窗口上，PiP 才可能启动
-                self.surface.attachToWindowIfNeeded()
-                let link = CADisplayLink(target: self, selector: #selector(self.tick))
-                link.add(to: .main, forMode: .common)
-                self.displayLink = link
-            }
+        guard !feeding else { return }
+        feeding = true
+        DispatchQueue.main.async { [weak self] in
+            // 显示层必须已挂在窗口上，PiP 才可能启动
+            self?.surface.attachToWindowIfNeeded()
         }
     }
 
     func stopFeed() {
-        displayLink?.invalidate()
-        displayLink = nil
+        feeding = false
     }
 
-    @objc private func tick() {
-        // 画面始终实时；窗内播放/暂停按钮通过 onMediaCommand 控制 CarPlay 媒体
-        guard let snapshot = frameProvider?() else { return }
-        surface.enqueue(pixelBuffer: snapshot.buffer, frame: snapshot.frame)
+    /// 转码器每收到一个新解码帧回调一次（解码线程）。合并去抖后推最新帧入显示层。
+    func frameAvailable() {
+        guard feeding, !pushPending else { return }
+        pushPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.pushPending = false
+            guard self.feeding, let snapshot = self.frameProvider?() else { return }
+            self.surface.enqueue(pixelBuffer: snapshot.buffer, frame: snapshot.frame)
+        }
     }
 
     /// 启动画中画悬浮窗（返回是否已接受请求）。

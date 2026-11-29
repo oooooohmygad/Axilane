@@ -1,9 +1,12 @@
 import SwiftUI
 
-/// zx 计量模块详情页：对齐小程序首页（环形 SOC + 电池信息 + 车型/固件版本 + BMS 绑定信息）。
+/// zx 计量模块详情页：环形 SOC 为主体，电池/设备信息收在右上角信息弹层里。
 struct ZxMeterDetailView: View {
     @EnvironmentObject private var ble: DeviceBLEManager
     @ObservedObject var store: ZxMeterStore
+
+    /// 右上角信息弹层（电池信息 + 设备信息）开关
+    @State private var showInfo = false
 
     private var connected: Bool { ble.isConnected(.meterZX) }
     private var snap: ZxMeterSnapshot? { store.snapshot }
@@ -11,11 +14,7 @@ struct ZxMeterDetailView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 8) {
-                headerRow
-                sourceBar
                 heroCard
-                batteryGrid
-                deviceInfoCard
                 if let snap, !snap.bmsName.isEmpty || !snap.bmsMac.isEmpty {
                     bmsBindCard(snap)
                 }
@@ -36,7 +35,13 @@ struct ZxMeterDetailView: View {
                     Image(systemName: store.isPolling ? "pause.circle" : "play.circle")
                 }
             }
+            ToolbarItem(placement: .topBarTrailing) {
+                Button { showInfo = true } label: {
+                    Image(systemName: "info.circle")
+                }
+            }
         }
+        .sheet(isPresented: $showInfo) { infoSheet }
         .onAppear {
             if connected { store.attach(ble); store.startPolling() }
         }
@@ -46,68 +51,47 @@ struct ZxMeterDetailView: View {
         }
     }
 
-    // MARK: - Header / 状态
+    // MARK: - 信息弹层（电池信息 + 设备信息）
 
-    private var headerRow: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text(ble.connectedDevice(for: .meterZX)?.displayName ?? "zx计量模块")
-                .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(Theme.label)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            StatusPill(
-                text: connected ? "已连接" : "未连接",
-                color: connected ? Theme.green : Theme.secondary,
-                pulsing: connected
-            )
-        }
-    }
-
-    private var sourceBar: some View {
-        AppleCard(padding: 12) {
-            HStack(spacing: 10) {
-                Image(systemName: statusIcon)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(statusColor)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(statusText)
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.label)
+    private var infoSheet: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 8) {
+                    HStack {
+                        StatusPill(
+                            text: connected ? "已连接" : "未连接",
+                            color: connected ? Theme.green : Theme.secondary,
+                            pulsing: connected
+                        )
+                        if connected, snap?.commOnline == true {
+                            StatusPill(text: "通讯中", color: Theme.green, pulsing: true)
+                        } else if connected {
+                            StatusPill(text: "未通讯", color: Theme.orange, pulsing: false)
+                        }
+                        Spacer()
+                    }
                     if let error = store.lastError {
                         Text(error)
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.red)
-                    } else {
-                        Text(connected ? "每秒轮询电池数据帧" : "连接设备后开始读取电池数据")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    batteryGrid
+                    deviceInfoCard
                 }
-                Spacer()
-                if connected, snap?.commOnline == true {
-                    StatusPill(text: "通讯中", color: Theme.green, pulsing: true)
-                } else if connected {
-                    StatusPill(text: "未通讯", color: Theme.orange, pulsing: false)
+                .padding(.horizontal, 14)
+                .padding(.top, 8)
+                .padding(.bottom, 24)
+            }
+            .background(Theme.groupedBackground)
+            .navigationTitle("设备与电池信息")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showInfo = false }
                 }
             }
         }
-    }
-
-    private var statusIcon: String {
-        if store.lastError != nil, connected { return "exclamationmark.triangle.fill" }
-        return connected ? "dot.radioworld.left.and.right" : "antenna.radiowaves.left.and.right.slash"
-    }
-
-    private var statusColor: Color {
-        if store.lastError != nil, connected { return Theme.red }
-        return connected ? Theme.green : Theme.secondary
-    }
-
-    private var statusText: String {
-        if connected {
-            return store.lastError == nil ? "计量模块实时数据" : "读取异常"
-        }
-        return "未连接计量模块"
     }
 
     // MARK: - Hero

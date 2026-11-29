@@ -18,6 +18,8 @@ final class CPVideoTranscoder {
     var scaleMode: ScaleMode = .fit
     /// 解码失效时由上层请求系统重发关键帧（恢复闭环）。
     var onKeyframeNeeded: (() -> Void)?
+    /// 新解码帧入库后的通知（解码线程调用）：画中画推帧用（display link 回后台会停摆）
+    var onFrameAvailable: (() -> Void)?
 
     // 输出尺寸：默认极核 6.2 寸；媒体协商出其他仪表尺寸时由上层 setOutputSize 切换
     private(set) var width = 1024
@@ -500,6 +502,7 @@ final class CPVideoTranscoder {
         bufferFresh = true
         frameCounter &+= 1
         bufferLock.unlock()
+        onFrameAvailable?()
     }
 
     // MARK: - 缩放

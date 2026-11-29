@@ -647,6 +647,8 @@ final class CPMirrorController: ObservableObject {
 
     private func startPreviewServer() {
         pip.frameProvider = { [weak self] in self?.transcoder.snapshotForDisplay() }
+        // 新解码帧 → 画中画推帧（GCD 主队列后台仍执行，画中画回后台不冻结）
+        transcoder.onFrameAvailable = { [weak self] in self?.pip.frameAvailable() }
         pip.onLog = { [weak self] in self?.appendLog($0) }
         // 画中画窗内播放/暂停按钮 → CarPlay 媒体键（画面保持实时）
         pip.onMediaCommand = { [weak self] play in

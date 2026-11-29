@@ -636,7 +636,15 @@ struct MirrorView: View {
                     CPDisplayConfig.resolution = CPDisplayConfig.Resolution.allCases[index]
                     displayNeedsRestart = true
                 }
-                Text("当前输出 \(CPDisplayConfig.width) × \(CPDisplayConfig.height) px")
+
+                chipRow("画面比例", tint: Theme.indigo,
+                        items: CPDisplayConfig.AspectRatio.allCases.map(\.rawValue),
+                        currentIndex: CPDisplayConfig.AspectRatio.allCases
+                            .firstIndex(of: CPDisplayConfig.aspect) ?? 0) { index in
+                    CPDisplayConfig.aspect = CPDisplayConfig.AspectRatio.allCases[index]
+                    displayNeedsRestart = true
+                }
+                Text("当前输出 \(CPDisplayConfig.width) × \(CPDisplayConfig.height) px · 仪表比例投极核满屏无黑边")
                     .font(.system(size: 11, weight: .medium, design: .rounded))
                     .foregroundStyle(Theme.tertiary)
                     .padding(.top, -6)
