@@ -74,9 +74,17 @@ final class LampStore: ObservableObject {
             lastError = "未识别灯具通道，请在扫描列表手动按灯具打开"
             return
         }
-        guard !commandBusy else {
-            lastError = "正在等待设备回执，请稍后操作"
-            return
+        // 上一条还在等写回执时短暂等待（最长 1.2s）而不是直接拒绝——
+        // 直接拒绝会让滑块/模式「有时能调有时不能调」
+        if commandBusy {
+            let deadline = Date().addingTimeInterval(1.2)
+            while commandBusy && Date() < deadline {
+                try? await Task.sleep(nanoseconds: 40_000_000)
+            }
+            guard !commandBusy else {
+                lastError = "设备未就绪，请稍后操作"
+                return
+            }
         }
         serial &+= 1
         let frame: Data

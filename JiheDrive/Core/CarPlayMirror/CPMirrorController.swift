@@ -614,6 +614,11 @@ final class CPMirrorController: ObservableObject {
     private func startPreviewServer() {
         pip.frameProvider = { [weak self] in self?.transcoder.snapshotForDisplay() }
         pip.onLog = { [weak self] in self?.appendLog($0) }
+        // 画中画窗内播放/暂停按钮 → CarPlay 媒体键（画面保持实时）
+        pip.onMediaCommand = { [weak self] play in
+            self?.receiver?.pressMedia(play ? CPInfo.MediaKey.play.rawValue
+                                           : CPInfo.MediaKey.pause.rawValue)
+        }
         pip.onStopped = { [weak self] in
             self?.pipWanted = false
             self?.appendLog("画中画已关闭")
@@ -710,6 +715,10 @@ final class CPMirrorController: ObservableObject {
     func pressHome() { receiver?.pressKnob(home: true) }
     func pressBack() { receiver?.pressKnob(back: true) }
     func pressSelect() { receiver?.pressKnob(select: true) }
+    /// CarPlay 媒体控制（画中画窗按钮转发）
+    func pressMediaKey(_ key: CPInfo.MediaKey) {
+        receiver?.pressMedia(key.rawValue)
+    }
     func requestSiri() { receiver?.requestSiri() }
 
     /// 启动系统画中画悬浮窗（需在用户手势里调用）。

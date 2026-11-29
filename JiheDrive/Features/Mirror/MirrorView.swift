@@ -793,7 +793,7 @@ struct MirrorView: View {
         }
     }
 
-    /// BMS 叠画：开关 + 四角位置 + 尺寸 + 字段（预览与投屏同步）。
+    /// BMS 叠画：实时预览与调节合并一块（对位置/尺寸/字段的修改即时反映在预览里）。
     private var bmsOverlaySettingsCard: some View {
         AppleCard(padding: 14) {
             VStack(alignment: .leading, spacing: 14) {
@@ -803,7 +803,7 @@ struct MirrorView: View {
                         .foregroundStyle(.white)
                         .frame(width: 28, height: 28)
                         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.green))
-                    Text("叠到预览 / 投屏")
+                    Text("BMS 叠画")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Theme.label)
                     Spacer(minLength: 8)
@@ -815,108 +815,135 @@ struct MirrorView: View {
                         }
                 }
 
-                Text(bmsOverlayEnabled
-                     ? "开启后本机预览、全屏、画中画与极核投屏都会叠 BMS 数据。"
-                     : "关闭时画面保持纯净 CarPlay；打开即可在角落看电量。")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                // 实时预览：深色"车机画面" mock，叠画按当前位置/尺寸/字段即时渲染
+                ZStack(alignment: bmsOverlayPosition.alignment) {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .fill(Color(red: 0.07, green: 0.10, blue: 0.15))
+                    if bmsOverlayEnabled {
+                        BMSOverlayCard(
+                            realtime: bmsStore.realtime,
+                            connected: ble.isConnected(.bms),
+                            size: bmsOverlaySize,
+                            fields: bmsOverlayFields,
+                            compactChrome: true
+                        )
+                        .frame(width: 320 * bmsOverlaySize.widthRatio)
+                        .padding(10)
+                    } else {
+                        Text("未叠加 · 画面保持纯净 CarPlay")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.4))
+                    }
+                }
+                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                )
 
                 if bmsOverlayEnabled {
-                    Text("位置")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.secondary)
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                    // 位置：一行四个角标按钮
+                    HStack(spacing: 8) {
                         ForEach(BMSOverlayConfig.Position.allCases) { pos in
                             Button {
                                 bmsOverlayPosition = pos
                                 BMSOverlayConfig.position = pos
                             } label: {
-                                HStack(spacing: 6) {
+                                VStack(spacing: 4) {
                                     Image(systemName: pos.icon)
-                                        .font(.system(size: 12, weight: .semibold))
+                                        .font(.system(size: 15, weight: .semibold))
                                     Text(pos.title)
-                                        .font(.system(size: 13, weight: .semibold))
+                                        .font(.system(size: 11, weight: .semibold))
                                 }
-                                .foregroundStyle(bmsOverlayPosition == pos ? .white : Theme.label)
+                                .foregroundStyle(bmsOverlayPosition == pos ? Color.white : Theme.label)
                                 .frame(maxWidth: .infinity)
-                                .frame(height: 38)
+                                .frame(height: 46)
                                 .background(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                                         .fill(bmsOverlayPosition == pos ? Theme.green : Theme.surfaceAlt)
                                 )
                             }
-                            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
-                        }
-                    }
-
-                    Text("尺寸")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.secondary)
-                    HStack(spacing: 8) {
-                        ForEach(BMSOverlayConfig.Size.allCases) { item in
-                            Button {
-                                bmsOverlaySize = item
-                                BMSOverlayConfig.size = item
-                            } label: {
-                                Text(item.title)
-                                    .font(.system(size: 13, weight: .semibold))
-                                    .foregroundStyle(bmsOverlaySize == item ? .white : Theme.label)
-                                    .frame(maxWidth: .infinity)
-                                    .frame(height: 34)
-                                    .background(
-                                        Capsule().fill(bmsOverlaySize == item ? Theme.brand : Theme.surfaceAlt)
-                                    )
-                            }
                             .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
                         }
                     }
 
-                    Text("显示字段")
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.secondary)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
-                        ForEach(BMSOverlayConfig.Field.allCases) { field in
-                            let on = bmsOverlayFields.contains(field)
-                            Button {
-                                var next = bmsOverlayFields
-                                if on {
-                                    guard next.count > 1 else { return }
-                                    next.remove(field)
-                                } else {
-                                    next.insert(field)
-                                }
-                                bmsOverlayFields = next
-                                BMSOverlayConfig.fields = next
-                            } label: {
-                                HStack(spacing: 5) {
-                                    Image(systemName: field.icon)
-                                        .font(.system(size: 11, weight: .semibold))
-                                    Text(field.title)
+                    // 尺寸 + 字段（两列并排，紧凑）
+                    HStack(alignment: .top, spacing: 12) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("尺寸")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Theme.secondary)
+                            ForEach(BMSOverlayConfig.Size.allCases) { item in
+                                Button {
+                                    bmsOverlaySize = item
+                                    BMSOverlayConfig.size = item
+                                } label: {
+                                    Text(item.title)
                                         .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(bmsOverlaySize == item ? Color.white : Theme.label)
+                                        .frame(maxWidth: .infinity)
+                                        .frame(height: 32)
+                                        .background(
+                                            Capsule().fill(bmsOverlaySize == item ? Theme.brand : Theme.surfaceAlt)
+                                        )
                                 }
-                                .foregroundStyle(on ? Theme.brand : Theme.secondary)
-                                .padding(.horizontal, 10)
-                                .frame(height: 32)
-                                .frame(maxWidth: .infinity)
-                                .background(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .fill(on ? Theme.brand.opacity(0.12) : Theme.surfaceAlt)
-                                )
-                                .overlay(
-                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
-                                        .strokeBorder(on ? Theme.brand.opacity(0.35) : Color.clear, lineWidth: 1)
-                                )
+                                .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
                             }
-                            .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
                         }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("字段")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Theme.secondary)
+                            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 6) {
+                                ForEach(BMSOverlayConfig.Field.allCases) { field in
+                                    let on = bmsOverlayFields.contains(field)
+                                    Button {
+                                        var next = bmsOverlayFields
+                                        if on {
+                                            guard next.count > 1 else { return }
+                                            next.remove(field)
+                                        } else {
+                                            next.insert(field)
+                                        }
+                                        bmsOverlayFields = next
+                                        BMSOverlayConfig.fields = next
+                                    } label: {
+                                        HStack(spacing: 4) {
+                                            Image(systemName: field.icon)
+                                                .font(.system(size: 10, weight: .semibold))
+                                            Text(field.title)
+                                                .font(.system(size: 11, weight: .semibold))
+                                                .lineLimit(1)
+                                                .minimumScaleFactor(0.8)
+                                        }
+                                        .foregroundStyle(on ? Theme.brand : Theme.secondary)
+                                        .padding(.horizontal, 6)
+                                        .frame(height: 30)
+                                        .frame(maxWidth: .infinity)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .fill(on ? Theme.brand.opacity(0.12) : Theme.surfaceAlt)
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                                .strokeBorder(on ? Theme.brand.opacity(0.35) : Color.clear, lineWidth: 1)
+                                        )
+                                    }
+                                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
+                                }
+                            }
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
                     if !ble.isConnected(.bms) {
                         HStack(spacing: 8) {
                             Image(systemName: "antenna.radiowaves.left.and.right.slash")
                                 .foregroundStyle(Theme.orange)
-                            Text("尚未连接保护板：叠画会显示占位，连接后自动刷新。")
+                            Text("尚未连接保护板：预览为占位数据，连接后自动刷新。")
                                 .font(Theme.caption)
                                 .foregroundStyle(Theme.secondary)
                                 .fixedSize(horizontal: false, vertical: true)

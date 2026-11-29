@@ -79,6 +79,8 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
 
     var onLog: ((String) -> Void)?
     var onStopped: (() -> Void)?
+    /// 画中画窗的播放/暂停按钮 → 控制 CarPlay 媒体（true=播放 false=暂停）
+    var onMediaCommand: ((_ play: Bool) -> Void)?
     /// 帧来源（主线程 display link 调用）：返回最新解码帧与递增帧号。
     var frameProvider: (() -> (buffer: CVPixelBuffer, frame: Int)?)?
 
@@ -119,7 +121,7 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
     }
 
     @objc private func tick() {
-        guard !playbackPaused else { return }   // 暂停时冻结最后一帧
+        // 画面始终实时；窗内播放/暂停按钮通过 onMediaCommand 控制 CarPlay 媒体
         guard let snapshot = frameProvider?() else { return }
         surface.enqueue(pixelBuffer: snapshot.buffer, frame: snapshot.frame)
     }
@@ -160,7 +162,8 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     setPlaying playing: Bool) {
-        playbackPaused = !playing
+        // 窗内按钮转发给 CarPlay（媒体播放/暂停），画面保持实时
+        onMediaCommand?(playing)
     }
 
     func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {

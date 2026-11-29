@@ -626,6 +626,15 @@ final class CPMediaSession {
         _ = sendHID(uuid, Data(repeating: 0, count: 4), label: label)
     }
 
+    /// 媒体键（CarPlay 媒体控制：1=播放 2=暂停 3=播放/暂停切换）：1 字节使用数组按下 + 抬起
+    func pressMedia(_ key: UInt8) {
+        queue.async { [weak self] in
+            guard let self else { return }
+            guard self.sendHID(CPInfo.HID.media, Data([key]), label: "媒体键") else { return }
+            _ = self.sendHID(CPInfo.HID.media, Data([0]), label: "媒体键")
+        }
+    }
+
     /// 旋钮类按键：select / home / back。
     func pressKnob(select: Bool = false, home: Bool = false, back: Bool = false) {
         pressHID(CPInfo.HID.knob, CPInfo.knobReport(select: select, home: home, back: back), label: "按键")

@@ -25,16 +25,7 @@ final class DianjingStore: ObservableObject {
     /// 时间格式：1=24h 2=12h
     @Published private(set) var timeFormat: Int = 1
     /// 界面语言：1=中文 2=English（寄存器 0）
-    func setLanguage(_ value: Int) async {
-        await sendSet(DianjingRegister.language, content: [UInt8(max(1, min(2, value)))])
-        language = max(1, min(2, value))
-    }
-
-    /// 清零单次里程（寄存器 192，写任意载荷触发）
-    func clearSingleTrip() async {
-        await sendSet(DianjingRegister.clearSingleTrip, content: [1])
-    }
-
+    @Published private(set) var language: Int = 1
     /// 背光：1=低 2=中 3=高
     @Published private(set) var backlight: Int = 2
     /// 能耗单位：1=Wh/km 2=Ah/km

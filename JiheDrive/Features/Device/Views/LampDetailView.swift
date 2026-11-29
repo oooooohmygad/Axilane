@@ -32,6 +32,14 @@ struct LampDetailView: View {
         Color(hue: hue / 360, saturation: saturation, brightness: 1)
     }
 
+    /// 灯具回报的颜色（未上报时显示占位灰）
+    private var echoColor: Color {
+        if let c = store.deviceColor {
+            return Color(red: Double(c.r) / 255, green: Double(c.g) / 255, blue: Double(c.b) / 255)
+        }
+        return Theme.surfaceAlt
+    }
+
     private var rgb: (r: Int, g: Int, b: Int) {
         let ui = UIColor(currentColor)
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -59,7 +67,7 @@ struct LampDetailView: View {
 
     var body: some View {
         withEchoSync(
-            ScrollView(showsIndicators: false) {
+            ScrollView(showsIndicators: true) {
                 VStack(spacing: 8) {
                     productCard
                     colorCard
@@ -203,17 +211,37 @@ struct LampDetailView: View {
                 // 左色轮右色块：色轮不再撑满整卡
                 HStack(alignment: .center, spacing: 16) {
                     hsvWheel
-                        .frame(width: 168, height: 168)
+                        .frame(width: 200, height: 200)
 
                     VStack(spacing: 10) {
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .fill(currentColor)
-                            .frame(width: 84, height: 84)
-                            .overlay(
-                                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                                    .strokeBorder(.white, lineWidth: 3)
-                            )
-                            .shadow(color: currentColor.opacity(0.5), radius: 10)
+                        // 本机选择色 / 设备回显色 并排展示
+                        HStack(spacing: 12) {
+                            VStack(spacing: 4) {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(currentColor)
+                                    .frame(width: 64, height: 64)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .strokeBorder(.white, lineWidth: 3)
+                                    )
+                                    .shadow(color: currentColor.opacity(0.5), radius: 8)
+                                Text("本机选择")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(Theme.secondary)
+                            }
+                            VStack(spacing: 4) {
+                                RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                    .fill(echoColor)
+                                    .frame(width: 64, height: 64)
+                                    .overlay(
+                                        RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                            .strokeBorder(Theme.separator.opacity(0.6), lineWidth: 2)
+                                    )
+                                Text("设备回显")
+                                    .font(.system(size: 10, weight: .semibold))
+                                    .foregroundStyle(store.deviceColor == nil ? Theme.tertiary : Theme.secondary)
+                            }
+                        }
                         Text(saturation < 0.06 ? "白色" : "R\(rgb.r) G\(rgb.g) B\(rgb.b)")
                             .font(.system(size: 10, weight: .semibold, design: .monospaced))
                             .foregroundStyle(Theme.secondary)
