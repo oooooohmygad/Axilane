@@ -463,14 +463,29 @@ struct HeadlightDetailView: View {
                 Image(systemName: "info.circle")
                     .font(.system(size: 20))
                     .foregroundStyle(Theme.secondary)
-                VStack(alignment: .leading, spacing: 3) {
+                VStack(alignment: .leading, spacing: 8) {
                     Text("尚未读取到电机参数")
                         .font(Theme.headline)
                         .foregroundStyle(Theme.label)
-                    Text("确认设备已通电后，点右上角刷新重试；读取成功后即可调节。")
+                    Text(store.invalidParams?.selfMode == true
+                         ? "收到参数但限位非法（\(store.invalidParams?.minPercent ?? 0)–\(store.invalidParams?.maxPercent ?? 0)），且自检模式开着——限位字段可能是自检行程值。先关闭自检验证，无效再到设置里点一次车型预设重写限位。"
+                         : "确认设备已通电后，点右上角刷新重试；读取成功后即可调节。")
                         .font(Theme.caption)
                         .foregroundStyle(Theme.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    if store.invalidParams?.selfMode == true {
+                        Button {
+                            store.disableSelfTestAndReload()
+                        } label: {
+                            Label("关闭自检模式并重读", systemImage: "stop.circle.fill")
+                                .font(.system(size: 14, weight: .semibold))
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 40)
+                                .foregroundStyle(.white)
+                                .background(Theme.brand, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                        }
+                        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+                    }
                 }
                 Spacer(minLength: 0)
             }
