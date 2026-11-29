@@ -578,6 +578,9 @@ final class ZeehoMirrorLink {
             }
             guard let identity else { throw CPError.closed("本机身份未就绪") }
             let signature = try ZeehoMirrorIdentity.signHUID(identity, huid)
+            // 对齐安卓可用实现（CastIdentity.buildClientInfoRsp）：
+            // package/packageName 都用官方 Beta 包名（client-info 白名单），两个 key 都要带。
+            let whitelistPackage = "com.motexaqixing.app.beta"
             payload = try ZeehoMirrorFrame.json([
                 "pxcVersion": "1.0.2",
                 "phoneUUID": identity.phoneID,
@@ -585,7 +588,8 @@ final class ZeehoMirrorLink {
                 "phoneModel": "iPhone",
                 "phoneOsVersion": UIDevice.current.systemVersion,
                 "phoneOs": "iOS",
-                "package": Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive",
+                "package": whitelistPackage,
+                "packageName": whitelistPackage,
                 "versionCode": Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0,
                 "token": 0,
                 "pubkey": try ZeehoMirrorIdentity.publicKeyDER(identity).base64EncodedString(),
