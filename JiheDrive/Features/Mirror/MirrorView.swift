@@ -133,7 +133,6 @@ struct MirrorView: View {
             }
             .sheet(isPresented: $showVehicleInfo) { vehicleInfoSheet }
             .sheet(isPresented: $showSettings) { settingsSheet }
-            .sheet(isPresented: $showQRScan) { qrScanSheet }
             .onChange(of: showSettings) { _, shown in
                 if !shown { displayNeedsRestart = false }
             }
@@ -183,6 +182,16 @@ struct MirrorView: View {
               !controller.isPictureInPictureActive,
               !showFullscreen else { return }
         _ = controller.startPictureInPicture()
+    }
+
+    /// Wi-Fi 未连上仪表热点时自动弹设置（启动预检里调用）
+    private func openSettingsForWiFiIfNeeded() {
+        let current = store.currentSSID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let resolved = store.resolvedSSID
+        // 已定位到当前 Wi-Fi 且与预设一致 → 不打扰
+        if !current.isEmpty, current == resolved { return }
+        showSettings = true
+        controller.appendLog("未检测到仪表热点 Wi-Fi，已自动打开设置")
     }
 
     // MARK: - 预览区（第一交互面）
@@ -553,7 +562,7 @@ struct MirrorView: View {
         }
     }
 
-    /// 设置弹窗：分区图标卡 + BMS 叠画实时预览，比参考 App 的表格设置更有层次。
+    /// 设置弹窗：无分区小标题，顺序 = Wi-Fi 预设 → 画面 → 输出 → 其他（叠画/氛围光）。
     private var settingsSheet: some View {
         SheetShell(
             title: "CarPlay 设置",
@@ -562,16 +571,11 @@ struct MirrorView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
                     settingsHeroBanner
-                    settingsSectionLabel("画面", icon: "display", tint: Theme.brand)
-                    displayConfigCard
-                    settingsSectionLabel("BMS 叠画", icon: "bolt.batteryblock.fill", tint: Theme.green)
-                    bmsOverlaySettingsCard
-                    settingsSectionLabel("氛围光", icon: "rays", tint: Theme.orange)
-                    ambientGlowCard
-                    settingsSectionLabel("网络", icon: "wifi", tint: Theme.teal)
                     wifiSetupCard
-                    settingsSectionLabel("输出", icon: "tv.and.hifispeaker.fill", tint: Theme.orange)
+                    displayConfigCard
                     outputSettingsCard
+                    bmsOverlaySettingsCard
+                    ambientGlowCard
                 }
                 .padding(.horizontal, Theme.page)
                 .padding(.top, 4)
@@ -580,23 +584,9 @@ struct MirrorView: View {
             .background(Theme.groupedBackground)
         }
         .sheetChrome()
-    }
-
-    private func settingsSectionLabel(_ title: String, icon: String, tint: Color) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 11, weight: .bold))
-                .foregroundStyle(.white)
-                .frame(width: 22, height: 22)
-                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(tint))
-            Text(title.uppercased())
-                .font(.system(size: 12, weight: .bold))
-                .foregroundStyle(Theme.secondary)
-                .tracking(0.6)
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, 2)
-        .padding(.top, 4)
+        // 扫码弹窗挂在内层 Wi-Fi 卡上：从设置弹窗内部弹出（叠加呈现），
+        // 挂在外层会与设置弹窗抢同一呈现通道，表现为「关掉设置才弹扫码」
+        .sheet(isPresented: $showQRScan) { qrScanSheet }
     }
 
     /// 顶部氛围条：当前分辨率 / 叠画状态一览
@@ -1502,6 +1492,10 @@ struct MirrorView: View {
                 checkFailure = hardFailures
                     .map { "\($0.name)：\($0.detail)" }
                     .joined(separator: "\n")
+                // Wi-Fi 预检不过 → 自动唤起设置让用户去连热点/回填
+                if hardFailures.contains(where: { $0.name.contains("Wi-Fi") }) {
+                    openSettingsForWiFiIfNeeded()
+                }
                 return
             }
             let localIP = CPMirrorDiagnostics.localIPv4() ?? ""
