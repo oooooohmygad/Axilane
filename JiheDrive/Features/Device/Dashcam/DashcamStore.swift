@@ -7,6 +7,32 @@ import SwiftUI
 /// 极核记录仪（实验）：WiFi 直连 Novatek 方案设备（192.168.1.254 / 192.168.169.1）。
 /// HTTP CGI 控制协议来自 idGoLive 逆向（RequestInfo.java 全命令表），
 /// 实时画面走 RTSP（拉流前先发 cmd=2015 开直播流）。
+
+/// 异步互斥闸（仅在主线程使用，无锁）：enter 排队，leave 放行下一个。
+final class CGIRequestGate {
+    private var occupied = false
+    private var waiters: [CheckedContinuation<Void, Never>] = []
+
+    func enter() async {
+        if !occupied {
+            occupied = true
+            return
+        }
+        await withCheckedContinuation { continuation in
+            waiters.append(continuation)
+        }
+    }
+
+    func leave() {
+        if let next = waiters.first {
+            waiters.removeFirst()
+            next.resume()
+        } else {
+            occupied = false
+        }
+    }
+}
+
 @MainActor
 final class DashcamStore: ObservableObject {
 
@@ -48,6 +74,9 @@ final class DashcamStore: ObservableObject {
     private var fpsCounter = 0
     private var fpsWindowStart = Date()
     private var rtspClient: DashcamRTSPClient?
+    /// CGI 串行闸：Novatek 方案 HTTP 服务一次只处理一个请求，
+    /// 心跳/轮询/拉流并发发命令会互相超时（之前状态瓦片全 "--"、2015 返回 -1 的主因）。
+    private let cgiGate = CGIRequestGate()
 
     // MARK: - 一键连接（NEHotspotConfiguration）
 
@@ -85,16 +114,9 @@ final class DashcamStore: ObservableObject {
         // apply 无错≠网络已就绪：给 DHCP 一点时间，再走原有探测
         appendLog("热点配置已通过，等待网络就绪…")
         try? await Task.sleep(nanoseconds: 2_500_000_000)
-        var connectedHost: String?
-        for candidate in candidateHosts {
-            let (_, httpStatus) = await self.command(8888, host: candidate)
-            if httpStatus == 200 {
-                connectedHost = candidate
-                break
-            }
-        }
-        guard let host = connectedHost else {
-            let message = "已尝试加入 \(cleanSSID)，但未探测到记录仪。请确认：① 密码正确 ② 记录仪已开机"
+        await logNetworkContext()
+        guard let host = await probeCandidates(detailed: true) else {
+            let message = "已尝试加入 \(cleanSSID)，但未探测到记录仪。请确认：① 密码正确 ② 记录仪已开机 ③ 设置→本地网络 已允许本 App"
             appendLog("一键连接：\(message)")
             return message
         }
@@ -122,26 +144,110 @@ final class DashcamStore: ObservableObject {
         phase = .probing
         appendLog("开始探测记录仪…")
         Task {
-            var connectedHost: String?
-            for candidate in self.candidateHosts {
-                // 探测以 HTTP 200 为准：心跳响应体各固件字段不一，不依赖 XML 结构
-                let (_, httpStatus) = await self.command(8888, host: candidate)
-                if httpStatus == 200 {
-                    connectedHost = candidate
-                    break
-                }
-            }
-            guard let host = connectedHost else {
+            await self.logNetworkContext()
+            if let host = await self.probeCandidates(detailed: true) {
+                self.host = host
+                self.scheme = host == "192.168.1.254" ? "Ly" : "Qz"
+                self.phase = .connected
+                self.appendLog("已连上 \(host)（\(self.scheme) 方案）")
+                self.startTimers()
+                self.refreshStatus()
+            } else {
                 self.phase = .failed("未找到记录仪。请先在系统设置里连上记录仪的 WiFi（192.168.1.254 / 192.168.169.1 网段）。")
-                self.appendLog("两个候选地址均无响应")
-                return
+                self.appendLog("两个候选地址均无响应。若 WiFi 已连上，请检查 设置→隐私与安全性→本地网络 是否允许本 App")
             }
-            self.host = host
-            self.scheme = host == "192.168.1.254" ? "Ly" : "Qz"
-            self.phase = .connected
-            self.appendLog("已连上 \(host)（\(self.scheme) 方案）")
-            self.startTimers()
-            self.refreshStatus()
+        }
+    }
+
+    /// 逐个候选地址发心跳，HTTP 200 即命中。
+    /// detailed = true 时逐条记录探测耗时与具体失败原因（连接/一键连接后排查用）。
+    private func probeCandidates(detailed: Bool) async -> String? {
+        for candidate in candidateHosts {
+            let started = Date()
+            // 探测以 HTTP 200 为准：心跳响应体各固件字段不一，不依赖 XML 结构
+            let (_, httpStatus) = await self.command(8888, host: candidate, detailed: detailed)
+            let elapsed = Int(Date().timeIntervalSince(started) * 1000)
+            if httpStatus == 200 {
+                if detailed { appendLog("探测 \(candidate)：HTTP 200 ✓（\(elapsed)ms）") }
+                return candidate
+            }
+            if detailed {
+                appendLog("探测 \(candidate)：无有效响应（HTTP=\(httpStatus)，\(elapsed)ms）")
+            }
+        }
+        return nil
+    }
+
+    // MARK: - 网络诊断
+
+    /// 记录当前 WiFi 名与本机各网卡 IPv4：
+    /// 用于区分「热点没连上 / 手机仍走蜂窝 / WiFi 连上但被本地网络权限拦」三类问题。
+    private func logNetworkContext() async {
+        let ssid: String = await withCheckedContinuation { continuation in
+            NEHotspotNetwork.fetchCurrent { network in
+                continuation.resume(returning: network?.ssid ?? "")
+            }
+        }
+        if ssid.isEmpty {
+            appendLog("当前 WiFi：读不到（系统限制；一键连接建过配置才可读）")
+        } else {
+            appendLog("当前 WiFi：\(ssid)")
+        }
+        appendLog("本机网卡：\(Self.localIPv4Summary())")
+    }
+
+    /// 枚举本机 IPv4：en0=WiFi，pdp_ip=蜂窝，bridge=热点共享。
+    /// 记录仪 WiFi 无互联网，若这里没有 en0 地址说明热点根本没连上。
+    private static func localIPv4Summary() -> String {
+        var lines: [String] = []
+        var ifaddr: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&ifaddr) == 0, let first = ifaddr else { return "获取失败" }
+        defer { freeifaddrs(first) }
+        var pointer: UnsafeMutablePointer<ifaddrs>? = first
+        while let entry = pointer {
+            pointer = entry.pointee.ifa_next
+            let interface = entry.pointee
+            guard let sockaddr = interface.ifa_addr, sockaddr.pointee.sa_family == sa_family_t(AF_INET) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            let result = getnameinfo(sockaddr, socklen_t(sockaddr.pointee.sa_len),
+                                     &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST)
+            guard result == 0 else { continue }
+            let name = String(cString: interface.ifa_name)
+            let ip = String(cString: host)
+            if ip.hasPrefix("127.") { continue }
+            let tag: String
+            if name.hasPrefix("pdp_ip") || name.hasPrefix("ipsec") || name.hasPrefix("utun") {
+                tag = "蜂窝"
+            } else if name == "en0" {
+                tag = "WiFi"
+            } else if name.hasPrefix("bridge") {
+                tag = "共享"
+            } else {
+                tag = "其他"
+            }
+            lines.append("\(name)(\(tag))=\(ip)")
+        }
+        return lines.isEmpty ? "无 IPv4 地址" : lines.joined(separator: "，")
+    }
+
+    /// URL 错误码转人话：区分超时/拒绝/无网络/找不到主机
+    private static func describe(_ error: Error) -> String {
+        guard let urlError = error as? URLError else { return error.localizedDescription }
+        switch urlError.code {
+        case .timedOut:
+            return "超时（4s 无响应：设备没开机、IP 不对，或本地网络权限被拒）"
+        case .cannotConnectToHost:
+            return "主机拒绝连接（端口未开/固件不是 Novatek CGI）"
+        case .cannotFindHost, .dnsLookupFailed:
+            return "找不到主机"
+        case .notConnectedToInternet:
+            return "无可用网络路由（WiFi 没连上，或系统把流量切到了蜂窝）"
+        case .networkConnectionLost:
+            return "连接中途断开"
+        case .dataNotAllowedNow, .appTransportSecurityRequiresSecureConnection:
+            return "系统策略拦截：\(urlError.localizedDescription)"
+        default:
+            return urlError.localizedDescription
         }
     }
 
@@ -190,14 +296,12 @@ final class DashcamStore: ObservableObject {
 
     func refreshStatus() {
         Task {
-            async let batteryResult = self.command(8013)
-            async let recordResult = self.command(3014)
-            let (batteryPair, recordPair) = await (batteryResult, recordResult)
-            let (batteryRes, _) = batteryPair
-            let (recordRes, _) = recordPair
+            // 全部串行走 cgiGate：Novatek HTTP 服务单连接，之前 async let 并发会把设备打死
+            let (batteryRes, _) = await self.command(8013)
             if batteryRes.ok, let value = batteryRes.intValue(from: ["Battery", "Value", "Percent"]) {
                 battery = value
             }
+            let (recordRes, _) = await self.command(3014)
             recording = recordRes.recordingFlag
             if recordRes.ok, recordSeconds == nil || recording {
                 let (duration, _) = await self.command(2016)
@@ -216,7 +320,7 @@ final class DashcamStore: ObservableObject {
             if cardStatus == nil {
                 let (card, _) = await self.command(3024)
                 if card.ok {
-                    cardStatus = card.stringValue(from: ["SD", "Value", "Status"]) ?? (card.ok ? "正常" : "未知")
+                    cardStatus = card.stringValue(from: ["SD", "Value", "Status"]) ?? "正常"
                 }
             }
             if sdFreeText == nil {
@@ -361,8 +465,8 @@ final class DashcamStore: ObservableObject {
     }
 
     /// 发 CGI 命令：http://<host>/?custom=1&cmd=<CMD>&par=<par>&str=<str>
-    /// 返回 (解析结果, HTTP 状态码)
-    private func command(_ cmd: Int, par: Int? = nil, str: String? = nil, host target: String? = nil) async -> (CGIResponse, Int) {
+    /// 返回 (解析结果, HTTP 状态码)。detailed=true 时把请求结果/失败原因写入通信日志。
+    private func command(_ cmd: Int, par: Int? = nil, str: String? = nil, host target: String? = nil, detailed: Bool = false) async -> (CGIResponse, Int) {
         let targetHost = target ?? self.host
         guard !targetHost.isEmpty else {
             return (CGIResponse(ok: false, status: -1, raw: "未连接", tags: [:]), -1)
@@ -375,15 +479,23 @@ final class DashcamStore: ObservableObject {
         }
         var request = URLRequest(url: requestURL)
         request.timeoutInterval = 4
+        await cgiGate.enter()
+        defer { cgiGate.leave() }
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? -1
             let text = String(data: data, encoding: .utf8) ?? ""
             let parsed = Self.parseCGI(text)
             let ok = httpStatus == 200 && (parsed.status == 0 || parsed.tags.isEmpty == false)
+            if detailed {
+                appendLog("  \(url): HTTP=\(httpStatus)，\(data.count) 字节，Status=\(parsed.status)，tags=\(parsed.tags.isEmpty ? "无" : parsed.tags.keys.sorted().joined(separator: "/"))")
+            }
             return (CGIResponse(ok: ok, status: parsed.status, raw: text, tags: parsed.tags), httpStatus)
         } catch {
-            return (CGIResponse(ok: false, status: -1, raw: error.localizedDescription, tags: [:]), -1)
+            if detailed {
+                appendLog("  \(url)：失败 → \(Self.describe(error))")
+            }
+            return (CGIResponse(ok: false, status: -1, raw: Self.describe(error), tags: [:]), -1)
         }
     }
 

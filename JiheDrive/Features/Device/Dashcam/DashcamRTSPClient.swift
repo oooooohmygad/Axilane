@@ -21,6 +21,9 @@ final class DashcamRTSPClient {
     private enum Stage { case idle, options, describe, setup, play, streaming }
     private var stage: Stage = .idle
     private(set) var isRunning = false
+    /// 诊断：连接是否已 ready、最近一次收到字节的时间（看门狗用）
+    private var isReady = false
+    private var lastActivityAt = Date()
     // RTP 去包化
     private var nalBuffer: [Data] = []
     private var fuBuffer: Data?
@@ -45,6 +48,8 @@ final class DashcamRTSPClient {
     private func startLocked() {
         guard !isRunning else { return }
         isRunning = true
+        isReady = false
+        lastActivityAt = Date()
         inbound = Data()
         stage = .idle
         cseq = 0
@@ -61,9 +66,16 @@ final class DashcamRTSPClient {
             self.queue.async {
                 switch state {
                 case .ready:
+                    self.isReady = true
+                    self.lastActivityAt = Date()
                     self.log("RTSP 已连上 \(self.host):554")
                     self.sendRequestLocked("OPTIONS")
                     self.receiveLoop()
+                case .waiting(let error):
+                    // 无线网络弱或路由未就绪时会长时间停在 waiting，之前这里静默无日志
+                    if self.isRunning {
+                        self.log("RTSP 连接等待中（8s 未 ready 将判超时）：\(error)")
+                    }
                 case .failed(let error):
                     if self.isRunning {
                         self.onError?("RTSP 连接失败：\(error.localizedDescription)")
@@ -75,6 +87,24 @@ final class DashcamRTSPClient {
             }
         }
         connection.start(queue: queue)
+        scheduleWatchdogsLocked()
+    }
+
+    /// 两个看门狗：连接 8s 未 ready；ready 后 12s 无任何字节 → 报错断开。
+    private func scheduleWatchdogsLocked() {
+        queue.asyncAfter(deadline: .now() + 8) { [weak self] in
+            guard let self, self.isRunning, !self.isReady else { return }
+            self.onError?("RTSP 连接超时：8s 未连上 \(self.host):554（设备没开直播流或 554 端口不通）")
+            self.stopLocked(reason: nil)
+        }
+        queue.asyncAfter(deadline: .now() + 20) { [weak self] in
+            guard let self, self.isRunning, self.isReady else { return }
+            let idle = Date().timeIntervalSince(self.lastActivityAt)
+            if idle > 12 {
+                self.onError?("RTSP 无响应：连接建立后 \(Int(idle))s 未收到任何字节（RTSP 请求被设备忽略）")
+                self.stopLocked(reason: nil)
+            }
+        }
     }
 
     private func stopLocked(reason: String?) {
@@ -139,6 +169,7 @@ final class DashcamRTSPClient {
                     return
                 }
                 if let content {
+                    self.lastActivityAt = Date()
                     self.inbound.append(content)
                     self.parseInboundLocked()
                 }

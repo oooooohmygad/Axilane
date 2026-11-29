@@ -251,15 +251,34 @@ final class ZeehoMirrorLink {
 
             // 主动向仪表发起投屏请求
             currentState = .announcing
+            // 第一步：mDNS 发现（对齐 xmz28/CarWithin EasyConnDiscovery）。
+            // 仪表广播 _EasyConn._tcp，TXT 的 packagename 就是它认的投屏白名单包名，
+            // 服务端口即探测口；发现结果优先于猜测的包名/固定 10930。
+            var probePort = Ports.standard.announcement
+            var discoveredPackage: String?
+            log("正在通过 mDNS（_EasyConn._tcp）查询仪表白名单包名…")
+            if let endpoint = EasyConnDiscovery.find(expected: nil, timeout: 4) {
+                log("mDNS 发现仪表 \(endpoint.address):\(endpoint.port)，白名单包名 \(endpoint.package)")
+                if endpoint.address != targetIP {
+                    log("mDNS 地址与当前目标 \(targetIP) 不一致，改用发现地址")
+                    targetIP = endpoint.address
+                }
+                probePort = endpoint.port
+                discoveredPackage = endpoint.package
+            } else {
+                log("mDNS 未发现 EasyConn 服务（旧固件或仪表不在投屏页），沿用 \(targetIP):\(probePort)")
+            }
             // 投屏探测：每次尝试新建连接、4 次间隔 1.2s、JSON sortedKeys。
-            // 第 1 组直接照抄实测可用的安卓投屏实现（StreamSession.probeOnce）：
-            // phoneType=Android + packageName=com.motexaqixing.app.beta（官方 Beta 包名，
-            // 仪表 10930 / client-info 白名单值），帧格式与安卓 CastWire.writeControl 逐字节一致
-            // （16 字节 LE 头 + xor 校验 + seq=0）。后续组做兼容兜底。
+            // 第 1 组优先用仪表 mDNS 广播的白名单包名；拿不到就退回安卓实测可用的
+            // com.motexaqixing.app.beta（官方 Beta 包名，见用户安卓工程 CastWire.kt 注释
+            // 「与官方 Beta 包名一致，供 10930 / client-info 白名单」）。phoneType 统一
+            // 发 Android——xmz28 PxcConnection 与可用安卓实现都这么发，帧格式逐字节一致
+            // （16 字节 LE 头 + xor 校验 + seq=0）。
             let ownPackage = Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive"
+            let primaryPackage = discoveredPackage ?? "com.motexaqixing.app.beta"
             let probeVariants: [(phoneType: String, packageName: String, tag: String)] = [
-                ("Android", "com.motexaqixing.app.beta", "Android+官方Beta包名（安卓实测可用）"),
-                ("iOS", "com.motexaqixing.app.beta", "iOS+官方Beta包名"),
+                ("Android", primaryPackage, discoveredPackage == nil ? "Android+官方Beta包名" : "Android+mDNS白名单包名"),
+                ("iOS", primaryPackage, discoveredPackage == nil ? "iOS+官方Beta包名" : "iOS+mDNS白名单包名"),
                 ("Android", "com.cfmoto", "Android+官方包名"),
                 ("iOS", ownPackage, "iOS+自家包名（参考实测路径）"),
             ]
@@ -275,7 +294,7 @@ final class ZeehoMirrorLink {
                 let request = try ZeehoMirrorFrame.encodeControl(command: 0x70000010, payload: probeBody)
                 let announcement: ZeehoMirrorChannel
                 do {
-                    announcement = try awaitConnect(host: targetIP, port: Ports.standard.announcement,
+                    announcement = try awaitConnect(host: targetIP, port: probePort,
                                                     name: "仪表公告通道#\(attempt)")
                 } catch {
                     lastProbeError = error
