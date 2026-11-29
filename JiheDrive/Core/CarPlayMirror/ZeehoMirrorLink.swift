@@ -640,12 +640,13 @@ final class ZeehoMirrorLink {
             condition.lock()
             let preferred = preferredProfile
             condition.unlock()
-            if let preferred,
-               reportedKnown == nil || reportedKnown == preferred {
+            if let preferred {
+                // 用户明确选了车型就完全按选择执行（车主知道自己仪表的型号），
+                // 不再因仪表上报的已知尺寸与所选不同而丢弃选择
                 output = preferred.outputSize
                 name = preferred.name
-                if reportedKnown == nil {
-                    log("按所选车型 \(preferred.name) 输出 \(output.width)×\(output.height)（仪表上报 \(width)×\(height)）")
+                if reportedKnown != nil, reportedKnown != preferred {
+                    log("按所选车型 \(preferred.name) 输出 \(output.width)×\(output.height)（仪表上报 \(width)×\(height)，与所选不同，仍按选择执行）")
                 }
             } else if width == 1024 && height == 488 {
                 output = DisplayProfile.zeeho62New.outputSize

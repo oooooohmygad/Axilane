@@ -65,10 +65,14 @@ final class CPVideoTranscoder {
         MirrorLogStore.append("投屏输出尺寸切换为 \(newWidth)×\(newHeight)")
     }
 
-    /// 锁外异步废弃编码会话：Invalidate 同步等待回调收尾，绝不持锁调用
+    /// 异步废弃编码会话：Invalidate 同步等待回调收尾，绝不持锁调用。
+    /// 且必须延迟一拍：摘引用发生在 encodeLatest 取出旧 session 之后，喂帧线程
+    /// 可能正用旧 session 做 EncodeFrame——立即 Invalidate 会与 EncodeFrame
+    /// 并发命中同一 VideoToolbox 会话（不保证线程安全），偶发闪退。
+    /// 延迟 0.5s 后喂帧线程早已换用新 session，旧的一定无人使用。
     private func discardEncoder(_ session: VTCompressionSession?) {
         guard let session else { return }
-        DispatchQueue.global(qos: .userInitiated).async {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) {
             VTCompressionSessionInvalidate(session)
         }
     }
@@ -530,19 +534,23 @@ final class CPVideoTranscoder {
                     translationX: (CGFloat(width) - scaled.extent.width) / 2,
                     y: (CGFloat(height) - scaled.extent.height) / 2))
             case .crop:
-                // 居中裁出与仪表同比例的横幅窗口再缩放（竖屏导航信息区）
+                // 居中裁出与仪表同比例的横幅窗口再缩放（竖屏导航信息区）。
+                // 窗口偏上（0.65 而非 0.5 居中）：CarPlay 源画面底部是 dock/地图品牌
+                // 白条区，居中裁会把白条放大成投屏画面底部的「空白」，偏上跳过它。
                 let targetRatio = CGFloat(width) / CGFloat(height)
                 let cropHeight = min(CGFloat(sourceHeight), CGFloat(sourceWidth) / targetRatio)
                 let cropWidth = cropHeight * targetRatio
                 let originX = (source.extent.width - cropWidth) / 2
-                let originY = (source.extent.height - cropHeight) / 2
+                let originY = (source.extent.height - cropHeight) * 0.65
                 let cropped = source.cropped(to: CGRect(x: originX, y: originY,
                                                         width: cropWidth, height: cropHeight))
                 let scale = CGFloat(width) / cropWidth
                 transformed = cropped.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             }
         }
-        var composed = transformed.composited(over: ambientBackground(for: source, snapshot: snap) ?? CIImage(color: .black))
+        var composed = transformed.composited(over:
+            ambientEdgeGlow(around: transformed.extent, snapshot: snap)
+                .composited(over: CIImage(color: .black)))
         // 极核投屏：叠画烧进编码帧，仪表端直接看到 BMS HUD
         if snap != nil {
             composed = BMSOverlayBurnIn.composite(
@@ -558,36 +566,25 @@ final class CPVideoTranscoder {
         return buffer
     }
 
-    /// fit 模式黑边区域的氛围光：画面按比例放大铺满画布 + 高斯模糊（ambilight）；
-    /// 氛围联动开启且 BMS 在线时按联动色染色（灰度 × 绿→橙→红）。关闭时返回 nil（纯黑）。
-    private func ambientBackground(for source: CIImage, snapshot: BMSOverlayBurnIn.Snapshot?) -> CIImage? {
-        guard BMSOverlayConfig.ambilightEnabled else { return nil }
-        let extent = CGRect(x: 0, y: 0, width: width, height: height)
-        let sw = source.extent.width
-        let sh = source.extent.height
-        guard sw > 0, sh > 0 else { return nil }
-        let fill = max(CGFloat(width) / sw, CGFloat(height) / sh) * 1.2
-        var bg = source
-            .transformed(by: CGAffineTransform(scaleX: fill, y: fill))
-            .transformed(by: CGAffineTransform(
-                translationX: (CGFloat(width) - sw * fill) / 2,
-                y: (CGFloat(height) - sh * fill) / 2))
-            .clampedToExtent()
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 40])
-            .cropped(to: extent)
-        if let glow = snapshot?.glowRGB {
-            bg = bg.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0])
-                .applyingFilter("CIColorMatrix", parameters: [
-                    "inputRVector": CIVector(x: glow.r, y: 0, z: 0, w: 0),
-                    "inputGVector": CIVector(x: 0, y: glow.g, z: 0, w: 0),
-                    "inputBVector": CIVector(x: 0, y: 0, z: glow.b, w: 0),
-                ])
-        }
+    /// fit 模式画面边缘的一圈氛围光（与手机全屏预览的 AmbientGlowModifier 同款效果）：
+    /// 黑底保持纯黑，画面矩形外一圈联动色（绿→橙→红随负载）经高斯模糊向外渐隐。
+    /// 不是画面模糊延伸——光晕是叠加在边缘上的纯色环带。
+    /// 无联动色（氛围联动关闭或 BMS 离线）或开关关闭时返回 nil（纯黑边）。
+    private func ambientEdgeGlow(around frame: CGRect, snapshot: BMSOverlayBurnIn.Snapshot?) -> CIImage? {
+        guard BMSOverlayConfig.ambilightEnabled, let glow = snapshot?.glowRGB else { return nil }
+        let canvasExtent = CGRect(x: 0, y: 0, width: width, height: height)
         let intensity = BMSOverlayConfig.ambilightIntensity
-        return bg.applyingFilter("CIColorControls", parameters: [
-            kCIInputBrightnessKey: -0.35 * (1.0 - intensity),
-            kCIInputContrastKey: 0.85,
-        ])
+        // 光色亮度：强度 20% 时很淡，100% 时接近纯色
+        let k = 0.35 + 0.6 * intensity
+        let color = CIColor(red: glow.r * k, green: glow.g * k, blue: glow.b * k)
+        // 环带 = 色块（画面矩形外扩 60px）中间抠黑，再模糊成渐隐光晕
+        let outer = frame.insetBy(dx: -60, dy: -60)
+        let band = CIImage(color: color).cropped(to: outer)
+        let hole = CIImage(color: .black).cropped(to: frame)
+        return hole.composited(over: band)
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 30])
+            .composited(over: CIImage(color: .black).cropped(to: canvasExtent))
+            .cropped(to: canvasExtent)
     }
 
     // MARK: - 编码

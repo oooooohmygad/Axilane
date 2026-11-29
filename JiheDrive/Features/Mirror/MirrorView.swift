@@ -935,34 +935,6 @@ struct MirrorView: View {
         }
     }
 
-    /// 「标题 ··· 当前值」行：点开弹菜单
-    private func displayMenuRow<Options: View>(
-        _ title: String, current: String,
-        @ViewBuilder options: () -> Options
-    ) -> some View {
-        HStack(spacing: 10) {
-            Text(title)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.label)
-            Spacer(minLength: 8)
-            Menu {
-                options()
-            } label: {
-                HStack(spacing: 4) {
-                    Text(current)
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.brand)
-                    Image(systemName: "chevron.up.chevron.down")
-                        .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Theme.tertiary)
-                }
-                .padding(.horizontal, 10)
-                .frame(height: 30)
-                .background(Theme.brand.opacity(0.10), in: Capsule())
-            }
-        }
-    }
-
     // MARK: - Wi-Fi 预设卡片（防抖自动保存 + 显式保存按钮 + 记忆状态）
 
     private var wifiSetupCard: some View {
@@ -1219,43 +1191,8 @@ struct MirrorView: View {
                 }
 
                 if store.castToZeeho {
-                    // 投屏参数（对齐 CarWithin 极核枚举）：帧率 / 码率 / 编码档，重启 CarPlay 生效
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("投屏参数")
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(Theme.secondary)
-                        displayMenuRow("帧率", current: CPDisplayConfig.zeehoFPS.title) {
-                            ForEach(CPDisplayConfig.ZeehoFPS.allCases) { item in
-                                Button {
-                                    CPDisplayConfig.zeehoFPS = item
-                                } label: {
-                                    Label(item.title, systemImage: CPDisplayConfig.zeehoFPS == item ? "checkmark" : "circle")
-                                }
-                            }
-                        }
-                        displayMenuRow("码率", current: CPDisplayConfig.zeehoBitrate.title) {
-                            ForEach(CPDisplayConfig.ZeehoBitrate.allCases) { item in
-                                Button {
-                                    CPDisplayConfig.zeehoBitrate = item
-                                } label: {
-                                    Label(item.title, systemImage: CPDisplayConfig.zeehoBitrate == item ? "checkmark" : "circle")
-                                }
-                            }
-                        }
-                        displayMenuRow("编码档位", current: CPDisplayConfig.zeehoProfile.title) {
-                            ForEach(CPDisplayConfig.ZeehoProfile.allCases) { item in
-                                Button {
-                                    CPDisplayConfig.zeehoProfile = item
-                                } label: {
-                                    Label(item.title, systemImage: CPDisplayConfig.zeehoProfile == item ? "checkmark" : "circle")
-                                }
-                            }
-                        }
-                        Text("默认 8Mbps；自动码率 = 2.5Mbps × 帧率/25。Main 档同码率文字更清晰。修改后重启 CarPlay 生效。")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.tertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
+                    // 输出参数固定为 CarWithin 极核默认：1024×480 · 25FPS · 自动码率（2.5M×fps/25）· Baseline，
+                    // 不提供调节入口（仪表只吃这套规格，高帧率/高码率档没有意义）
                     HStack(spacing: 10) {
                         Image(systemName: "gauge.with.needle")
                             .font(.system(size: 15, weight: .semibold))

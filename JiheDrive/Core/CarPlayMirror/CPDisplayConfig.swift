@@ -124,9 +124,14 @@ enum CPDisplayConfig {
 
     // MARK: 极核仪表投屏参数（对齐 CarWithin Zeeho 枚举）
 
+    /// 帧率档位与自动码率对齐 CarWithin ZeehoFrameRate：
+    /// 25/30/45/50/60 → 2.5/3/4.5/5/6 Mbps
     enum ZeehoFPS: Int, CaseIterable, Identifiable {
         case fps25 = 25
         case fps30 = 30
+        case fps45 = 45
+        case fps50 = 50
+        case fps60 = 60
 
         var id: Int { rawValue }
         var title: String { "\(rawValue) FPS" }
@@ -167,9 +172,9 @@ enum CPDisplayConfig {
     }
     static var zeehoBitrate: ZeehoBitrate {
         get {
-            // 老版本默认 0（自动 2.5Mbps 画质偏糊）；无存储值时默认 8Mbps
-            if UserDefaults.standard.object(forKey: zeehoBitrateKey) == nil { return .m8 }
-            return ZeehoBitrate(rawValue: UserDefaults.standard.integer(forKey: zeehoBitrateKey)) ?? .m8
+            // 对齐 CarWithin：默认自动（2.5Mbps × 帧率/25），手动档供拉高
+            if UserDefaults.standard.object(forKey: zeehoBitrateKey) == nil { return .auto }
+            return ZeehoBitrate(rawValue: UserDefaults.standard.integer(forKey: zeehoBitrateKey)) ?? .auto
         }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: zeehoBitrateKey) }
     }
