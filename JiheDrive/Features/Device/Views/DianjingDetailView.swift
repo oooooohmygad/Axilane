@@ -129,10 +129,8 @@ struct DianjingDetailView: View {
                     .padding(.horizontal, 12)
                     .padding(.vertical, 8)
                     .background(
-                        UnevenRoundedRectangle(topLeadingRadius: 12, bottomTrailingRadius: 12,
-                                               bottomLeadingRadius: 12, topTrailingRadius: 12,
-                                               style: .continuous)
-                        .fill(Theme.surfaceAlt)
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Theme.surfaceAlt)
                     )
                 }
                 .disabled(!connected)

@@ -39,14 +39,15 @@ struct MirrorView: View {
     private var ambientGlowColor: Color? {
         guard ambientGlowMode != .off else { return nil }
         guard ble.isConnected(.bms), let realtime = bmsStore.realtime else { return nil }
-        let maxV = max(1, ambientGlowMax)
-        let t: Double
-        switch ambientGlowMode {
-        case .off: return nil
-        case .power: t = min(1, max(0, abs(realtime.power) / maxV))
-        case .current: t = min(1, max(0, abs(realtime.current) / maxV))
+        let maxV = max(1.0, ambientGlowMax)
+        let value: Double
+        if ambientGlowMode == .power {
+            value = abs(realtime.power)
+        } else {
+            value = abs(realtime.current)
         }
-        return Color(hue: 0.33 * (1 - t), saturation: 0.92, brightness: 1)
+        let t = min(1.0, max(0.0, value / maxV))
+        return Color(hue: 0.33 * (1 - t), saturation: 0.92, brightness: 1.0)
     }
 
     // BMS 叠画（本地状态驱动 UI；写入 UserDefaults 持久化）

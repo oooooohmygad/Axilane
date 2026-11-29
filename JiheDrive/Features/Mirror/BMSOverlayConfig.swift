@@ -170,14 +170,14 @@ enum BMSOverlayConfig {
         case .off:
             return nil
         case .power:
-            return heatColor(min(1, max(0, abs(realtime.power) / max(1, glowMaxValue))))
+            return heatColor(min(1.0, max(0.0, abs(realtime.power) / max(1.0, glowMaxValue))))
         case .current:
-            return heatColor(min(1, max(0, abs(realtime.current) / max(1, glowMaxValue))))
+            return heatColor(min(1.0, max(0.0, abs(realtime.current) / max(1.0, glowMaxValue))))
         }
     }
 
     private static func heatColor(_ t: Double) -> Color {
-        Color(hue: 0.33 * (1 - t), saturation: 0.92, brightness: 1)
+        Color(hue: 0.33 * (1 - t), saturation: 0.92, brightness: 1.0)
     }
 
     static var enabled: Bool {
