@@ -89,6 +89,13 @@ final class CPReceiver {
             media.pressKnob(select: select, home: home, back: back)
         }
     }
+    /// 旋钮滚轮 ±1：CarPlay 焦点上移/下移一项（车把单击切菜单用）。
+    func pressWheel(_ wheel: Int8) {
+        queue.async { [weak self] in
+            guard let media = self?.sessions.values.first(where: { $0.media != nil })?.media else { return }
+            media.pressHID(CPInfo.HID.knob, CPInfo.knobReport(wheel: wheel), label: "滚轮")
+        }
+    }
     /// CarPlay 媒体键转发（画中画窗按钮）
     func pressMedia(_ key: UInt8) {
         queue.async { [weak self] in

@@ -25,7 +25,7 @@ final class BMSStore: ObservableObject {
     }
     /// 读取长度：对齐小程序诊断帧 7EA1010000F55862AA55 的 0xF5（245 字节）；帧调试四项均持久化（重装/重启不丢）
     @Published var readLength: UInt8 = {
-        let stored = UserDefaults.standard.uint(forKey: "device.bms.readLength")
+        let stored = UserDefaults.standard.integer(forKey: "device.bms.readLength")
         return stored != 0 ? UInt8(clamping: stored) : 0xF5
     }() {
         didSet { UserDefaults.standard.set(UInt(readLength), forKey: "device.bms.readLength") }

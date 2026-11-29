@@ -819,9 +819,9 @@ final class CPMirrorController: ObservableObject {
         case .none: break
         case .nextItem:
             // wheel = +1：焦点下移一项（按下 + 抬起）
-            receiver.pressHID(CPInfo.HID.knob, CPInfo.knobReport(wheel: 1), label: "车把下一项")
+            receiver.pressWheel(1)
         case .previousItem:
-            receiver.pressHID(CPInfo.HID.knob, CPInfo.knobReport(wheel: -1), label: "车把上一项")
+            receiver.pressWheel(-1)
         case .select: receiver.pressKnob(select: true)
         case .home: receiver.pressKnob(home: true)
         case .back: receiver.pressKnob(back: true)

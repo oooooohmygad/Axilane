@@ -215,7 +215,7 @@ struct ZxMeterDetailView: View {
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
                     tempCell("mos 温度", b.mosTemp)
                     tempCell("均衡温度", b.balTemp)
-                    for (index, value) in b.cellTemps.enumerated() {
+                    ForEach(Array(b.cellTemps.enumerated()), id: \.offset) { index, value in
                         tempCell("电池温度\(index + 1)", value)
                     }
                 }
