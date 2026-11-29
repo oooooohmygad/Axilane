@@ -6,6 +6,10 @@ import UIKit
 /// 协议来自 idGoLive 逆向（HTTP CGI 命令表 + SDP 参数集拉流）。
 struct DashcamDetailView: View {
     @ObservedObject var store: DashcamStore
+    @State private var ssidField = ""
+    @State private var passwordField = ""
+    @State private var joining = false
+    @State private var joinMessage = ""
     @State private var saveResult = ""
 
     private let accent = Color(hex: 0x8B5CF6)
@@ -15,6 +19,9 @@ struct DashcamDetailView: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 8) {
                 headerRow
+                if !connected {
+                    wifiCard
+                }
                 liveCard
                 controlCard
                 statusCard
@@ -28,6 +35,10 @@ struct DashcamDetailView: View {
         .navigationTitle("记录仪（实验）")
         .navigationBarTitleDisplayMode(.inline)
         .onAppear {
+            if ssidField.isEmpty {
+                ssidField = store.savedSSID
+                passwordField = store.savedPassword
+            }
             switch store.phase {
             case .idle, .failed:
                 store.connect()
@@ -60,6 +71,85 @@ struct DashcamDetailView: View {
                 color: connected ? Theme.green : (store.phase == .probing ? Theme.brand : Theme.secondary),
                 pulsing: connected || store.phase == .probing
             )
+        }
+    }
+
+    // MARK: - 一键连接（未连接时显示）
+
+    private var wifiCard: some View {
+        AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack {
+                    Text("一键连接记录仪热点")
+                        .font(.system(size: 14, weight: .bold))
+                        .foregroundStyle(Theme.label)
+                    Spacer()
+                    if !store.savedSSID.isEmpty {
+                        Button("忘记配置") {
+                            store.forgetWiFi()
+                            ssidField = ""
+                            passwordField = ""
+                        }
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.red)
+                    }
+                }
+                VStack(spacing: 8) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "wifi")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(accent)
+                            .frame(width: 20)
+                        TextField("热点名称（如 ZEEHO-xxxx / 192.168.1.254 网段）", text: $ssidField)
+                            .font(.system(size: 13))
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    }
+                    Divider()
+                    HStack(spacing: 8) {
+                        Image(systemName: "key")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(accent)
+                            .frame(width: 20)
+                        SecureField("热点密码（机器贴纸/说明书上）", text: $passwordField)
+                            .font(.system(size: 13))
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                    }
+                }
+                .padding(10)
+                .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                actionButton(
+                    title: joining ? "正在连接…" : "一键连接",
+                    icon: "wifi.router",
+                    tint: accent,
+                    enabled: !joining
+                ) {
+                    joinWiFi()
+                }
+                if !joinMessage.isEmpty {
+                    Text(joinMessage)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.orange)
+                }
+                Label("系统会弹出「加入网络」确认框，点加入即可；连上记录仪后蜂窝数据照常可用，原 WiFi 会被顶掉。热点信息也可从投屏页扫码自动回填。",
+                      systemImage: "info.circle")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func joinWiFi() {
+        joining = true
+        joinMessage = ""
+        Task {
+            let error = await store.joinWiFi(ssid: ssidField, password: passwordField)
+            joining = false
+            if let error {
+                joinMessage = error
+            }
         }
     }
 

@@ -64,31 +64,32 @@ struct MirrorView: View {
     var body: some View {
         // 生命周期修饰链拆出 body（表达式过大导致编译器类型检查超时）
         withLifecycleModifiers(
-            mainScrollView
+            mainContent
                 .background(Theme.groupedBackground)
         )
     }
 
-    /// 页面主体（标题 + 预览 + 启动卡）
-    private var mainScrollView: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
-                LargeTitle("CarPlay") {
-                    HStack(spacing: 10) {
-                        circleIcon("gearshape.fill", label: "CarPlay 设置") { showSettings = true }
-                        circleIcon("doc.text.magnifyingglass", label: "运行日志") { showLogs = true }
-                    }
+    /// 页面主体（标题 + 预览 + 启动卡）：固定布局不滚动，
+    /// 内容按屏排布，小屏机型靠预览区自适应高度容纳
+    private var mainContent: some View {
+        VStack(spacing: 14) {
+            LargeTitle("CarPlay") {
+                HStack(spacing: 10) {
+                    circleIcon("gearshape.fill", label: "CarPlay 设置") { showSettings = true }
+                    circleIcon("doc.text.magnifyingglass", label: "运行日志") { showLogs = true }
                 }
-                .staggerIn(0)
-
-                previewSection.staggerIn(1)
-
-                launchCard.staggerIn(2)
             }
-            .padding(.horizontal, Theme.page)
+            .staggerIn(0)
             .padding(.top, 8)
-            .padding(.bottom, 118)
+
+            previewSection.staggerIn(1)
+
+            launchCard.staggerIn(2)
+
+            Spacer(minLength: 0)
         }
+        .padding(.horizontal, Theme.page)
+        .padding(.bottom, 118)
     }
 
     /// onAppear / onChange / sheet / 全屏 cover 等生命周期修饰（从 body 拆出）

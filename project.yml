@@ -49,6 +49,7 @@ targets:
       - sdk: ActivityKit.framework
       - sdk: UserNotifications.framework
       - sdk: Network.framework
+      - sdk: NetworkExtension.framework
       - sdk: CoreBluetooth.framework
       - sdk: VideoToolbox.framework
       - sdk: CoreMedia.framework

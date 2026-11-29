@@ -13,7 +13,6 @@ struct QRCodeScanSheet: View {
     @State private var parsedSSID: String?
     @State private var parsedPassword: String?
     @State private var rawText = ""
-    @State private var authorized = true
     @State private var torchOn = false
     @State private var torchAvailable = false
 
@@ -21,7 +20,8 @@ struct QRCodeScanSheet: View {
         NavigationStack {
             ZStack {
                 CameraPreviewView(onDecoded: handleDecoded, torchOn: torchOn,
-                                  onTorchAvailable: { torchAvailable = true })
+                                  onTorchAvailable: { torchAvailable = true },
+                                  onStatus: { statusText = $0 })
                     .ignoresSafeArea()
                 VStack {
                     HStack {
@@ -96,17 +96,6 @@ struct QRCodeScanSheet: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
-                }
-            }
-            .onAppear {
-                authorized = AVCaptureDevice.authorizationStatus(for: .video) == .authorized
-                if !authorized {
-                    AVCaptureDevice.requestAccess(for: .video) { granted in
-                        DispatchQueue.main.async {
-                            authorized = granted
-                            if !granted { statusText = "相机权限被拒绝：请到系统设置开启后重试" }
-                        }
-                    }
                 }
             }
         }
@@ -212,11 +201,14 @@ struct CameraPreviewView: UIViewControllerRepresentable {
     let onDecoded: (String) -> Void
     var torchOn: Bool = false
     var onTorchAvailable: (() -> Void)?
+    /// 权限/会话状态回调（主线程），扫不到码时给页面提示
+    var onStatus: ((String) -> Void)?
 
     func makeUIViewController(context: Context) -> ScannerViewController {
         let controller = ScannerViewController()
         controller.onDecoded = onDecoded
         controller.onTorchAvailable = onTorchAvailable
+        controller.onStatus = onStatus
         return controller
     }
 
@@ -227,8 +219,12 @@ struct CameraPreviewView: UIViewControllerRepresentable {
     final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
         var onDecoded: ((String) -> Void)?
         var onTorchAvailable: (() -> Void)?
+        var onStatus: ((String) -> Void)?
         private let session = AVCaptureSession()
+        private let sessionQueue = DispatchQueue(label: "qrcode.scan.session")
         private var device: AVCaptureDevice?
+        private var previewLayer: AVCaptureVideoPreviewLayer?
+        private var configured = false
         private var torchWanted = false
         private var lastDecoded = ""
         private var lastAt: TimeInterval = 0
@@ -236,38 +232,101 @@ struct CameraPreviewView: UIViewControllerRepresentable {
         override func viewDidLoad() {
             super.viewDidLoad()
             view.backgroundColor = .black
-            guard AVCaptureDevice.authorizationStatus(for: .video) == .authorized,
-                  let device = AVCaptureDevice.default(for: .video),
-                  let input = try? AVCaptureDeviceInput(device: device),
-                  session.canAddInput(input) else { return }
-            self.device = device
-            session.addInput(input)
-            let output = AVCaptureMetadataOutput()
-            guard session.canAddOutput(output) else { return }
-            session.addOutput(output)
-            output.setMetadataObjectsDelegate(self, queue: .main)
-            output.metadataObjectTypes = [.qr, .dataMatrix, .aztec, .code128]
-            // 连续自动对焦 + 近距偏好：拍仪表屏幕的小二维码更稳
-            do {
-                try device.lockForConfiguration()
-                if device.isFocusModeSupported(.continuousAutoFocus) {
-                    device.focusMode = .continuousAutoFocus
-                }
-                if device.isAutoFocusRangeRestrictionSupported {
-                    device.autoFocusRangeRestriction = .near
-                }
-                device.unlockForConfiguration()
-            } catch { /* 对焦不可用则跳过 */ }
-            if device.hasTorch {
-                onTorchAvailable?()
-            }
+            // 预览层先挂上（会话后续再喂数），frame 由 viewDidLayoutSubviews 跟手
             let preview = AVCaptureVideoPreviewLayer(session: session)
             preview.videoGravity = .resizeAspectFill
             preview.frame = view.bounds
             view.layer.insertSublayer(preview, at: 0)
-            DispatchQueue.global(qos: .userInitiated).async { [weak self] in
-                self?.session.startRunning()
+            previewLayer = preview
+            startIfAuthorized()
+        }
+
+        override func viewDidLayoutSubviews() {
+            super.viewDidLayoutSubviews()
+            previewLayer?.frame = view.bounds
+        }
+
+        /// 权限检查 → 配置会话。之前黑屏的根因：权限在 viewDidLoad 之后才批，
+        /// 而配置只在 viewDidLoad 跑一次，授权后没有任何路径把会话搭起来。
+        private func startIfAuthorized() {
+            switch AVCaptureDevice.authorizationStatus(for: .video) {
+            case .authorized:
+                configureSession()
+            case .notDetermined:
+                AVCaptureDevice.requestAccess(for: .video) { [weak self] granted in
+                    DispatchQueue.main.async {
+                        guard let self else { return }
+                        granted ? self.configureSession()
+                            : self.onStatus?("相机权限被拒绝：请到系统设置开启后重试")
+                    }
+                }
+            default:
+                onStatus?("相机权限被拒绝：请到系统设置开启后重试")
             }
+        }
+
+        /// 输入/输出/对焦全部在会话队列搭好再 startRunning（主线程只管 UI）
+        private func configureSession() {
+            guard !configured else { return }
+            configured = true
+            sessionQueue.async { [weak self] in
+                guard let self else { return }
+                guard let device = AVCaptureDevice.default(for: .video),
+                      let input = try? AVCaptureDeviceInput(device: device),
+                      self.session.canAddInput(input) else {
+                    DispatchQueue.main.async { self.onStatus?("未找到可用相机") }
+                    return
+                }
+                self.device = device
+                self.session.beginConfiguration()
+                self.session.addInput(input)
+                let output = AVCaptureMetadataOutput()
+                guard self.session.canAddOutput(output) else {
+                    self.session.commitConfiguration()
+                    DispatchQueue.main.async { self.onStatus?("相机初始化失败") }
+                    return
+                }
+                self.session.addOutput(output)
+                output.setMetadataObjectsDelegate(self, queue: .main)
+                output.metadataObjectTypes = [.qr, .dataMatrix, .aztec, .code128]
+                // 连续自动对焦 + 近距偏好：拍仪表屏幕的小二维码更稳
+                do {
+                    try device.lockForConfiguration()
+                    if device.isFocusModeSupported(.continuousAutoFocus) {
+                        device.focusMode = .continuousAutoFocus
+                    }
+                    if device.isAutoFocusRangeRestrictionSupported {
+                        device.autoFocusRangeRestriction = .near
+                    }
+                    device.unlockForConfiguration()
+                } catch { /* 对焦不可用则跳过 */ }
+                self.session.commitConfiguration()
+                self.session.startRunning()
+                DispatchQueue.main.async {
+                    if device.hasTorch { self.onTorchAvailable?() }
+                }
+            }
+        }
+
+        /// 点击画面手动对焦（连拍仪表屏幕对不上时点一下立即可用）
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+            super.touchesBegan(touches, with: event)
+            guard let device, let touch = touches.first else { return }
+            let point = touch.location(in: view)
+            let devicePoint = previewLayer?.captureDevicePointConverted(fromLayerPoint: point)
+            guard let devicePoint else { return }
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusPointOfInterestSupported {
+                    device.focusPointOfInterest = devicePoint
+                    device.focusMode = .continuousAutoFocus
+                }
+                if device.isExposurePointOfInterestSupported {
+                    device.exposurePointOfInterest = devicePoint
+                    device.exposureMode = .continuousAutoExposure
+                }
+                device.unlockForConfiguration()
+            } catch { /* 对焦不可用则跳过 */ }
         }
 
         /// 闪光灯开关（主线程调用）
@@ -288,7 +347,10 @@ struct CameraPreviewView: UIViewControllerRepresentable {
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
             if device?.hasTorch == true { setTorch(false) }
-            session.stopRunning()
+            sessionQueue.async { [weak self] in
+                guard let self, self.session.isRunning else { return }
+                self.session.stopRunning()
+            }
         }
 
         func metadataOutput(_ output: AVCaptureMetadataOutput,

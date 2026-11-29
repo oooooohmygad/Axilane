@@ -1,5 +1,6 @@
 import Foundation
 import CoreImage
+import NetworkExtension
 import UIKit
 import SwiftUI
 
@@ -47,6 +48,74 @@ final class DashcamStore: ObservableObject {
     private var fpsCounter = 0
     private var fpsWindowStart = Date()
     private var rtspClient: DashcamRTSPClient?
+
+    // MARK: - 一键连接（NEHotspotConfiguration）
+
+    private static let ssidKey = "dashcam.wifi.ssid"
+    private static let passKey = "dashcam.wifi.password"
+
+    /// 上次成功使用的热点信息（下次一键连接预填）
+    var savedSSID: String { UserDefaults.standard.string(forKey: Self.ssidKey) ?? "" }
+    var savedPassword: String { UserDefaults.standard.string(forKey: Self.passKey) ?? "" }
+
+    private func saveWiFi(ssid: String, password: String) {
+        UserDefaults.standard.set(ssid, forKey: Self.ssidKey)
+        UserDefaults.standard.set(password, forKey: Self.passKey)
+    }
+
+    /// 创建热点配置拉起系统确认框；成功后稍等网络就绪再自动探测。
+    /// 返回 nil = 已连接成功（或确认框通过后探测通过）；返回字符串 = 失败原因。
+    func joinWiFi(ssid: String, password: String) async -> String? {
+        let cleanSSID = ssid.trimmingCharacters(in: .whitespaces)
+        let cleanPass = password.trimmingCharacters(in: .whitespaces)
+        guard !cleanSSID.isEmpty else { return "请先填写记录仪热点名称（可扫码自动回填）" }
+        guard !cleanPass.isEmpty else { return "请填写热点密码（一般印在机器贴纸上）" }
+        saveWiFi(ssid: cleanSSID, password: cleanPass)
+        appendLog("一键连接：申请加入 \(cleanSSID)…")
+        let result: String? = await withCheckedContinuation { continuation in
+            let configuration = NEHotspotConfiguration(ssid: cleanSSID, passphrase: cleanPass, isWEP: false)
+            // 设备名唯一化，重复申请同 SSID 不会堆积多条配置
+            configuration.title = "JiheDrive 记录仪"
+            NEHotspotConfigurationManager.shared.apply(configuration) { error in
+                continuation.resume(returning: error?.localizedDescription)
+            }
+        }
+        if let result {
+            appendLog("一键连接失败：\(result)")
+            return result
+        }
+        // apply 无错≠网络已就绪：给 DHCP 一点时间，再走原有探测
+        appendLog("热点配置已通过，等待网络就绪…")
+        try? await Task.sleep(nanoseconds: 2_500_000_000)
+        var connectedHost: String?
+        for candidate in candidateHosts {
+            let (_, httpStatus) = await self.command(8888, host: candidate)
+            if httpStatus == 200 {
+                connectedHost = candidate
+                break
+            }
+        }
+        guard let host = connectedHost else {
+            let message = "已尝试加入 \(cleanSSID)，但未探测到记录仪。请确认：① 密码正确 ② 记录仪已开机"
+            appendLog("一键连接：\(message)")
+            return message
+        }
+        self.host = host
+        self.scheme = host == "192.168.1.254" ? "Ly" : "Qz"
+        self.phase = .connected
+        self.appendLog("一键连接成功：\(host)（\(self.scheme) 方案）")
+        self.startTimers()
+        self.refreshStatus()
+        return nil
+    }
+
+    /// 断开记录仪热点配置（回正常 WiFi 用）
+    func forgetWiFi() {
+        let ssid = savedSSID
+        guard !ssid.isEmpty else { return }
+        NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: ssid)
+        appendLog("已移除热点配置 \(ssid)，可回正常网络")
+    }
 
     // MARK: - 连接
 
