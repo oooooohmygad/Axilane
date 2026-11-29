@@ -251,17 +251,25 @@ final class ZeehoMirrorLink {
 
             // 主动向仪表发起投屏请求
             currentState = .announcing
-            // 投屏探测（对齐参考 TailingConnection）：每次尝试新建连接、4 次间隔 1.2s、
-            // JSON sortedKeys；极核仪表按 phoneType 校验（台铃/极核参考发 "iOS"），
-            // 前两次发 iOS（参考实测路径），后两次发 Android 兜底新固件
-            let probePhoneTypes = ["iOS", "iOS", "Android", "Android"]
+            // 投屏探测：每次尝试新建连接、4 次间隔 1.2s、JSON sortedKeys。
+            // 4 次做成诊断矩阵：官方极核 App 安卓包名是 com.cfmoto（春风动力），
+            // 新固件若校验 packageName/phoneType，旧矩阵（自家包名）会被仪表无声掐断。
+            // 命中即记录是哪组参数，日志据此收敛后续版本。
+            let ownPackage = Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive"
+            let probeVariants: [(phoneType: String, packageName: String, tag: String)] = [
+                ("iOS", "com.cfmoto", "iOS+官方包名"),
+                ("Android", "com.cfmoto", "Android+官方包名"),
+                ("Android", ownPackage, "Android+自家包名"),
+                ("iOS", ownPackage, "iOS+自家包名（参考实测路径）"),
+            ]
             var accepted = false
+            var acceptedVariant = ""
             var lastProbeError: Error?
             for attempt in 1...4 {
-                let phoneType = probePhoneTypes[attempt - 1]
+                let variant = probeVariants[attempt - 1]
                 let probeBody = try ZeehoMirrorFrame.json([
-                    "packageName": Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive",
-                    "phoneType": phoneType,
+                    "packageName": variant.packageName,
+                    "phoneType": variant.phoneType,
                 ])
                 let request = try ZeehoMirrorFrame.encodeControl(command: 0x70000010, payload: probeBody)
                 let announcement: ZeehoMirrorChannel
@@ -281,9 +289,10 @@ final class ZeehoMirrorLink {
                     if attempt < 4 { Thread.sleep(forTimeInterval: 1.2) }
                     continue
                 }
+                let sentAt = Date()
                 do {
                     try awaitWrite(announcement, request)
-                    log("已发送投屏探测（\(request.count) 字节 · phoneType=\(phoneType)），等待仪表同意…")
+                    log("已发送投屏探测（\(request.count) 字节 · \(variant.tag)），等待仪表同意…")
                     let reply = try ZeehoMirrorFrame.decodeControl { count in
                         try awaitRead(announcement, count: count, timeout: 4)
                     }
@@ -293,18 +302,29 @@ final class ZeehoMirrorLink {
                         throw CPError.rejected("仪表未同意投屏（0x\(String(reply.command, radix: 16))）\(text)")
                     }
                     accepted = true
-                    log("仪表同意投屏\(text.isEmpty ? "" : "：\(text)")，正在等它回连…")
+                    acceptedVariant = variant.tag
+                    log("仪表同意投屏（\(variant.tag)，耗时 \(Int(Date().timeIntervalSince(sentAt) * 1000))ms）\(text.isEmpty ? "" : "：\(text)")，正在等它回连…")
                     announcement.close()
                     break
                 } catch {
                     lastProbeError = error
-                    log("投屏探测第 \(attempt) 次失败：\(error.localizedDescription)")
+                    let elapsed = Int(Date().timeIntervalSince(sentAt) * 1000)
+                    // 仪表收帧后立即断开（<300ms 且未回字节）≈ 探测被固件拒绝/校验不过；
+                    // 超时无响应 ≈ 仪表投屏页状态不对（先退出重进投屏页再试）
+                    let hint = (error is ZeehoMirrorChannel.ChannelError && elapsed < 300)
+                        ? "（仪表 \(elapsed)ms 即断开且未回帧，疑似探测校验被拒）"
+                        : ""
+                    log("投屏探测第 \(attempt) 次失败（\(variant.tag)）：\(error.localizedDescription)\(hint)")
                     announcement.close()
                     if attempt < 4 { Thread.sleep(forTimeInterval: 1.2) }
                 }
             }
             guard accepted else {
-                throw lastProbeError ?? CPError.timeout("仪表未响应投屏探测")
+                let detail = lastProbeError.map { $0.localizedDescription } ?? "无响应"
+                throw CPError.timeout("仪表未响应投屏探测（\(detail)）。请确认仪表停在「手机互联/投屏」等待页；仍失败请退出投屏页重进或重启仪表后再试")
+            }
+            if !acceptedVariant.isEmpty {
+                log("探测命中参数：\(acceptedVariant)（下次构建据此收敛默认值）")
             }
             currentState = .negotiating
             log("仪表已接受请求，等待其回连与协商…")
