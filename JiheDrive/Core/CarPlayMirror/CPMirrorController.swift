@@ -578,7 +578,13 @@ final class CPMirrorController: ObservableObject {
                     Thread.sleep(forTimeInterval: min(remaining, 0.04))
                     continue
                 }
-                guard link.waitForFrameRequest() else { break }
+                guard link.waitForFrameRequest() else {
+                    // 视频通道尚未回连时 waitForFrameRequest 返回 false，此时会话并未关闭，
+                    // 必须继续等，不能 break —— 否则 feeder 早死，仪表 10 秒无帧就断链。
+                    if link.isClosed { break }
+                    Thread.sleep(forTimeInterval: 0.1)
+                    continue
+                }
                 nextFrameTime = ProcessInfo.processInfo.systemUptime + 1.0 / fps
                 guard !Task.isCancelled, !link.isClosed else { break }
 

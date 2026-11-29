@@ -338,29 +338,40 @@ final class ZeehoMirrorLink {
                 do {
                     try awaitWrite(announcement, request)
                     log("已发送投屏探测（\(request.count) 字节 · \(variant.tag)），等待仪表同意…")
-                    let reply = try ZeehoMirrorFrame.decodeControl { count in
-                        try awaitRead(announcement, count: count, timeout: 4)
+                    // 实测：仪表应答帧的读法容易误判（19ms 断开即被当成拒绝），
+                    // 但仪表其实已经接受并回连。以「控制通道是否回连」为准，不依赖应答帧。
+                    var replied = false
+                    if let reply = try? ZeehoMirrorFrame.decodeControl({ count in
+                        try awaitRead(announcement, count: count, timeout: 1)
+                    }), reply.command == 0x70000011,
+                       (try? ZeehoMirrorFrame.object(reply.payload)["status"] as? Bool) == true {
+                        replied = true
+                        log("仪表回执同意（\(Int(Date().timeIntervalSince(sentAt) * 1000))ms）")
                     }
-                    let text = String(data: reply.payload, encoding: .utf8) ?? ""
-                    guard reply.command == 0x70000011,
-                          let status = try? ZeehoMirrorFrame.object(reply.payload)["status"] as? Bool, status else {
-                        throw CPError.rejected("仪表未同意投屏（0x\(String(reply.command, radix: 16))）\(text)")
-                    }
-                    accepted = true
-                    acceptedVariant = variant.tag
-                    log("仪表同意投屏（\(variant.tag)，耗时 \(Int(Date().timeIntervalSince(sentAt) * 1000))ms）\(text.isEmpty ? "" : "：\(text)")，正在等它回连…")
                     announcement.close()
-                    break
+                    // 等回连（应答成功或失败都等）：回连才是仪表真正开始投屏的信号。
+                    let waitUntil = Date().addingTimeInterval(3)
+                    var connected = false
+                    while Date() < waitUntil {
+                        condition.lock()
+                        connected = controlChannel != nil
+                        condition.unlock()
+                        if connected || isClosed { break }
+                        Thread.sleep(forTimeInterval: 0.05)
+                    }
+                    if replied || connected {
+                        accepted = true
+                        acceptedVariant = variant.tag
+                        log("探测通过（\(variant.tag)，\(replied ? "回执+回连" : "以回连为准")），等待媒体协商…")
+                        break
+                    }
+                    log("投屏探测第 \(attempt) 次未获回连（\(variant.tag)），重试…")
                 } catch {
                     lastProbeError = error
-                    let elapsed = Int(Date().timeIntervalSince(sentAt) * 1000)
-                    let hint = (error is ZeehoMirrorChannel.ChannelError && elapsed < 300)
-                        ? "（仪表 \(elapsed)ms 即断开且未回帧，疑似探测校验被拒）"
-                        : ""
-                    log("投屏探测第 \(attempt) 次失败（\(variant.tag)）：\(error.localizedDescription)\(hint)")
+                    log("投屏探测第 \(attempt) 次失败（\(variant.tag)）：\(error.localizedDescription)")
                     announcement.close()
-                    if attempt < 4 { Thread.sleep(forTimeInterval: 1.2) }
                 }
+                if !accepted && attempt < 4 { Thread.sleep(forTimeInterval: 1.2) }
             }
             guard accepted else {
                 let detail = lastProbeError.map { $0.localizedDescription } ?? "无响应"
