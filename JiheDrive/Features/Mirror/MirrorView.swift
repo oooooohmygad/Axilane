@@ -111,6 +111,11 @@ struct MirrorView: View {
             .onChange(of: bmsOverlayPosition) { _, _ in refreshBMSOverlayBurnIn() }
             .onChange(of: bmsOverlaySize) { _, _ in refreshBMSOverlayBurnIn() }
             .onChange(of: bmsOverlayFields) { _, _ in refreshBMSOverlayBurnIn() }
+            .onChange(of: scenePhase) { _, phase in
+                // 后台时叠画渲染节流从 0.8s 拉长到 3s：切后台瞬间主线程被
+                // 全树重算 + 系统快照占满，高频渲染是卡死嫌疑之一
+                BMSOverlayBurnIn.isAppBackground = phase != .active
+            }
             .onChange(of: controller.phase) { _, phase in
                 handlePhase(phase)
             }

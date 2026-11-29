@@ -134,6 +134,14 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
     private var lastRender: TimeInterval = 0
     private let lock = NSLock()
     private var lockedSnapshot: Snapshot?
+    /// App 是否在后台（MirrorView 随 scenePhase 写入）。
+    /// 后台时 SwiftUI 全树重算 + 系统快照都在抢主线程，渲染节流拉长到 3s 防卡顿。
+    private static let bgLock = NSLock()
+    private static var bgFlag = false
+    static var isAppBackground: Bool {
+        get { bgLock.withLock { bgFlag } }
+        set { bgLock.withLock { bgFlag = newValue } }
+    }
 
     struct Snapshot: @unchecked Sendable {
         let image: CGImage
@@ -198,7 +206,8 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
         lock.lock()
         let hasCache = lockedSnapshot != nil
         lock.unlock()
-        if key == cachedKey, hasCache, now - lastRender < 0.8 {
+        let throttle = Self.isAppBackground ? 3.0 : 0.8
+        if key == cachedKey, hasCache, now - lastRender < throttle {
             return
         }
 
