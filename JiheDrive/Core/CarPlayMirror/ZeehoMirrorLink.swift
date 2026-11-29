@@ -147,7 +147,10 @@ final class ZeehoMirrorLink {
 
     /// 启动投屏会话。媒体协商完成后喂帧循环以 waitForFrameRequest() 等待仪表拉帧。
     func start(localIP: String, targetIP: String) {
-        stop()
+        // 不能在这里调 stop()：stop 是 queue.async，闭包执行时本方法同步置的 closed=false
+        // 已经生效，stop 会把它改回 true —— 探测通过后 while 立即失效、假报「媒体协商完成」，
+        // 仪表回连又被 accept 的 closed 检查全部丢弃，现象就是一直黑屏。
+        // 链路每次由 installZeehoLink() 新建，初始 closed=true，没有旧会话需要清理。
         self.localIP = localIP
         self.targetIP = targetIP
         outputSize = (1024, 480)
@@ -349,19 +352,29 @@ final class ZeehoMirrorLink {
             currentState = .negotiating
             log("仪表已接受请求，等待其回连与协商…")
 
-            // 等待：签名完成 + 视频回连 + 媒体启动（最多 20 秒）
-            let deadline = Date().addingTimeInterval(20)
-            while isClosed == false, failure == nil,
-                  signedHUID == nil || videoChannel == nil || !mediaStarted {
-                Thread.sleep(forTimeInterval: 0.05)
-                if Date() > deadline {
-                    throw CPError.timeout("媒体会话未就绪（请退出官方投屏后重新打开仪表投屏）")
-                }
-            }
-            currentState = .ready
-            log("媒体协商完成，等待仪表逐帧请求")
+            // 等待：签名完成 + 视频回连 + 媒体启动（最多 20 秒）。
+            // 不能在本串行队列上 Thread.sleep 死等：accept/handleControl/handleAuxiliary
+            // 的回调也派发在本队列，阻塞会饿死它们，协商永远完不成。
+            waitForMediaReady(deadline: Date().addingTimeInterval(20))
         } catch {
             fail(error)
+        }
+    }
+
+    /// 非阻塞轮询协商状态：每次把检查重新排到队列末尾，给回连回调留出执行机会。
+    private func waitForMediaReady(deadline: Date) {
+        guard !isClosed, failure == nil else { return }
+        if signedHUID != nil, videoChannel != nil, mediaStarted {
+            currentState = .ready
+            log("媒体协商完成，等待仪表逐帧请求")
+            return
+        }
+        guard Date() <= deadline else {
+            fail(CPError.timeout("媒体会话未就绪（请退出官方投屏后重新打开仪表投屏）"))
+            return
+        }
+        queue.asyncAfter(deadline: .now() + 0.05) { [weak self] in
+            self?.waitForMediaReady(deadline: deadline)
         }
     }
 
