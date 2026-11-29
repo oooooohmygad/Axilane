@@ -15,10 +15,13 @@ struct DashcamFileItem: Identifiable, Hashable {
         return lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg")
     }
 
+    @MainActor
     var streamURL: URL? {
         if path.lowercased().hasPrefix("http") { return URL(string: path) }
         let clean = path.hasPrefix("/") ? String(path.dropFirst()) : path
-        return URL(string: "http://\(DashcamStore.shared.host)/\(clean)")
+        let host = DashcamStore.shared.host
+        guard !host.isEmpty else { return nil }
+        return URL(string: "http://\(host)/\(clean)")
     }
 }
 
@@ -280,6 +283,7 @@ struct DashcamPlayerView: View {
         }
     }
 
+    @MainActor
     private func savePhoto() {
         guard let url = item.streamURL else { return }
         saveState = "下载中…"

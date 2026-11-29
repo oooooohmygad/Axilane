@@ -18,6 +18,10 @@ final class DashcamSettingsStore: ObservableObject {
     @Published private(set) var rows: [ParamRow] = []
     @Published private(set) var loading = false
     @Published private(set) var message = ""
+
+    /// 外部视图设置成功后的提示（message 对外只读，统一走这里）
+    func setMessage(_ text: String) { message = text }
+
     /// Ly 方案本地记忆的设置值（key → 显示值）
     @Published private(set) var lyValues: [String: String] = [:]
 
@@ -210,7 +214,7 @@ struct DashcamSettingsView: View {
                     busy = true
                     let ok = await settings.setWiFiPassword(value)
                     busy = false
-                    if ok { settings.message = "WiFi 密码已修改，之后重连热点用新密码" }
+                    if ok { settings.setMessage("WiFi 密码已修改，之后重连热点用新密码") }
                 }
             }
             Button("取消", role: .cancel) {}
@@ -279,7 +283,7 @@ struct DashcamSettingsView: View {
                             busy = true
                             let ok = await settings.set(key: row.key, value: newValue ? "1" : "0")
                             busy = false
-                            if ok { settings.message = "\(row.label) 已设置" }
+                            if ok { settings.setMessage("\(row.label) 已设置") }
                         }
                     }))
                     .labelsHidden()
@@ -399,7 +403,7 @@ struct DashcamSettingsView: View {
                         let ok = await settings.set(key: row.key, value: value)
                         busy = false
                         if ok {
-                            settings.message = "\(row.label) 已设置为 \(value)"
+                            settings.setMessage("\(row.label) 已设置为 \(value)")
                             editingRow = nil
                         }
                     }
