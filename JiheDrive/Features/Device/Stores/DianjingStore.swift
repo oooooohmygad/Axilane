@@ -34,8 +34,6 @@ final class DianjingStore: ObservableObject {
     @Published private(set) var switchSound = false
     /// 续航里程更新阈值（1~100）
     @Published private(set) var socThreshold: Int = 0
-    /// 界面语言：1=中文 2=English（寄存器 0）
-    @Published private(set) var language: Int = 1
     @Published private(set) var lastAck = ""
     @Published private(set) var isPolling = false
     @Published private(set) var logs: [String] = []

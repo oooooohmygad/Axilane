@@ -89,6 +89,13 @@ final class CPReceiver {
             media.pressKnob(select: select, home: home, back: back)
         }
     }
+    /// CarPlay 媒体键转发（画中画窗按钮）
+    func pressMedia(_ key: UInt8) {
+        queue.async { [weak self] in
+            guard let self, let media = self.sessions.values.first(where: { $0.media != nil })?.media else { return }
+            media.pressMedia(key)
+        }
+    }
 
     func requestSiri() {
         queue.async { [weak self] in
