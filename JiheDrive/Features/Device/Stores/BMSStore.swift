@@ -23,7 +23,8 @@ final class BMSStore: ObservableObject {
             UserDefaults.standard.set(pollInterval, forKey: "device.bms.pollInterval")
         }
     }
-    @Published var readLength: UInt8 = 0
+    /// 读取长度：对齐小程序诊断帧 7EA1010000F55862AA55 的 0xF5（245 字节）
+    @Published var readLength: UInt8 = 0xF5
     @Published var customFuncHex = "01"
     @Published var customAddressHex = "0000"
     @Published var customDataHex = ""
@@ -107,7 +108,8 @@ final class BMSStore: ObservableObject {
         guard let ble, ble.isConnected(.bms) else { return }
         switch brand {
         case .ant:
-            let frame = BMSProtocol.frame(funcCode: 0x11, address: 0x0000, readLength: readLength)
+            // 对齐小程序实测通道探测帧 7EA1010000F55862AA55，设备回 0x11 实时推送
+            let frame = BMSProtocol.frame(funcCode: 0x01, address: 0x0000, readLength: readLength)
             do {
                 try await ble.write(frame, kind: .bms)
             } catch {
@@ -128,6 +130,8 @@ final class BMSStore: ObservableObject {
     }
 
     private func feed(_ data: Data) {
+        // 原始通知日志：排查「发送有、无回包」时看设备是否真的回了数据
+        appendLog("通知 \(data.count) 字节：\(data.hexString.prefix(96))")
         switch brand {
         case .ant:
             for frame in antDecoder.feed(data) {

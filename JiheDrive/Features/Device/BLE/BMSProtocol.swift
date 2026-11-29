@@ -37,7 +37,9 @@ enum BMSProtocol {
         ]
         body.append(contentsOf: data)
         let crc = crc16(body)
-        let raw: [UInt8] = [0x7E] + body + [UInt8(crc >> 8), UInt8(crc & 0xFF), 0xAA, 0x55]
+        // 蚂蚁 BMS 帧虽然用标准 CRC16-Modbus 算法，但字节序是低字节在前
+        // （小程序实测帧 7EA1010000F55862AA55，标准 CRC=0x6258 → 写出 58 62）
+        let raw: [UInt8] = [0x7E] + body + [UInt8(crc & 0xFF), UInt8(crc >> 8), 0xAA, 0x55]
         return Data(raw)
     }
 
@@ -141,7 +143,8 @@ final class BMSFrameDecoder {
                 index += 1
                 continue
             }
-            let expected = (Int(buffer[index + 6 + length]) << 8) | Int(buffer[index + 7 + length])
+            // 帧内 CRC 低字节在前，设备/小程序都按此校验
+            let expected = Int(buffer[index + 6 + length]) | (Int(buffer[index + 7 + length]) << 8)
             let crcRange = Array(buffer[index + 1...index + 5 + length])
             guard Int(BMSProtocol.crc16(crcRange)) == expected else {
                 index += 1
