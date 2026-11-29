@@ -74,8 +74,6 @@ final class DashcamStore: ObservableObject {
         appendLog("一键连接：申请加入 \(cleanSSID)…")
         let result: String? = await withCheckedContinuation { continuation in
             let configuration = NEHotspotConfiguration(ssid: cleanSSID, passphrase: cleanPass, isWEP: false)
-            // 设备名唯一化，重复申请同 SSID 不会堆积多条配置
-            configuration.title = "JiheDrive 记录仪"
             NEHotspotConfigurationManager.shared.apply(configuration) { error in
                 continuation.resume(returning: error?.localizedDescription)
             }
