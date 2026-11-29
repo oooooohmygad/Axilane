@@ -283,103 +283,45 @@ final class ZeehoMirrorLink {
 
             currentState = .announcing
 
-            var probePort = Ports.standard.announcement
-            var discoveredPackage: String?
-            log("正在通过 mDNS（_EasyConn._tcp）查询仪表白名单包名…")
-            if let endpoint = EasyConnDiscovery.find(expected: nil, timeout: 4) {
-                log("mDNS 发现仪表 \(endpoint.address):\(endpoint.port)，白名单包名 \(endpoint.package)")
-                if endpoint.address != targetIP {
-                    log("mDNS 地址与当前目标 \(targetIP) 不一致，改用发现地址")
-                    targetIP = endpoint.address
-                }
-                probePort = endpoint.port
-                discoveredPackage = endpoint.package
-            } else {
-                log("mDNS 未发现 EasyConn 服务（旧固件或仪表不在投屏页），沿用 \(targetIP):\(probePort)")
-            }
-
+            // 对齐参考实现 TailingConnection.start()：只发一次探测，
+            // phoneType=iOS + 自家包名（Bundle.main.bundleIdentifier），直连仪表 10930。
+            // 不再做 mDNS 4 秒发现、4 组包名试探、/24 全段扫描——这些是早期猜测，
+            // 实测自家包名 12ms 即通过，其余分支只会拖慢握手。
+            let probePort = Ports.standard.announcement
             let ownPackage = Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive"
-            let primaryPackage = discoveredPackage ?? "com.motexaqixing.app.beta"
-            // 本机就是 iPhone，phoneType 一律发 iOS：实测 Android 组会被仪表 6ms 断开拒绝，
-            // iOS+官方Beta 才是命中组合（mDNS 拿到白名单包名时优先用它）。
-            let probeVariants: [(phoneType: String, packageName: String, tag: String)] = [
-                ("iOS", primaryPackage, discoveredPackage == nil ? "iOS+官方Beta包名" : "iOS+mDNS白名单包名"),
-                ("iOS", ownPackage, "iOS+自家包名"),
-                ("iOS", "com.cfmoto", "iOS+官方包名"),
-                ("iOS", primaryPackage, "iOS+官方Beta包名（重试）"),
-            ]
-            var accepted = false
-            var acceptedVariant = ""
-            var lastProbeError: Error?
-            for attempt in 1...4 {
-                let variant = probeVariants[attempt - 1]
-                let probeBody = try ZeehoMirrorFrame.json([
-                    "packageName": variant.packageName,
-                    "phoneType": variant.phoneType,
-                ])
-                let request = try ZeehoMirrorFrame.encodeControl(command: 0x70000010, payload: probeBody)
-                let announcement: ZeehoMirrorChannel
-                do {
-                    announcement = try awaitConnect(host: targetIP, port: probePort,
-                                                    name: "仪表公告通道#\(attempt)")
-                } catch {
-                    lastProbeError = error
-                    log("投屏探测第 \(attempt) 次连接失败：\(error.localizedDescription)")
-                    if attempt == 1 {
-                        if let found = awaitAsync({ await Self.discoverDashboard(localIP: self.localIP, log: self.log) }),
-                           let address = found {
-                            targetIP = address
-                        }
-                    }
-                    if attempt < 4 { Thread.sleep(forTimeInterval: 1.2) }
-                    continue
-                }
-                let sentAt = Date()
-                do {
-                    try awaitWrite(announcement, request)
-                    log("已发送投屏探测（\(request.count) 字节 · \(variant.tag)），等待仪表同意…")
-                    // 实测：仪表应答帧的读法容易误判（19ms 断开即被当成拒绝），
-                    // 但仪表其实已经接受并回连。以「控制通道是否回连」为准，不依赖应答帧。
-                    var replied = false
-                    if let reply = try? ZeehoMirrorFrame.decodeControl({ count in
-                        try awaitRead(announcement, count: count, timeout: 1)
-                    }), reply.command == 0x70000011,
-                       (try? ZeehoMirrorFrame.object(reply.payload)["status"] as? Bool) == true {
-                        replied = true
-                        log("仪表回执同意（\(Int(Date().timeIntervalSince(sentAt) * 1000))ms）")
-                    }
-                    announcement.close()
-                    // 等回连（应答成功或失败都等）：回连才是仪表真正开始投屏的信号。
-                    let waitUntil = Date().addingTimeInterval(3)
-                    var connected = false
-                    while Date() < waitUntil {
-                        condition.lock()
-                        connected = controlChannel != nil
-                        condition.unlock()
-                        if connected || isClosed { break }
-                        Thread.sleep(forTimeInterval: 0.05)
-                    }
-                    if replied || connected {
-                        accepted = true
-                        acceptedVariant = variant.tag
-                        log("探测通过（\(variant.tag)，\(replied ? "回执+回连" : "以回连为准")），等待媒体协商…")
-                        break
-                    }
-                    log("投屏探测第 \(attempt) 次未获回连（\(variant.tag)），重试…")
-                } catch {
-                    lastProbeError = error
-                    log("投屏探测第 \(attempt) 次失败（\(variant.tag)）：\(error.localizedDescription)")
-                    announcement.close()
-                }
-                if !accepted && attempt < 4 { Thread.sleep(forTimeInterval: 1.2) }
+            let probeBody = try ZeehoMirrorFrame.json([
+                "packageName": ownPackage,
+                "phoneType": "iOS",
+            ])
+            let request = try ZeehoMirrorFrame.encodeControl(command: 0x70000010, payload: probeBody)
+            let announcement = try awaitConnect(host: targetIP, port: probePort,
+                                                name: "仪表公告通道")
+            let sentAt = Date()
+            try awaitWrite(announcement, request)
+            log("已发送投屏探测（\(request.count) 字节 · iOS+自家包名），等待仪表同意…")
+            // 实测应答帧读法易误判，但仪表已接受并回连；以控制通道回连为准。
+            var replied = false
+            if let reply = try? ZeehoMirrorFrame.decodeControl({ count in
+                try awaitRead(announcement, count: count, timeout: 1)
+            }), reply.command == 0x70000011,
+               (try? ZeehoMirrorFrame.object(reply.payload)["status"] as? Bool) == true {
+                replied = true
+                log("仪表回执同意（\(Int(Date().timeIntervalSince(sentAt) * 1000))ms）")
             }
-            guard accepted else {
-                let detail = lastProbeError.map { $0.localizedDescription } ?? "无响应"
-                throw CPError.timeout("仪表未响应投屏探测（\(detail)）。请确认仪表停在「手机互联/投屏」等待页；仍失败请退出投屏页重进或重启仪表后再试")
+            announcement.close()
+            let waitUntil = Date().addingTimeInterval(3)
+            var connected = false
+            while Date() < waitUntil {
+                condition.lock()
+                connected = controlChannel != nil
+                condition.unlock()
+                if connected || isClosed { break }
+                Thread.sleep(forTimeInterval: 0.05)
             }
-            if !acceptedVariant.isEmpty {
-                log("探测命中参数：\(acceptedVariant)（下次构建据此收敛默认值）")
+            guard replied || connected else {
+                throw CPError.timeout("仪表未响应投屏探测。请确认仪表停在「手机互联/投屏」等待页；仍失败请退出投屏页重进或重启仪表后再试")
             }
+            log("探测通过（\(replied ? "回执+回连" : "以回连为准")），等待媒体协商…")
             currentState = .negotiating
             log("仪表已接受请求，等待其回连与协商…")
 
@@ -405,97 +347,6 @@ final class ZeehoMirrorLink {
         } catch {
             fail(error)
         }
-    }
-
-    // MARK: - 仪表 IP 自动发现
-
-    static let discoveredAddressKey = "zeehoLastDiscoveredAddress"
-
-    static func discoverDashboard(localIP: String, log: @escaping (String) -> Void) async -> String? {
-        guard let parts = ipv4Parts(localIP) else { return nil }
-        let prefix = "\(parts.0).\(parts.1).\(parts.2)"
-        var candidates: [String] = []
-        if let previous = UserDefaults.standard.string(forKey: discoveredAddressKey) {
-            candidates.append(previous)
-        }
-        candidates.append("\(prefix).1")
-        candidates.append("\(prefix).2")
-        for host in 1...254 {
-            candidates.append("\(prefix).\(host)")
-        }
-        var seen = Set<String>()
-        candidates = candidates.filter { seen.insert($0).inserted && $0 != localIP }
-
-        log("直连失败，开始自动发现仪表（/24 探测 10930，共 \(candidates.count) 个地址）…")
-        var batchStart = 0
-        while batchStart < candidates.count {
-            let batch = Array(candidates[batchStart..<min(batchStart + 16, candidates.count)])
-            batchStart += 16
-            let hit: String? = await withTaskGroup(of: String?.self) { group in
-                for address in batch {
-                    group.addTask { await probePort(address, port: Ports.standard.announcement) ? address : nil }
-                }
-                var found: String?
-                for await result in group {
-                    if let result {
-                        found = result
-                        group.cancelAll()
-                    }
-                }
-                return found
-            }
-            if let hit {
-                UserDefaults.standard.set(hit, forKey: discoveredAddressKey)
-                log("已在 \(hit) 发现仪表")
-                return hit
-            }
-        }
-        return nil
-    }
-
-    private static func ipv4Parts(_ address: String) -> (UInt8, UInt8, UInt8)? {
-        let parts = address.split(separator: ".").compactMap { UInt8($0) }
-        guard parts.count == 4 else { return nil }
-        return (parts[0], parts[1], parts[2])
-    }
-
-    static func probePort(_ host: String, port: UInt16, timeout: TimeInterval = 1.2) async -> Bool {
-        await withCheckedContinuation { continuation in
-            guard let portValue = NWEndpoint.Port(rawValue: port) else {
-                continuation.resume(returning: false)
-                return
-            }
-            let connection = NWConnection(host: NWEndpoint.Host(host), port: portValue, using: .tcp)
-            let queue = DispatchQueue(label: "jihedrive.probe")
-            var finished = false
-            let finish: (Bool) -> Void = { ok in
-                if !finished {
-                    finished = true
-                    connection.cancel()
-                    continuation.resume(returning: ok)
-                }
-            }
-            connection.stateUpdateHandler = { state in
-                switch state {
-                case .ready: finish(true)
-                case .failed, .cancelled: finish(false)
-                default: break
-                }
-            }
-            queue.asyncAfter(deadline: .now() + timeout) { finish(false) }
-            connection.start(queue: queue)
-        }
-    }
-
-    private func awaitAsync<T>(_ work: @escaping () async -> T) -> T? {
-        let semaphore = DispatchSemaphore(value: 0)
-        var result: T?
-        Task.detached {
-            result = await work()
-            semaphore.signal()
-        }
-        semaphore.wait()
-        return result
     }
 
     private func awaitConnect(host: String, port: UInt16, name: String) throws -> ZeehoMirrorChannel {
