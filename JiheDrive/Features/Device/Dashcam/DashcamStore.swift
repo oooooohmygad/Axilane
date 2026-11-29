@@ -244,7 +244,7 @@ final class DashcamStore: ObservableObject {
             return "无可用网络路由（WiFi 没连上，或系统把流量切到了蜂窝）"
         case .networkConnectionLost:
             return "连接中途断开"
-        case .dataNotAllowedNow, .appTransportSecurityRequiresSecureConnection:
+        case .appTransportSecurityRequiresSecureConnection:
             return "系统策略拦截：\(urlError.localizedDescription)"
         default:
             return urlError.localizedDescription
