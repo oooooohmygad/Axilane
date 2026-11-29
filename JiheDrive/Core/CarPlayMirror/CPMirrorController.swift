@@ -761,7 +761,7 @@ final class CPMirrorController: ObservableObject {
         pipWanted = true
         requestKeyFrame()
         let started = pip.start()
-        appendLog(started ? "已启动画中画悬浮窗" : "画中画暂未就绪（画面输出后才能启动）")
+        appendLog(started ? "已请求画中画悬浮窗，就绪后自动弹出" : "画中画暂未就绪（画面输出后才能启动）")
         return started
     }
 

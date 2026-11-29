@@ -61,10 +61,11 @@ final class MotorStore: ObservableObject {
     private func requestParams() {
         Task {
             await send([4, 2, 15], timeout: 1.0)
-            // 电机刚动完可能忙于行程、应答偏慢：窗口 1.5 秒 + 最多重试 4 次
-            scheduleTimeout(seconds: 1.5) { [weak self] in
+            // 电机刚动完可能忙于行程、应答偏慢：窗口 2 秒 + 最多重试 2 次。
+            // 旧 1.5s×4 连发 5 帧，弱固件会被高频指令打假死（ACK 后零通知），降到 2s×2
+            scheduleTimeout(seconds: 2.0) { [weak self] in
                 guard let self else { return }
-                if self.retryCount < 4 {
+                if self.retryCount < 2 {
                     self.retryCount += 1
                     self.requestParams()
                 } else {

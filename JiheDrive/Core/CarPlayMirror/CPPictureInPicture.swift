@@ -76,6 +76,10 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
     private var controller: AVPictureInPictureController?
     private var displayLink: CADisplayLink?
     private(set) var isActive = false
+    /// 就绪观察（对齐 CarWithin CarPlayPictureInPicture：绝不阻塞等待）
+    private var possibleObservation: NSKeyValueObservation?
+    private var pendingStart = false
+    private var startDeadline: DispatchWorkItem?
 
     var onLog: ((String) -> Void)?
     var onStopped: (() -> Void)?
@@ -99,6 +103,41 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
         controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.delegate = self
         self.controller = controller
+        // 就绪即驱动挂起的启动请求（系统允许 / 首帧渲染两个时机都监听）
+        possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { [weak self] in self?.startIfReady() }
+        }
+        if #available(iOS 17.4, *) {
+            NotificationCenter.default.addObserver(self, selector: #selector(displayReadinessChanged),
+                name: .AVSampleBufferDisplayLayerReadyForDisplayDidChange, object: surface.displayLayer)
+        }
+    }
+
+    @objc private func displayReadinessChanged() {
+        DispatchQueue.main.async { [weak self] in self?.startIfReady() }
+    }
+
+    private func startIfReady() {
+        guard pendingStart, let controller, controller.isPictureInPicturePossible else { return }
+        pendingStart = false
+        cancelStartDeadline()
+        controller.startPictureInPicture()
+    }
+
+    private func setStartDeadline(after delay: TimeInterval, message: String) {
+        cancelStartDeadline()
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.pendingStart else { return }
+            self.pendingStart = false
+            self.onLog?(message)
+        }
+        startDeadline = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func cancelStartDeadline() {
+        startDeadline?.cancel()
+        startDeadline = nil
     }
 
     /// 有解码画面后开始持续喂数（画中画就绪的前提）。
@@ -126,23 +165,27 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
         surface.enqueue(pixelBuffer: snapshot.buffer, frame: snapshot.frame)
     }
 
-    /// 启动画中画悬浮窗。返回 false 表示当前还不能启动（画面未就绪）。
+    /// 启动画中画悬浮窗（返回是否已接受请求）。
+    /// 就绪时立即启动；未就绪挂起请求由 KVO/就绪通知驱动，绝不阻塞主线程——
+    /// 之前主线程 run loop 自旋 2 秒等就绪，切后台时与系统转场叠加直接卡死数秒。
     func start() -> Bool {
-        guard let controller else { return false }
-        prepareAudioSession()
-        if !controller.isPictureInPicturePossible {
-            // 等喂数让 PiP 变为可用（最多 2 秒；display link 在主 RunLoop 持续出帧）
-            let deadline = Date().addingTimeInterval(2)
-            while !controller.isPictureInPicturePossible, Date() < deadline {
-                RunLoop.current.run(until: Date().addingTimeInterval(0.05))
-            }
-            guard controller.isPictureInPicturePossible else { return false }
+        guard let controller else {
+            onLog?("此系统不支持画中画")
+            return false
         }
-        controller.startPictureInPicture()
+        prepareAudioSession()
+        if controller.isPictureInPicturePossible {
+            controller.startPictureInPicture()
+            return true
+        }
+        pendingStart = true
+        setStartDeadline(after: 6, message: "画中画未就绪：系统尚未允许启动或首帧未渲染")
         return true
     }
 
     func stop() {
+        pendingStart = false
+        cancelStartDeadline()
         controller?.stopPictureInPicture()
         stopFeed()
         surface.reset()
