@@ -744,7 +744,7 @@ final class CPMirrorController: ObservableObject {
         }
     }
 
-    private func appendLog(_ message: String) {
+    func appendLog(_ message: String) {
         let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         MirrorLogStore.append(message)
         // 同步进主线程事件环：卡死报告里能看到卡死时 CarPlay 在干什么
