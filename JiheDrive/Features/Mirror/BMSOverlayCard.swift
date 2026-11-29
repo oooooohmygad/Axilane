@@ -24,7 +24,7 @@ struct BMSOverlayCard: View {
 
     var body: some View {
         // 2026-11-28 重设计：紧凑玻璃药丸（去掉左侧色条，半透明少遮挡）
-        // 第一行：大字电量 + 状态；第二行：其余指标单行小字
+        // 第一行：大字电量；第二行：其余指标单行小字（不显示 BMS 字样与连接状态）
         VStack(alignment: .leading, spacing: size == .compact ? 3 : 5) {
             HStack(spacing: 6) {
                 Image(systemName: "bolt.fill")
@@ -39,16 +39,12 @@ struct BMSOverlayCard: View {
                         .font(.system(size: size.metricSize, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.55))
                 }
-                Text("BMS")
-                    .font(.system(size: size.metricSize - 1, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.45))
                 Spacer(minLength: 4)
-                Circle()
-                    .fill(connected ? accent : Color.white.opacity(0.35))
-                    .frame(width: 6, height: 6)
-                Text(connected ? flow : "未连")
-                    .font(.system(size: size.metricSize - 1, weight: .semibold))
-                    .foregroundStyle(connected ? accent.opacity(0.9) : .white.opacity(0.45))
+                if fields.contains(.cells) || fields.contains(.temperature), connected {
+                    Circle()
+                        .fill(accent.opacity(0.9))
+                        .frame(width: 6, height: 6)
+                }
             }
 
             if metricsLineVisible {

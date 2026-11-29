@@ -110,7 +110,13 @@ final class LampStore: ObservableObject {
         commandBusy = true
         defer { commandBusy = false }
         do {
-            try await ble.write(frame, kind: .lamp, useResponse: transport != .uq)
+            // 带响应写入（对齐参考调试工具的写法）：无响应写在部分灯具上会静默丢帧，
+            // 造成「有时可调有时不可调」；失败再重试一次
+            do {
+                try await ble.write(frame, kind: .lamp, useResponse: true)
+            } catch {
+                try await ble.write(frame, kind: .lamp, useResponse: true)
+            }
             appendLog("\(label)：\(frame.hexString)")
         } catch {
             lastError = error.localizedDescription

@@ -235,6 +235,35 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         }
     }
 
+    /// 自动回连总开关（设备设置页可关）
+    static var autoReconnectEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: "device.autoReconnect.enabled") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "device.autoReconnect.enabled") }
+    }
+
+    /// 已保存的连接记忆（设备设置页用）：kind → (id, name)
+    static func savedConnections() -> [DeviceKind: (id: UUID, name: String)] {
+        guard let all = UserDefaults.standard.dictionary(forKey: archiveKey) as? [String: [String: String]] else {
+            return [:]
+        }
+        var result: [DeviceKind: (id: UUID, name: String)] = [:]
+        for (key, entry) in all {
+            guard let kind = DeviceKind(rawValue: key),
+                  let idString = entry["id"], let id = UUID(uuidString: idString) else { continue }
+            result[kind] = (id, entry["name"] ?? "")
+        }
+        return result
+    }
+
+    /// 忘记某类的记忆（已连接则同时断开），下次启动不再自动回连该类
+    func removeSavedConnection(kind: DeviceKind) {
+        if let session = sessionByKind[kind] {
+            disconnectSession(session, keepArchive: false, announce: true)
+        } else {
+            clearConnectionArchive(kind: kind)
+        }
+    }
+
     static func savedConnectionName() -> String? {
         if let all = UserDefaults.standard.dictionary(forKey: archiveKey) as? [String: [String: String]],
            let first = all.values.first,
@@ -247,6 +276,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     /// 启动时回连上次各类设备
     func autoConnectSavedDevice() {
+        guard Self.autoReconnectEnabled else { return }   // 设备设置里关了自动回连
         ensureCentral()
         guard central?.state == .poweredOn, !autoConnectAttempted else { return }
         autoConnectAttempted = true

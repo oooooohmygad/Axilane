@@ -487,28 +487,16 @@ final class ZeehoMirrorLink {
         log("仪表已回连 TCP\(port)")
         switch port {
         case Ports.standard.video:
-            // 参考实现对媒体/视频两个端口跑同一套媒体协议读取：
-            // 0x72 拉帧请求可能出现在任一通道（抓包里 10920 逐帧拉取）
-            if videoChannel == nil {
-                videoChannel = channel
-                handleAuxiliary(channel)
-            } else {
-                channel.close()
-            }
+            // 对齐参考实现：每端口接受多路回连并各自起读取循环
+            // （部分仪表会开第二条控制/媒体连接；重复连接不再直接关闭）
+            if videoChannel == nil { videoChannel = channel }
+            handleAuxiliary(channel)
         case Ports.standard.auxiliary:
-            if auxiliaryChannel == nil {
-                auxiliaryChannel = channel
-                handleAuxiliary(channel)
-            } else {
-                channel.close()
-            }
+            if auxiliaryChannel == nil { auxiliaryChannel = channel }
+            handleAuxiliary(channel)
         default:
-            if controlChannel == nil {
-                controlChannel = channel
-                handleControl(channel)
-            } else {
-                channel.close()
-            }
+            if controlChannel == nil { controlChannel = channel }
+            handleControl(channel)
         }
     }
 

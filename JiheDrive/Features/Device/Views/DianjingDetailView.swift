@@ -160,8 +160,12 @@ struct DianjingDetailView: View {
         }
     }
 
-    /// 单屏/轮切切换下发（寄存器 7：状态 + 轮换时间 + 参与主题一起写）
+    /// 单屏/轮切切换下发（寄存器 7：状态 + 轮换时间 + 参与主题一起写）。
+    /// 切到轮切时若参与主题不足 2 个，自动补 A01/A02 兜底（单主题"轮切"看起来毫无反应）。
     private func applyModeSwitch(_ mode: Int) {
+        if mode == 2, rotationSelection.count < 2 {
+            rotationSelection = ["A01", "A02"]
+        }
         let styles = rotationSelection.isEmpty
             ? (store.autoStyleStyles.isEmpty ? ["A01"] : store.autoStyleStyles)
             : rotationSelection.sorted()
@@ -380,6 +384,9 @@ struct DianjingDetailView: View {
                 configSegmentedRow("能耗单位", options: ["Wh/km", "Ah/km"], selection: store.energyUnit) { value in
                     Task { await store.setEnergyUnit(value + 1) }
                 }
+                configSegmentedRow("语言", options: ["中文", "English"], selection: store.language) { value in
+                    Task { await store.setLanguage(value + 1) }
+                }
 
                 Divider().opacity(0.6)
 
@@ -391,6 +398,22 @@ struct DianjingDetailView: View {
                 }
 
                 Divider().opacity(0.6)
+
+                // 清零单次里程
+                Button {
+                    Task {
+                        await store.clearSingleTrip()
+                    }
+                } label: {
+                    Label("清零单次里程", systemImage: "odometer")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.red)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(Theme.red.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                }
+                .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+                .disabled(!connected)
 
                 HStack {
                     Text("续航更新阈值")

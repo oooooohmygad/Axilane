@@ -116,8 +116,8 @@ final class CPMirrorController: ObservableObject {
     }
 
     /// 生成 CarPlay 主屏车辆按钮图标：品牌蓝圆底 + 白色车形，
-    /// 正方形 PNG（128px，协议上限 192px），/info 以 prerendered 形式下发。
-    static func vehicleButtonIconPNG(size: CGFloat = 128) -> Data? {
+    /// 正方形 PNG（192px = 协议上限，显示更清晰），/info 以 prerendered 形式下发。
+    static func vehicleButtonIconPNG(size: CGFloat = 192) -> Data? {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
         let image = renderer.image { context in
             let rect = CGRect(x: 0, y: 0, width: size, height: size)

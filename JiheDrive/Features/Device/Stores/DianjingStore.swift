@@ -24,6 +24,17 @@ final class DianjingStore: ObservableObject {
     @Published private(set) var batteryDisplayMode: Int = 1
     /// 时间格式：1=24h 2=12h
     @Published private(set) var timeFormat: Int = 1
+    /// 界面语言：1=中文 2=English（寄存器 0）
+    func setLanguage(_ value: Int) async {
+        await sendSet(DianjingRegister.language, content: [UInt8(max(1, min(2, value)))])
+        language = max(1, min(2, value))
+    }
+
+    /// 清零单次里程（寄存器 192，写任意载荷触发）
+    func clearSingleTrip() async {
+        await sendSet(DianjingRegister.clearSingleTrip, content: [1])
+    }
+
     /// 背光：1=低 2=中 3=高
     @Published private(set) var backlight: Int = 2
     /// 能耗单位：1=Wh/km 2=Ah/km
@@ -32,6 +43,8 @@ final class DianjingStore: ObservableObject {
     @Published private(set) var switchSound = false
     /// 续航里程更新阈值（1~100）
     @Published private(set) var socThreshold: Int = 0
+    /// 界面语言：1=中文 2=English（寄存器 0）
+    @Published private(set) var language: Int = 1
     @Published private(set) var lastAck = ""
     @Published private(set) var isPolling = false
     @Published private(set) var logs: [String] = []
@@ -112,7 +125,8 @@ final class DianjingStore: ObservableObject {
             DianjingRegister.energyUnit,
             DianjingRegister.magneticSwitch,
             DianjingRegister.switchSound,
-            DianjingRegister.socPercent
+            DianjingRegister.socPercent,
+            DianjingRegister.language
         ]
         for target in targets {
             do {
@@ -233,6 +247,17 @@ final class DianjingStore: ObservableObject {
     func setTimeFormat(_ value: Int) async {
         await sendSet(DianjingRegister.timeFormat, content: [UInt8(value)])
         timeFormat = value
+    }
+
+    /// 界面语言：1=中文 2=English（寄存器 0）
+    func setLanguage(_ value: Int) async {
+        await sendSet(DianjingRegister.language, content: [UInt8(max(1, min(2, value)))])
+        language = max(1, min(2, value))
+    }
+
+    /// 清零单次里程（寄存器 192，写任意载荷触发）
+    func clearSingleTrip() async {
+        await sendSet(DianjingRegister.clearSingleTrip, content: [1])
     }
 
     /// 背光：1=低 2=中 3=高

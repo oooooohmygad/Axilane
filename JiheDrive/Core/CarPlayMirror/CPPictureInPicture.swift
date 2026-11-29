@@ -119,6 +119,7 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
     }
 
     @objc private func tick() {
+        guard !playbackPaused else { return }   // 暂停时冻结最后一帧
         guard let snapshot = frameProvider?() else { return }
         surface.enqueue(pixelBuffer: snapshot.buffer, frame: snapshot.frame)
     }
@@ -154,9 +155,12 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
 
     // MARK: - AVPictureInPictureSampleBufferPlaybackDelegate
 
+    /// 画中画窗内的播放/暂停按钮：暂停 = 停止喂数（画面冻结在最后一帧），恢复 = 继续实时流
+    private var playbackPaused = false
+
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     setPlaying playing: Bool) {
-        // 只读实时流，没有播放/暂停语义
+        playbackPaused = !playing
     }
 
     func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
@@ -164,7 +168,7 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
     }
 
     func pictureInPictureControllerIsPlaybackPaused(_ pictureInPictureController: AVPictureInPictureController) -> Bool {
-        false
+        playbackPaused
     }
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,

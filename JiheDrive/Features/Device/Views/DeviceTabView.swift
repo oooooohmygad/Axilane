@@ -18,6 +18,7 @@ struct DeviceTabView: View {
     @State private var showScan = false
     @State private var showBLELogs = false
     @State private var showClearAllConfirm = false
+    @State private var showDeviceSettings = false
     @State private var scanFilter: DeviceKind?
     @State private var pendingKind: DeviceKind?
     @State private var path = NavigationPath()
@@ -35,6 +36,9 @@ struct DeviceTabView: View {
                         HStack(spacing: 8) {
                             circleButton(icon: "magnifyingglass", label: "扫描设备") {
                                 requestScan(filter: nil)
+                            }
+                            circleButton(icon: "gearshape", label: "设备设置") {
+                                showDeviceSettings = true
                             }
                             circleButton(icon: "doc.text.magnifyingglass", label: "蓝牙日志") {
                                 showBLELogs = true
@@ -91,6 +95,7 @@ struct DeviceTabView: View {
                 }
             }
             .sheet(isPresented: $showBLELogs) { bleLogSheet }
+            .sheet(isPresented: $showDeviceSettings) { deviceSettingsSheet }
             .confirmationDialog(
                 "清除全部蓝牙缓存并断开？",
                 isPresented: $showClearAllConfirm,
@@ -415,6 +420,110 @@ struct DeviceTabView: View {
         }
         scanFilter = filter
         showScan = true
+    }
+
+    /// 设备设置：记忆管理（按类型忘记）+ 自动回连开关 + 扫描筛选说明
+    private var deviceSettingsSheet: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                    // 自动回连开关
+                    AppleCard(padding: 14) {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("启动时自动回连")
+                                    .font(.system(size: 14, weight: .bold))
+                                    .foregroundStyle(Theme.label)
+                                Text("打开 App 后自动连接各类上次的设备（蓝牙开启且在范围内时）")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.secondary)
+                            }
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { DeviceBLEManager.autoReconnectEnabled },
+                                set: { DeviceBLEManager.autoReconnectEnabled = $0 }
+                            ))
+                            .labelsHidden()
+                            .tint(Theme.brand)
+                        }
+                    }
+
+                    // 记忆列表（按类型）
+                    AppleCard(padding: 14) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("连接记忆")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Theme.label)
+                            let saved = DeviceBLEManager.savedConnections()
+                            if saved.isEmpty {
+                                Text("暂无记忆。连接过设备后会按类型记住，下次启动自动回连。")
+                                    .font(.system(size: 12))
+                                    .foregroundStyle(Theme.secondary)
+                            } else {
+                                ForEach(DeviceKind.allCases) { kind in
+                                    if let entry = saved[kind] {
+                                        HStack(spacing: 10) {
+                                            Image(systemName: kind.icon)
+                                                .font(.system(size: 14, weight: .semibold))
+                                                .foregroundStyle(kind.accent)
+                                                .frame(width: 26)
+                                            VStack(alignment: .leading, spacing: 1) {
+                                                Text(kind.title)
+                                                    .font(.system(size: 13, weight: .semibold))
+                                                    .foregroundStyle(Theme.label)
+                                                Text(entry.name)
+                                                    .font(.system(size: 11, design: .monospaced))
+                                                    .foregroundStyle(Theme.secondary)
+                                                    .lineLimit(1)
+                                            }
+                                            Spacer(minLength: 8)
+                                            if ble.isConnected(kind) {
+                                                StatusPill(text: "使用中", color: Theme.green, pulsing: false)
+                                            }
+                                            Button {
+                                                ble.removeSavedConnection(kind: kind)
+                                            } label: {
+                                                Text("忘记")
+                                                    .font(.system(size: 12, weight: .bold))
+                                                    .foregroundStyle(Theme.red)
+                                                    .padding(.horizontal, 12)
+                                                    .padding(.vertical, 6)
+                                                    .background(Theme.red.opacity(0.10), in: Capsule())
+                                            }
+                                            .buttonStyle(PressableStyle(scale: 0.93, brightness: 0))
+                                        }
+                                        .padding(.vertical, 3)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // 扫描筛选说明
+                    AppleCard(padding: 14) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("按类型扫描")
+                                .font(.system(size: 14, weight: .bold))
+                                .foregroundStyle(Theme.label)
+                            Text("点某类设备卡片只扫描该类型；点右上角「扫描设备」扫全部类型，扫描页内也可随时切换类型筛选。")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .background(Theme.groupedBackground)
+            .navigationTitle("设备设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") { showDeviceSettings = false }
+                }
+            }
+        }
     }
 
     private var bleLogSheet: some View {

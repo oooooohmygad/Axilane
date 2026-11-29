@@ -43,7 +43,7 @@ enum CPInfo {
         /// iPhone 会在 CarPlay 主屏渲染该按钮，点按时发 requestUI 命令。
         var oemIconPNG: Data?
         /// 车辆按钮下方显示的文字。
-        var oemIconLabel: String = "车辆信息"
+        var oemIconLabel: String = "极核智行"
 
         static func `default`(deviceID: String) -> Configuration {
             // 画面参数来自设置（CPDisplayConfig）：默认与极核 6.2 寸仪表一致；

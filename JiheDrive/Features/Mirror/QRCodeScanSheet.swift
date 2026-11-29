@@ -14,13 +14,33 @@ struct QRCodeScanSheet: View {
     @State private var parsedPassword: String?
     @State private var rawText = ""
     @State private var authorized = true
+    @State private var torchOn = false
+    @State private var torchAvailable = false
 
     var body: some View {
         NavigationStack {
             ZStack {
-                CameraPreviewView(onDecoded: handleDecoded)
+                CameraPreviewView(onDecoded: handleDecoded, torchOn: torchOn,
+                                  onTorchAvailable: { torchAvailable = true })
                     .ignoresSafeArea()
                 VStack {
+                    HStack {
+                        Spacer()
+                        // 闪光灯开关（设备支持时显示）：拍远距离/反光屏时补光
+                        if torchAvailable {
+                            Button {
+                                torchOn.toggle()
+                            } label: {
+                                Image(systemName: torchOn ? "flashlight.on.fill" : "flashlight.off.fill")
+                                    .font(.system(size: 16, weight: .semibold))
+                                    .foregroundStyle(torchOn ? .yellow : .white)
+                                    .frame(width: 42, height: 42)
+                                    .background(Circle().fill(Color.black.opacity(0.5)))
+                            }
+                            .padding(.trailing, 16)
+                            .padding(.top, 8)
+                        }
+                    }
                     Spacer()
                     VStack(spacing: 12) {
                         Text(statusText)
@@ -190,18 +210,26 @@ struct QRCodeScanSheet: View {
 
 struct CameraPreviewView: UIViewControllerRepresentable {
     let onDecoded: (String) -> Void
+    var torchOn: Bool = false
+    var onTorchAvailable: (() -> Void)?
 
     func makeUIViewController(context: Context) -> ScannerViewController {
         let controller = ScannerViewController()
         controller.onDecoded = onDecoded
+        controller.onTorchAvailable = onTorchAvailable
         return controller
     }
 
-    func updateUIViewController(_ controller: ScannerViewController, context: Context) {}
+    func updateUIViewController(_ controller: ScannerViewController, context: Context) {
+        controller.setTorch(torchOn)
+    }
 
     final class ScannerViewController: UIViewController, AVCaptureMetadataOutputObjectsDelegate {
         var onDecoded: ((String) -> Void)?
+        var onTorchAvailable: (() -> Void)?
         private let session = AVCaptureSession()
+        private var device: AVCaptureDevice?
+        private var torchWanted = false
         private var lastDecoded = ""
         private var lastAt: TimeInterval = 0
 
@@ -212,12 +240,27 @@ struct CameraPreviewView: UIViewControllerRepresentable {
                   let device = AVCaptureDevice.default(for: .video),
                   let input = try? AVCaptureDeviceInput(device: device),
                   session.canAddInput(input) else { return }
+            self.device = device
             session.addInput(input)
             let output = AVCaptureMetadataOutput()
             guard session.canAddOutput(output) else { return }
             session.addOutput(output)
             output.setMetadataObjectsDelegate(self, queue: .main)
             output.metadataObjectTypes = [.qr, .dataMatrix, .aztec, .code128]
+            // 连续自动对焦 + 近距偏好：拍仪表屏幕的小二维码更稳
+            do {
+                try device.lockForConfiguration()
+                if device.isFocusModeSupported(.continuousAutoFocus) {
+                    device.focusMode = .continuousAutoFocus
+                }
+                if device.isAutoFocusRangeRestrictionSupported {
+                    device.autoFocusRangeRestriction = .near
+                }
+                device.unlockForConfiguration()
+            } catch { /* 对焦不可用则跳过 */ }
+            if device.hasTorch {
+                onTorchAvailable?()
+            }
             let preview = AVCaptureVideoPreviewLayer(session: session)
             preview.videoGravity = .resizeAspectFill
             preview.frame = view.bounds
@@ -227,8 +270,24 @@ struct CameraPreviewView: UIViewControllerRepresentable {
             }
         }
 
+        /// 闪光灯开关（主线程调用）
+        func setTorch(_ on: Bool) {
+            torchWanted = on
+            applyTorch()
+        }
+
+        private func applyTorch() {
+            guard let device, device.hasTorch else { return }
+            do {
+                try device.lockForConfiguration()
+                device.torchMode = torchWanted ? .on : .off
+                device.unlockForConfiguration()
+            } catch { /* 忽略：部分设备会话未运行时不允许切换 */ }
+        }
+
         override func viewWillDisappear(_ animated: Bool) {
             super.viewWillDisappear(animated)
+            if device?.hasTorch == true { setTorch(false) }
             session.stopRunning()
         }
 
