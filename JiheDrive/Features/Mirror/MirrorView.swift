@@ -60,6 +60,10 @@ struct MirrorView: View {
     @State private var bmsOverlayPosition = BMSOverlayConfig.position
     @State private var bmsOverlaySize = BMSOverlayConfig.size
     @State private var bmsOverlayFields = BMSOverlayConfig.fields
+    @State private var bmsOverlayOpacity = BMSOverlayConfig.overlayOpacity
+    /// 投屏氛围光（fit 黑边区域用画面放大模糊填充）
+    @State private var ambilightEnabled = BMSOverlayConfig.ambilightEnabled
+    @State private var ambilightIntensity = BMSOverlayConfig.ambilightIntensity
 
     var body: some View {
         // 生命周期修饰链拆出 body（表达式过大导致编译器类型检查超时）
@@ -100,10 +104,9 @@ struct MirrorView: View {
                 store.recheckIdentity()
                 refreshBMSOverlayBurnIn()
             }
-            .onChange(of: bmsStore.realtime?.soc) { _, _ in refreshBMSOverlayBurnIn() }
-            .onChange(of: bmsStore.realtime?.totalVoltage) { _, _ in refreshBMSOverlayBurnIn() }
-            .onChange(of: bmsStore.realtime?.current) { _, _ in refreshBMSOverlayBurnIn() }
-            .onChange(of: bmsStore.realtime?.power) { _, _ in refreshBMSOverlayBurnIn() }
+            // 叠画数据刷新不再挂 onChange：BLE 实时数据高频变化会把主线程
+            // 轰炸出卡顿，且切页/锁屏后 onChange 停刷导致仪表数据冻结。
+            // BMSOverlayBurnIn 自带 1s 定时刷新（直读 BMSStore）+ 0.8s 节流。
             .onChange(of: bmsOverlayEnabled) { _, _ in refreshBMSOverlayBurnIn() }
             .onChange(of: bmsOverlayPosition) { _, _ in refreshBMSOverlayBurnIn() }
             .onChange(of: bmsOverlaySize) { _, _ in refreshBMSOverlayBurnIn() }
@@ -326,6 +329,35 @@ struct MirrorView: View {
                         )
                         .fixedSize()
                     }
+                }
+
+                // 投屏氛围光：完整画面模式下黑边区域用画面放大模糊填充（ambilight）
+                Toggle("黑边投氛围光（完整画面模式）", isOn: $ambilightEnabled)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.label)
+                    .tint(Theme.orange)
+                    .onChange(of: ambilightEnabled) { _, value in
+                        BMSOverlayConfig.ambilightEnabled = value
+                    }
+                if ambilightEnabled {
+                    HStack {
+                        Text("亮度")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.label)
+                        Text("边缘光强")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.tertiary)
+                        Spacer()
+                        Text("\(Int(ambilightIntensity * 100))%")
+                            .font(.system(size: 12, weight: .semibold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    Slider(value: $ambilightIntensity, in: 0.2...1.0) { editing in
+                        guard !editing else { return }
+                        BMSOverlayConfig.ambilightIntensity = ambilightIntensity
+                    }
+                    .tint(Theme.orange)
                 }
             }
         }
@@ -751,7 +783,8 @@ struct MirrorView: View {
                             connected: ble.isConnected(.bms),
                             size: bmsOverlaySize,
                             fields: bmsOverlayFields,
-                            compactChrome: true
+                            compactChrome: true,
+                            backgroundOpacity: bmsOverlayOpacity
                         )
                         .frame(width: 320 * bmsOverlaySize.widthRatio)
                         .padding(10)
@@ -792,6 +825,26 @@ struct MirrorView: View {
                             }
                             .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
                         }
+                    }
+
+                    // 背景透明度（投到仪表时叠画挡画面的程度，实时可调）
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("背景透明度")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Theme.secondary)
+                            Spacer()
+                            Text("\(Int(bmsOverlayOpacity * 100))%")
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .monospacedDigit()
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        Slider(value: $bmsOverlayOpacity, in: 0.15...0.95) { editing in
+                            guard !editing else { return }
+                            BMSOverlayConfig.overlayOpacity = bmsOverlayOpacity
+                            refreshBMSOverlayBurnIn()
+                        }
+                        .tint(Theme.green)
                     }
 
                     // 尺寸 + 字段（两列并排，紧凑）
@@ -1198,7 +1251,7 @@ struct MirrorView: View {
                                 }
                             }
                         }
-                        Text("自动码率 = 2.5Mbps × 帧率/25；Main 档同码率文字更清晰。修改后重启 CarPlay 生效。")
+                        Text("默认 8Mbps；自动码率 = 2.5Mbps × 帧率/25。Main 档同码率文字更清晰。修改后重启 CarPlay 生效。")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.tertiary)
                             .fixedSize(horizontal: false, vertical: true)

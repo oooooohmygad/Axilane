@@ -136,6 +136,8 @@ enum CPDisplayConfig {
 
     enum ZeehoBitrate: Int, CaseIterable, Identifiable {
         case auto = 0
+        case m6 = 6
+        case m8 = 8
         case m12 = 12
         case m15 = 15
         case m18 = 18
@@ -164,7 +166,11 @@ enum CPDisplayConfig {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: zeehoFPSKey) }
     }
     static var zeehoBitrate: ZeehoBitrate {
-        get { ZeehoBitrate(rawValue: UserDefaults.standard.integer(forKey: zeehoBitrateKey)) ?? .auto }
+        get {
+            // 老版本默认 0（自动 2.5Mbps 画质偏糊）；无存储值时默认 8Mbps
+            if UserDefaults.standard.object(forKey: zeehoBitrateKey) == nil { return .m8 }
+            return ZeehoBitrate(rawValue: UserDefaults.standard.integer(forKey: zeehoBitrateKey)) ?? .m8
+        }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: zeehoBitrateKey) }
     }
     static var zeehoProfile: ZeehoProfile {

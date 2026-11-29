@@ -10,6 +10,8 @@ struct BMSOverlayCard: View {
     var fields: Set<BMSOverlayConfig.Field> = BMSOverlayConfig.fields
     /// 设置页缩略预览时略收紧阴影
     var compactChrome: Bool = false
+    /// 卡片背景透明度（烧录路径从配置读；预览保持默认 0.55 观感）
+    var backgroundOpacity: Double = BMSOverlayConfig.overlayOpacity
 
     private var flow: String { realtime?.flowLabel ?? "—" }
     private var accent: Color {
@@ -68,9 +70,9 @@ struct BMSOverlayCard: View {
         .padding(.vertical, max(6, size.padding - 4))
         .background {
             RoundedRectangle(cornerRadius: compactChrome ? 10 : 14, style: .continuous)
-                // 投屏烧录用实色（ImageRenderer 对 material 常渲成灰块），透明度调低少遮挡
+                // 投屏烧录用实色（ImageRenderer 对 material 常渲成灰块），透明度可调少遮挡
                 .fill(compactChrome
-                      ? AnyShapeStyle(Color(red: 0.05, green: 0.08, blue: 0.12).opacity(0.55))
+                      ? AnyShapeStyle(Color(red: 0.05, green: 0.08, blue: 0.12).opacity(backgroundOpacity))
                       : AnyShapeStyle(.ultraThinMaterial.opacity(0.72)))
                 .overlay(
                     RoundedRectangle(cornerRadius: compactChrome ? 10 : 14, style: .continuous)
@@ -123,6 +125,8 @@ struct BMSOverlayCard: View {
 // MARK: - 投屏烧录（JPEG / 极核 / 画中画）
 
 /// 把叠画卡片渲成位图，供转码器合成进输出帧。
+/// 自带 1s 定时刷新（直读 BMSStore / 配置），不依赖任何页面的 SwiftUI onChange——
+/// 之前挂在 MirrorView onChange 上，投屏时切页/锁屏就停刷，仪表上的数据随之冻结。
 final class BMSOverlayBurnIn: @unchecked Sendable {
     static let shared = BMSOverlayBurnIn()
 
@@ -136,6 +140,33 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
         let position: BMSOverlayConfig.Position
         let widthRatio: CGFloat
         let marginRatio: CGFloat
+        /// 氛围光联动色（glowMode 非 off 且 BMS 在线时才有；nil = 用画面原色）
+        let glowRGB: (r: Double, g: Double, b: Double)?
+    }
+
+    init() {
+        startAutoRefresh()
+    }
+
+    /// 主线程 1s 一拍：数据源直接读 BMSStore.shared（投屏保活下持续轮询），
+    /// 渲染仍受 0.8s 节流 + key 去重，静止时零开销
+    private func startAutoRefresh() {
+        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.autoRefresh() }
+        }
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    @MainActor
+    private func autoRefresh() {
+        refresh(
+            realtime: BMSStore.shared.realtime,
+            connected: DeviceBLEManager.shared.isConnected(.bms),
+            enabled: BMSOverlayConfig.enabled,
+            position: BMSOverlayConfig.position,
+            size: BMSOverlayConfig.size,
+            fields: BMSOverlayConfig.fields
+        )
     }
 
     @MainActor
@@ -160,7 +191,9 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
         let current = Int((realtime?.current ?? 0) * 10)
         let power = realtime?.power ?? 0
         let flow = realtime?.flowLabel ?? "-"
-        let key = "\(connected)|\(soc)|\(voltage)|\(current)|\(power)|\(flow)|\(size.rawValue)|\(fields.map(\.rawValue).sorted().joined())|\(position.rawValue)"
+        let opacity = BMSOverlayConfig.overlayOpacity
+        let glow = BMSOverlayConfig.glowRGB(for: realtime, connected: connected)
+        let key = "\(connected)|\(soc)|\(voltage)|\(current)|\(power)|\(flow)|\(size.rawValue)|\(fields.map(\.rawValue).sorted().joined())|\(position.rawValue)|\(opacity)"
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
         let hasCache = lockedSnapshot != nil
@@ -174,7 +207,8 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
             connected: connected,
             size: size,
             fields: fields,
-            compactChrome: true
+            compactChrome: true,
+            backgroundOpacity: opacity
         )
         .frame(width: size == .compact ? 168 : (size == .regular ? 210 : 260))
         .environment(\.colorScheme, .dark)
@@ -188,7 +222,8 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
             image: cg,
             position: position,
             widthRatio: size.widthRatio,
-            marginRatio: 0.028
+            marginRatio: 0.028,
+            glowRGB: glow
         )
         lock.lock()
         lockedSnapshot = snap

@@ -38,11 +38,14 @@ final class CPVideoTranscoder {
         profileLevel = CPDisplayConfig.zeehoProfile == .main
             ? kVTProfileLevel_H264_Main_AutoLevel
             : kVTProfileLevel_H264_Baseline_AutoLevel
-        if let encoder { VTCompressionSessionInvalidate(encoder) }
+        // 只摘引用不持锁 Invalidate：VTCompressionSessionInvalidate 会同步等
+        // 编码回调收尾，回调要 encodeLock——锁内调用必自锁（与 241 崩溃同款）
+        let stale = encoder
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
         encodeLock.unlock()
+        discardEncoder(stale)
         MirrorLogStore.append("投屏参数：\(Int(fps))fps · \(bitrate / 1_000_000)Mbps · \(CPDisplayConfig.zeehoProfile.title)")
     }
 
@@ -53,12 +56,21 @@ final class CPVideoTranscoder {
         encodeLock.lock()
         width = newWidth
         height = newHeight
-        if let encoder { VTCompressionSessionInvalidate(encoder) }
+        let stale = encoder
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
         encodeLock.unlock()
+        discardEncoder(stale)
         MirrorLogStore.append("投屏输出尺寸切换为 \(newWidth)×\(newHeight)")
+    }
+
+    /// 锁外异步废弃编码会话：Invalidate 同步等待回调收尾，绝不持锁调用
+    private func discardEncoder(_ session: VTCompressionSession?) {
+        guard let session else { return }
+        DispatchQueue.global(qos: .userInitiated).async {
+            VTCompressionSessionInvalidate(session)
+        }
     }
 
     // 解码状态
@@ -530,7 +542,7 @@ final class CPVideoTranscoder {
                 transformed = cropped.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             }
         }
-        var composed = transformed.composited(over: CIImage(color: .black))
+        var composed = transformed.composited(over: ambientBackground(for: source, snapshot: snap) ?? CIImage(color: .black))
         // 极核投屏：叠画烧进编码帧，仪表端直接看到 BMS HUD
         if snap != nil {
             composed = BMSOverlayBurnIn.composite(
@@ -544,6 +556,38 @@ final class CPVideoTranscoder {
                           bounds: CGRect(x: 0, y: 0, width: width, height: height),
                           colorSpace: CGColorSpaceCreateDeviceRGB())
         return buffer
+    }
+
+    /// fit 模式黑边区域的氛围光：画面按比例放大铺满画布 + 高斯模糊（ambilight）；
+    /// 氛围联动开启且 BMS 在线时按联动色染色（灰度 × 绿→橙→红）。关闭时返回 nil（纯黑）。
+    private func ambientBackground(for source: CIImage, snapshot: BMSOverlayBurnIn.Snapshot?) -> CIImage? {
+        guard BMSOverlayConfig.ambilightEnabled else { return nil }
+        let extent = CGRect(x: 0, y: 0, width: width, height: height)
+        let sw = source.extent.width
+        let sh = source.extent.height
+        guard sw > 0, sh > 0 else { return nil }
+        let fill = max(CGFloat(width) / sw, CGFloat(height) / sh) * 1.2
+        var bg = source
+            .transformed(by: CGAffineTransform(scaleX: fill, y: fill))
+            .transformed(by: CGAffineTransform(
+                translationX: (CGFloat(width) - sw * fill) / 2,
+                y: (CGFloat(height) - sh * fill) / 2))
+            .clampedToExtent()
+            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: 40])
+            .cropped(to: extent)
+        if let glow = snapshot?.glowRGB {
+            bg = bg.applyingFilter("CIColorControls", parameters: [kCIInputSaturationKey: 0])
+                .applyingFilter("CIColorMatrix", parameters: [
+                    "inputRVector": CIVector(x: glow.r, y: 0, z: 0, w: 0),
+                    "inputGVector": CIVector(x: 0, y: glow.g, z: 0, w: 0),
+                    "inputBVector": CIVector(x: 0, y: 0, z: glow.b, w: 0),
+                ])
+        }
+        let intensity = BMSOverlayConfig.ambilightIntensity
+        return bg.applyingFilter("CIColorControls", parameters: [
+            kCIInputBrightnessKey: -0.35 * (1.0 - intensity),
+            kCIInputContrastKey: 0.85,
+        ])
     }
 
     // MARK: - 编码
@@ -573,15 +617,22 @@ final class CPVideoTranscoder {
             throw CPError.malformed("创建编码会话失败（\(status)）")
         }
         // 压缩属性须在创建后通过 VTSessionSetProperties 设置
+        // DataRateLimits 对齐 CarWithin NinebotH264Encoder：1 秒窗口 1.5 倍码率上限，
+        // 防止 RealTime 下编码器把瞬时码率压扁导致画面发糊
+        let byteLimit = max(1, bitrate * 3 / 2 / 8)
         let properties: [CFString: Any] = [
             kVTCompressionPropertyKey_ProfileLevel: profileLevel,
             kVTCompressionPropertyKey_AverageBitRate: bitrate,
             kVTCompressionPropertyKey_ExpectedFrameRate: fps,
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,
+            // 质量优先：不牺牲画质换编码速度（仪表帧率低，压力可控）
+            kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: false,
+            kVTCompressionPropertyKey_MaxFrameDelayCount: 0,
             // 每秒一个 IDR：仪表/浏览器中途接入或丢帧后可快速重新同步。
             kVTCompressionPropertyKey_MaxKeyFrameInterval: Int32(fps),
             kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 1,
+            kVTCompressionPropertyKey_DataRateLimits: [byteLimit, 1] as CFArray,
         ]
         guard VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary) == noErr,
               VTCompressionSessionPrepareToEncodeFrames(session) == noErr else {
@@ -597,18 +648,14 @@ final class CPVideoTranscoder {
         // 不能在主线程同步等 encodeLock：喂帧线程可能正持锁做
         // VTCompressionSessionEncodeFrame，VideoToolbox 同步回调会让主线程卡死，
         // 触发 iOS scene-update 看门狗（0x8BADF00D）。
-        // 只清引用，实际 Invalidate 交给持锁的编码路径在下次调用时发现。
+        // 只清引用，实际 Invalidate 异步执行。
         encodeLock.lock()
         let session = encoder
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
         encodeLock.unlock()
-        if let session {
-            DispatchQueue.global(qos: .userInitiated).async {
-                VTCompressionSessionInvalidate(session)
-            }
-        }
+        discardEncoder(session)
     }
 
     private func handleEncoded(sampleBuffer: CMSampleBuffer, flags: VTEncodeInfoFlags) {

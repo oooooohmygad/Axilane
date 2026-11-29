@@ -196,6 +196,10 @@ final class CPMirrorController: ObservableObject {
         self.transcoder.onKeyframeNeeded = { [weak self] in self?.requestKeyFrame() }
         // 每次启动前应用最新画面/投屏参数（分辨率/帧率/外观/极核帧率码率编码档）
         self.transcoder.configureCastSettings()
+        if castToZeeho {
+            // 投屏叠画依赖 BMS 轮询数据：投屏期间保活（用户在投屏页/锁屏也不停）
+            Task { @MainActor in BMSStore.shared.setCastKeepAlive(true) }
+        }
         self.applyCarPlayAppearance()
         self.zeehoStatus = castToZeeho ? "等待连接" : "未启用"
         setCropMode(UserDefaults(suiteName: MirrorLogStore.appGroupID)?.string(forKey: "mirror.crop") ?? "crop")
@@ -342,6 +346,8 @@ final class CPMirrorController: ObservableObject {
         currentIdentity = nil
         zeehoStatus = "未启用"
         zeehoSpecText = "极核 6.2 寸 1024×480 · H.264"
+        // 停止投屏即解除 BMS 轮询保活（设备页回到自己的 onAppear/onDisappear 管理）
+        Task { @MainActor in BMSStore.shared.setCastKeepAlive(false) }
         if phase.isRunning {
             setPhase(.stopped(nil))
         }
@@ -375,6 +381,8 @@ final class CPMirrorController: ObservableObject {
     func setCastToZeeho(_ enabled: Bool) {
         guard castToZeeho != enabled else { return }
         castToZeeho = enabled
+        // 叠画数据源保活跟随投屏开关
+        Task { @MainActor in BMSStore.shared.setCastKeepAlive(enabled) }
         if !phase.isRunning { return }
         if enabled {
             if zeehoLink == nil { installZeehoLink() }

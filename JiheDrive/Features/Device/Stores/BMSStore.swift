@@ -34,6 +34,8 @@ final class BMSStore: ObservableObject {
     private weak var ble: DeviceBLEManager?
     private var pollTask: Task<Void, Never>?
     private var realtimeTick = 0
+    /// 投屏保活：CarPlay 叠画依赖持续轮询的数据；置位期间 stopPolling 不真正停
+    private var castKeepAlive = false
 
     func attach(_ ble: DeviceBLEManager) {
         self.ble = ble
@@ -78,9 +80,21 @@ final class BMSStore: ObservableObject {
     }
 
     func stopPolling() {
+        // 投屏保活期间不真正停（用户切走设备页/锁屏时叠画数据不能冻结）
+        guard !castKeepAlive else { return }
         pollTask?.cancel()
         pollTask = nil
         isPolling = false
+    }
+
+    /// CarPlay 投屏开关联动：开启时持续轮询喂叠画，关闭后交还设备页管理
+    func setCastKeepAlive(_ on: Bool) {
+        castKeepAlive = on
+        if on {
+            startPolling()
+        } else {
+            stopPolling()
+        }
     }
 
     /// 清空缓存数据（实时帧/日志），不动用户设置（轮询间隔/通道）
