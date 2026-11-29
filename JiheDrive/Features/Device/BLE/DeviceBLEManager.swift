@@ -86,6 +86,8 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     /// 自动连接防重入：一次开机只尝试一次存档
     private var autoConnectAttempted = false
     private var scanKinds: Set<DeviceKind> = Set(DeviceKind.primaryKinds)
+    /// 收包诊断日志限速：每 kind 最近一次落日志时间
+    private var lastRXLogAt: [DeviceKind: Date] = [:]
 
     override init() {
         super.init()
@@ -749,6 +751,8 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         item.timeout = nil
         if session.currentWrite === item { session.currentWrite = nil }
         if let error {
+            // 写失败也要落到共享日志（此前只有 UI status 能看到，排障盲区）
+            log("\(session.device.kind.shortTitle) 写入失败：\(error.localizedDescription)")
             item.continuation.resume(throwing: error)
         } else {
             item.continuation.resume()
@@ -934,6 +938,8 @@ extension DeviceBLEManager: CBPeripheralDelegate {
             continuation?.resume(throwing: error)
             return
         }
+        // 订阅结果显式落日志：ACK 写入但收不到通知时，先看这行
+        log("\(session.device.kind.shortTitle) 订阅\(characteristic.isNotifying ? "成功" : "已关闭") \(Self.shortUUIDKey(characteristic.uuid))")
         if characteristic.isNotifying, session.connectContinuation != nil {
             session.connectionState = .connected
             let cont = session.connectContinuation
@@ -958,6 +964,13 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         guard let data = characteristic.value else { return }
         guard let session = session(for: peripheral) else { return }
         let kind = session.device.kind
+        // 收包诊断（每 kind 限 1 条/秒，防刷屏）：设备 ACK 写入却不回数据时，
+        // 这行能区分「根本没通知」vs「通知到了但被解析层忽略」
+        let now = Date()
+        if now.timeIntervalSince(lastRXLogAt[kind] ?? .distantPast) > 1 {
+            lastRXLogAt[kind] = now
+            log("\(kind.shortTitle) 收到 \(data.count) 字节：\(data.map { String(format: "%02X", $0) }.joined())")
+        }
         for entry in dataHandlers.values where entry.kind == kind {
             entry.handler(data)
         }

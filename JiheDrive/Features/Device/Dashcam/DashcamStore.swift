@@ -101,6 +101,9 @@ final class DashcamStore: ObservableObject {
         guard !cleanPass.isEmpty else { return "请填写热点密码（一般印在机器贴纸上）" }
         saveWiFi(ssid: cleanSSID, password: cleanPass)
         appendLog("一键连接：申请加入 \(cleanSSID)…")
+        // 重复 apply 同名 SSID 的旧配置会报「internal error.」：先移除再申请
+        NEHotspotConfigurationManager.shared.removeConfiguration(forSSID: cleanSSID)
+        try? await Task.sleep(nanoseconds: 600_000_000)
         let result: String? = await withCheckedContinuation { continuation in
             let configuration = NEHotspotConfiguration(ssid: cleanSSID, passphrase: cleanPass, isWEP: false)
             NEHotspotConfigurationManager.shared.apply(configuration) { error in
@@ -108,7 +111,12 @@ final class DashcamStore: ObservableObject {
             }
         }
         if let result {
-            appendLog("一键连接失败：\(result)")
+            appendLog("一键连接报错：\(result)。仍按「可能已连上」探测一次…")
+            // internal error 常见于系统里已连着这个网络：此时其实可用，直接探测
+            if let host = await probeCandidates(detailed: true) {
+                completeConnect(host, viaJoin: true)
+                return nil
+            }
             return result
         }
         // apply 无错≠网络已就绪：给 DHCP 一点时间，再走原有探测
@@ -120,13 +128,18 @@ final class DashcamStore: ObservableObject {
             appendLog("一键连接：\(message)")
             return message
         }
+        completeConnect(host, viaJoin: true)
+        return nil
+    }
+
+    /// 探测命中后的收尾：记录 host/方案、起轮询。
+    private func completeConnect(_ host: String, viaJoin: Bool) {
         self.host = host
         self.scheme = host == "192.168.1.254" ? "Ly" : "Qz"
         self.phase = .connected
-        self.appendLog("一键连接成功：\(host)（\(self.scheme) 方案）")
+        self.appendLog("\(viaJoin ? "一键连接" : "已连上")成功：\(host)（\(self.scheme) 方案）")
         self.startTimers()
         self.refreshStatus()
-        return nil
     }
 
     /// 断开记录仪热点配置（回正常 WiFi 用）
