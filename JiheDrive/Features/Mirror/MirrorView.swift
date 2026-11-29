@@ -62,13 +62,20 @@ struct MirrorView: View {
     @State private var bmsOverlayFields = BMSOverlayConfig.fields
 
     var body: some View {
+        // 生命周期修饰链拆出 body（表达式过大导致编译器类型检查超时）
+        withLifecycleModifiers(
+            mainScrollView
+                .background(Theme.groupedBackground)
+        )
+    }
+
+    /// 页面主体（标题 + 预览 + 启动卡）
+    private var mainScrollView: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 14) {
                 LargeTitle(
                     "CarPlay",
-                    subtitle: controller.hasVideo
-                        ? "画面已就绪 · 点画面进全屏操作，直接点按/滑动"
-                        : "启动后画面在上方，点画面进全屏直接操作"
+                    subtitle: bodySubtitle
                 ) {
                     HStack(spacing: 10) {
                         circleIcon("gearshape.fill", label: "CarPlay 设置") { showSettings = true }
@@ -85,73 +92,97 @@ struct MirrorView: View {
             .padding(.top, 8)
             .padding(.bottom, 118)
         }
-        .background(Theme.groupedBackground)
-        .onAppear {
-            // 只做本地检查；蓝牙/定位/本地网络权限一律延迟到真正需要时
-            store.recheckIdentity()
-            refreshBMSOverlayBurnIn()
+    }
+
+    private var bodySubtitle: String {
+        if controller.hasVideo {
+            return "画面已就绪 · 点画面进全屏操作，直接点按/滑动"
         }
-        .onChange(of: bmsStore.realtime?.soc) { _, _ in refreshBMSOverlayBurnIn() }
-        .onChange(of: bmsStore.realtime?.totalVoltage) { _, _ in refreshBMSOverlayBurnIn() }
-        .onChange(of: bmsStore.realtime?.current) { _, _ in refreshBMSOverlayBurnIn() }
-        .onChange(of: bmsStore.realtime?.power) { _, _ in refreshBMSOverlayBurnIn() }
-        .onChange(of: bmsOverlayEnabled) { _, _ in refreshBMSOverlayBurnIn() }
-        .onChange(of: bmsOverlayPosition) { _, _ in refreshBMSOverlayBurnIn() }
-        .onChange(of: bmsOverlaySize) { _, _ in refreshBMSOverlayBurnIn() }
-        .onChange(of: bmsOverlayFields) { _, _ in refreshBMSOverlayBurnIn() }
-        .onChange(of: controller.phase) { _, phase in
-            handlePhase(phase)
-        }
-        // CarPlay 主屏「车辆按钮」点按（requestUI）：退全屏并弹车辆信息页
-        .onChange(of: controller.carUIRequestID) { _, id in
-            guard id != nil else { return }
-            showFullscreen = false
-            showVehicleInfo = true
-        }
-        .sheet(isPresented: $showExport) {
-            if let exportURL {
-                ActivitySheet(url: exportURL)
+        return "启动后画面在上方，点画面进全屏直接操作"
+    }
+
+    /// onAppear / onChange / sheet / 全屏 cover 等生命周期修饰（从 body 拆出）
+    private func withLifecycleModifiers(_ view: some View) -> some View {
+        view
+            .onAppear {
+                // 只做本地检查；蓝牙/定位/本地网络权限一律延迟到真正需要时
+                store.recheckIdentity()
+                refreshBMSOverlayBurnIn()
             }
-        }
-        .sheet(isPresented: $showVehicleInfo) { vehicleInfoSheet }
-        .sheet(isPresented: $showSettings) { settingsSheet }
-        .sheet(isPresented: $showQRScan) {
-            QRCodeScanSheet { ssid, password, _ in
-                if let ssid, !ssid.isEmpty {
-                    store.wifiSSID = ssid
-                    if let password, !password.isEmpty { store.wifiPassword = password }
-                    store.commitWiFi()
-                    wifiSaved = true
-                    controller.appendLog("已从二维码回填 Wi-Fi「\(ssid)」")
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { wifiSaved = false }
+            .onChange(of: bmsStore.realtime?.soc) { _, _ in refreshBMSOverlayBurnIn() }
+            .onChange(of: bmsStore.realtime?.totalVoltage) { _, _ in refreshBMSOverlayBurnIn() }
+            .onChange(of: bmsStore.realtime?.current) { _, _ in refreshBMSOverlayBurnIn() }
+            .onChange(of: bmsStore.realtime?.power) { _, _ in refreshBMSOverlayBurnIn() }
+            .onChange(of: bmsOverlayEnabled) { _, _ in refreshBMSOverlayBurnIn() }
+            .onChange(of: bmsOverlayPosition) { _, _ in refreshBMSOverlayBurnIn() }
+            .onChange(of: bmsOverlaySize) { _, _ in refreshBMSOverlayBurnIn() }
+            .onChange(of: bmsOverlayFields) { _, _ in refreshBMSOverlayBurnIn() }
+            .onChange(of: controller.phase) { _, phase in
+                handlePhase(phase)
+            }
+            // CarPlay 主屏「车辆按钮」点按（requestUI）：退全屏并弹车辆信息页
+            .onChange(of: controller.carUIRequestID) { _, id in
+                guard id != nil else { return }
+                showFullscreen = false
+                showVehicleInfo = true
+            }
+            .sheet(isPresented: $showExport) {
+                if let exportURL {
+                    ActivitySheet(url: exportURL)
                 }
             }
-        }
-        .onChange(of: showSettings) { _, shown in
-            if !shown { displayNeedsRestart = false }
-        }
-        .sheet(isPresented: $showLogs) { logsSheet }
-        .onChange(of: showFullscreen) { _, active in
-            // 翻转由用户在全屏里点旋转按钮自选，这里只负责退出时恢复竖屏；
-            // 退全屏时卡片预览刚恢复订阅，主动要一个关键帧，避免预览黑屏到下一自然 IDR
-            if !active {
-                fullscreenLandscape = false
-                setFullscreenLandscape(false)
-                controller.requestKeyFrame()
+            .sheet(isPresented: $showVehicleInfo) { vehicleInfoSheet }
+            .sheet(isPresented: $showSettings) { settingsSheet }
+            .sheet(isPresented: $showQRScan) { qrScanSheet }
+            .onChange(of: showSettings) { _, shown in
+                if !shown { displayNeedsRestart = false }
+            }
+            .sheet(isPresented: $showLogs) { logsSheet }
+            .onChange(of: showFullscreen) { _, active in
+                handleFullscreenToggle(active)
+            }
+            // 回后台自动切画中画：画面已出且画中画未激活时才启动（已开启
+            // canStartPictureInPictureAutomaticallyFromInline，无需用户手势）
+            .onChange(of: scenePhase) { _, phase in
+                handleScenePhase(phase)
+            }
+            .fullScreenCover(isPresented: $showFullscreen) {
+                fullscreenView
+            }
+    }
+
+    private var qrScanSheet: some View {
+        QRCodeScanSheet { ssid, password, _ in
+            guard let ssid, !ssid.isEmpty else { return }
+            store.wifiSSID = ssid
+            if let password, !password.isEmpty {
+                store.wifiPassword = password
+            }
+            store.commitWiFi()
+            wifiSaved = true
+            controller.appendLog("已从二维码回填 Wi-Fi「\(ssid)」")
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
+                wifiSaved = false
             }
         }
-        // 回后台自动切画中画：画面已出且画中画未激活时才启动（已开启
-        // canStartPictureInPictureAutomaticallyFromInline，无需用户手势）
-        .onChange(of: scenePhase) { _, phase in
-            guard phase == .background,
-                  controller.hasVideo,
-                  !controller.isPictureInPictureActive,
-                  !showFullscreen else { return }
-            _ = controller.startPictureInPicture()
+    }
+
+    /// 全屏开合：退出恢复竖屏 + 主动要关键帧防预览黑屏
+    private func handleFullscreenToggle(_ active: Bool) {
+        if !active {
+            fullscreenLandscape = false
+            setFullscreenLandscape(false)
+            controller.requestKeyFrame()
         }
-        .fullScreenCover(isPresented: $showFullscreen) {
-            fullscreenView
-        }
+    }
+
+    /// 回后台自动画中画
+    private func handleScenePhase(_ phase: ScenePhase) {
+        guard phase == .background,
+              controller.hasVideo,
+              !controller.isPictureInPictureActive,
+              !showFullscreen else { return }
+        _ = controller.startPictureInPicture()
     }
 
     // MARK: - 预览区（第一交互面）
