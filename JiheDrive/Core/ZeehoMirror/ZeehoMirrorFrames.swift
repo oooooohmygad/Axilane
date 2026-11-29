@@ -84,12 +84,14 @@ enum ZeehoMirrorFrame {
 
     // MARK: - 视频帧
 
-    /// 每帧 = u32 长度 + H.264 访问单元（对齐参考实现 sendH264，无首帧前缀）。
-    static func encodeVideo(_ accessUnit: Data) throws -> Data {
-        guard accessUnit.count > 4, accessUnit.count <= 8 * 1_024 * 1_024 else {
-            throw FrameError.invalid("H.264 帧长度")
+    /// 对齐参考实现 TailingProtocol.h264：首帧在 u32 长度前多写 8 字节零前缀，
+    /// 后续帧不加。includePrefix 由调用方按「首帧 true、之后 false」传入。
+    static func encodeVideo(_ accessUnit: Data, includePrefix: Bool = false) throws -> Data {
+        guard accessUnit.count > 4, accessUnit.count <= 8 * 1_024 * 1_024,
+              accessUnit.starts(with: [0, 0, 0, 1]) else {
+            throw FrameError.invalid("H.264 帧长度或 Annex-B 头")
         }
-        var data = Data(capacity: 4 + accessUnit.count)
+        var data = Data(count: includePrefix ? 8 : 0)
         appendLE(&data, UInt32(accessUnit.count))
         data.append(accessUnit)
         return data

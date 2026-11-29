@@ -1,9 +1,9 @@
 import SwiftUI
 import UIKit
 
-/// 极核记录仪（实验）详情页：WiFi 直连 Novatek 方案设备。
-/// 实时画面（RTSP → VideoToolbox）+ 拍照 / 录像控制 / 截图保存 + 状态轮询 + 通信日志。
-/// 协议来自 idGoLive 逆向（HTTP CGI 命令表 + SDP 参数集拉流）。
+/// 极核记录仪（实验）详情页——布局参考官方 idGoLive：
+/// 全宽 16:9 实时画面（左上录像计时红标 / 右上 fps）→ 大红录像按钮 →
+/// 设备文件（回放）/ 一键拍照 两入口；右上工具栏进设置与通信日志。
 struct DashcamDetailView: View {
     @ObservedObject var store: DashcamStore
     @State private var ssidField = ""
@@ -11,29 +11,78 @@ struct DashcamDetailView: View {
     @State private var joining = false
     @State private var joinMessage = ""
     @State private var saveResult = ""
+    @State private var showFiles = false
+    @State private var showSettings = false
+    @State private var showLogs = false
 
     private let accent = Color(hex: 0x8B5CF6)
     private var connected: Bool { store.isConnected }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 8) {
-                headerRow
-                if !connected {
-                    wifiCard
+        Group {
+            if connected {
+                mainContent
+            } else {
+                ScrollView(showsIndicators: false) {
+                    VStack(spacing: 8) {
+                        headerRow
+                        if case .failed(let reason) = store.phase {
+                            Text(reason)
+                                .font(.system(size: 11))
+                                .foregroundStyle(Theme.red)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                        wifiCard
+                        logCard
+                    }
+                    .padding(.horizontal, 14)
+                    .padding(.top, 8)
+                    .padding(.bottom, 48)
                 }
-                liveCard
-                controlCard
-                statusCard
-                logCard
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 48)
         }
         .background(Theme.groupedBackground)
         .navigationTitle("记录仪（实验）")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                HStack(spacing: 14) {
+                    Button {
+                        showLogs = true
+                    } label: {
+                        Image(systemName: "text.bubble")
+                            .font(.system(size: 15, weight: .semibold))
+                    }
+                    Button {
+                        showSettings = true
+                    } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 16, weight: .semibold))
+                    }
+                }
+                .foregroundStyle(connected ? accent : Theme.secondary)
+                .disabled(!connected)
+            }
+        }
+        .sheet(isPresented: $showFiles) {
+            NavigationStack { DashcamFilesView() }
+        }
+        .sheet(isPresented: $showSettings) {
+            NavigationStack { DashcamSettingsView() }
+        }
+        .sheet(isPresented: $showLogs) {
+            NavigationStack {
+                ScrollView {
+                    VStack(spacing: 8) {
+                        logCard
+                    }
+                    .padding(14)
+                }
+                .background(Theme.groupedBackground)
+                .navigationTitle("通信日志")
+                .navigationBarTitleDisplayMode(.inline)
+            }
+        }
         .onAppear {
             if ssidField.isEmpty {
                 ssidField = store.savedSSID
@@ -52,7 +101,26 @@ struct DashcamDetailView: View {
         }
     }
 
-    // MARK: - Header
+    // MARK: - 主内容（已连接）
+
+    private var mainContent: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                liveArea
+                recordButton
+                quickEntries
+                if !saveResult.isEmpty {
+                    Text(saveResult)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.brand)
+                }
+                statusLine
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 10)
+            .padding(.bottom, 48)
+        }
+    }
 
     private var headerRow: some View {
         HStack(alignment: .center, spacing: 12) {
@@ -72,6 +140,162 @@ struct DashcamDetailView: View {
                 pulsing: connected || store.phase == .probing
             )
         }
+    }
+
+    // MARK: - 实时画面区
+
+    private var liveArea: some View {
+        VStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.black)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                if store.liveActive {
+                    DashcamLiveView(decoder: store.decoder, isLive: store.liveActive)
+                        .aspectRatio(16 / 9, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                } else {
+                    VStack(spacing: 8) {
+                        Image(systemName: "video.slash")
+                            .font(.system(size: 30, weight: .semibold))
+                            .foregroundStyle(Theme.secondary)
+                        Text("画面未开启")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+                // 顶部覆盖层：左=录像计时红标（参考官方 00:00:49），右=实时帧率
+                VStack {
+                    HStack(spacing: 8) {
+                        if store.recording, let seconds = store.recordSeconds {
+                            Text(Self.timeString(seconds))
+                                .font(.system(size: 11, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 9)
+                                .padding(.vertical, 4)
+                                .background(Theme.red, in: Capsule())
+                        }
+                        Spacer()
+                        if store.liveActive {
+                            Text("实时 \(String(format: "%.0f", store.liveFPS)) fps")
+                                .font(.system(size: 10, weight: .bold, design: .monospaced))
+                                .foregroundStyle(.white.opacity(0.9))
+                                .padding(.horizontal, 8)
+                                .padding(.vertical, 4)
+                                .background(Color.black.opacity(0.45), in: Capsule())
+                        }
+                    }
+                    Spacer()
+                }
+                .padding(10)
+            }
+
+            HStack(spacing: 10) {
+                smallButton(
+                    title: store.liveActive ? "停止画面" : "开始画面",
+                    icon: store.liveActive ? "stop.fill" : "play.fill",
+                    tint: store.liveActive ? Theme.red : accent
+                ) {
+                    if store.liveActive {
+                        store.stopLive()
+                    } else {
+                        store.startLive()
+                    }
+                }
+                smallButton(
+                    title: "保存截图",
+                    icon: "square.and.arrow.down",
+                    tint: Theme.brand
+                ) {
+                    saveSnapshot()
+                }
+                .disabled(store.decoder.snapshot() == nil)
+            }
+        }
+    }
+
+    // MARK: - 录像大按钮
+
+    private var recordButton: some View {
+        VStack(spacing: 8) {
+            Button {
+                store.toggleRecord()
+            } label: {
+                ZStack {
+                    Circle()
+                        .strokeBorder(Theme.red.opacity(store.recording ? 0.4 : 0.9), lineWidth: 4)
+                        .frame(width: 86, height: 86)
+                    // 录像中=实心；待机=空心环+内点（对齐官方语义）
+                    if store.recording {
+                        Circle()
+                            .fill(Theme.red)
+                            .frame(width: 62, height: 62)
+                    } else {
+                        Circle()
+                            .fill(Theme.red)
+                            .frame(width: 58, height: 58)
+                    }
+                }
+            }
+            .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
+            .disabled(!connected)
+            Text(store.recording ? "暂停录像" : "开始录像")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.label)
+        }
+        .padding(.top, 4)
+    }
+
+    // MARK: - 底部入口（设备文件 / 一键拍照）
+
+    private var quickEntries: some View {
+        HStack(alignment: .top, spacing: 0) {
+            Spacer()
+            entryButton(icon: "folder.fill", title: "设备文件", tint: Theme.brand) {
+                showFiles = true
+            }
+            Spacer()
+            entryButton(icon: "camera", title: "一键拍照", tint: Theme.label) {
+                store.capture()
+            }
+            Spacer()
+        }
+        .padding(.top, 8)
+    }
+
+    private func entryButton(icon: String, title: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+        } label: {
+            VStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 26, weight: .medium))
+                    .foregroundStyle(tint)
+                Text(title)
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.label)
+            }
+            .frame(width: 120)
+        }
+        .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
+        .disabled(icon == "camera" && !connected)
+    }
+
+    // MARK: - 状态行
+
+    private var statusLine: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "bolt.badge.fill")
+                .font(.system(size: 10))
+            Text("电量 \(store.battery.map { "\($0)%" } ?? "--")")
+            Text("·")
+            Text("SD \(store.sdFreeText ?? "--")")
+            Text("·")
+            Text("固件 \(store.firmware ?? "--")")
+        }
+        .font(.system(size: 11))
+        .foregroundStyle(Theme.tertiary)
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - 一键连接（未连接时显示）
@@ -100,7 +324,7 @@ struct DashcamDetailView: View {
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(accent)
                             .frame(width: 20)
-                        TextField("热点名称（如 ZEEHO-xxxx / 192.168.1.254 网段）", text: $ssidField)
+                        TextField("热点名称（机器贴纸上，如 DC1_5G_xxxx）", text: $ssidField)
                             .font(.system(size: 13))
                             .autocorrectionDisabled()
                             .textInputAutocapitalization(.never)
@@ -132,8 +356,7 @@ struct DashcamDetailView: View {
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.orange)
                 }
-                Label("系统会弹出「加入网络」确认框，点加入即可；连上记录仪后蜂窝数据照常可用，原 WiFi 会被顶掉。热点信息也可从投屏页扫码自动回填。",
-                      systemImage: "info.circle")
+                Label("系统会弹出「加入网络」确认框，点加入即可；连上记录仪后蜂窝数据照常可用。", systemImage: "info.circle")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -151,149 +374,6 @@ struct DashcamDetailView: View {
                 joinMessage = error
             }
         }
-    }
-
-    // MARK: - 实时画面
-
-    private var liveCard: some View {
-        AppleCard(padding: 10) {
-            VStack(spacing: 10) {
-                ZStack {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color.black)
-                        .aspectRatio(16 / 9, contentMode: .fit)
-                    if store.liveActive {
-                        DashcamLiveView(decoder: store.decoder, isLive: store.liveActive)
-                            .aspectRatio(16 / 9, contentMode: .fit)
-                            .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    } else {
-                        VStack(spacing: 8) {
-                            Image(systemName: connected ? "video.slash" : "wifi.slash")
-                                .font(.system(size: 30, weight: .semibold))
-                                .foregroundStyle(Theme.secondary)
-                            Text(connected ? "画面未开启" : "未连接记录仪")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.secondary)
-                        }
-                    }
-                    if store.liveActive {
-                        VStack {
-                            HStack {
-                                Spacer()
-                                Text("实时 \(String(format: "%.0f", store.liveFPS)) fps")
-                                    .font(.system(size: 10, weight: .bold, design: .monospaced))
-                                    .foregroundStyle(.white.opacity(0.9))
-                                    .padding(.horizontal, 8)
-                                    .padding(.vertical, 4)
-                                    .background(Color.black.opacity(0.45), in: Capsule())
-                                    .padding(8)
-                            }
-                            Spacer()
-                        }
-                    }
-                }
-
-                if case .failed(let reason) = store.phase {
-                    Text(reason)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.red)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                if !saveResult.isEmpty {
-                    Text(saveResult)
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.brand)
-                }
-
-                HStack(spacing: 10) {
-                    actionButton(
-                        title: store.liveActive ? "停止画面" : "开始画面",
-                        icon: store.liveActive ? "stop.fill" : "play.fill",
-                        tint: store.liveActive ? Theme.red : accent,
-                        enabled: connected
-                    ) {
-                        if store.liveActive {
-                            store.stopLive()
-                        } else {
-                            store.startLive()
-                        }
-                    }
-                    actionButton(
-                        title: "保存截图",
-                        icon: "square.and.arrow.down",
-                        tint: Theme.brand,
-                        enabled: store.decoder.snapshot() != nil
-                    ) {
-                        saveSnapshot()
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - 控制
-
-    private var controlCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("控制")
-                    .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Theme.label)
-                HStack(spacing: 10) {
-                    actionButton(
-                        title: "拍照",
-                        icon: "camera.fill",
-                        tint: Theme.green,
-                        enabled: connected
-                    ) {
-                        store.capture()
-                    }
-                    actionButton(
-                        title: store.recording ? "停止录像" : "开始录像",
-                        icon: store.recording ? "stop.circle.fill" : "record.circle",
-                        tint: store.recording ? Theme.red : Theme.orange,
-                        enabled: connected
-                    ) {
-                        store.toggleRecord()
-                    }
-                }
-                HStack(spacing: 8) {
-                    Label("拍照 / 录像文件保存在记录仪 SD 卡，可经设备自带 WiFi 下载", systemImage: "info.circle")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.tertiary)
-                }
-            }
-        }
-    }
-
-    // MARK: - 状态
-
-    private var statusCard: some View {
-        AppleCard(padding: 14) {
-            VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    tile(value: batteryText, unit: "%", label: "电量", color: Theme.green)
-                    tile(value: store.recording ? "录像中" : "待机", unit: "", label: "状态",
-                         color: store.recording ? Theme.red : Theme.secondary)
-                    tile(value: recordTimeText, unit: "", label: "已录时长", color: Theme.orange)
-                }
-                HStack(spacing: 8) {
-                    tile(value: store.sdFreeText ?? "--", unit: "", label: "SD 剩余", color: Theme.brand)
-                    tile(value: store.ssid ?? "--", unit: "", label: "设备 SSID", color: accent)
-                    tile(value: store.firmware ?? "--", unit: "", label: "固件", color: Theme.secondary)
-                }
-            }
-        }
-    }
-
-    private var batteryText: String {
-        if let battery = store.battery { return "\(battery)" }
-        return "--"
-    }
-
-    private var recordTimeText: String {
-        guard let seconds = store.recordSeconds else { return "--" }
-        return String(format: "%d:%02d", seconds / 60, seconds % 60)
     }
 
     // MARK: - 日志
@@ -332,6 +412,24 @@ struct DashcamDetailView: View {
 
     // MARK: - 组件
 
+    private func smallButton(title: String, icon: String, tint: Color, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 12, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 13, weight: .bold))
+            }
+            .foregroundStyle(Color.white)
+            .frame(maxWidth: .infinity)
+            .padding(.vertical, 10)
+            .background(tint, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+        }
+        .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
+    }
+
     private func actionButton(title: String, icon: String, tint: Color, enabled: Bool, action: @escaping () -> Void) -> some View {
         Button {
             action()
@@ -349,29 +447,6 @@ struct DashcamDetailView: View {
         }
         .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
         .disabled(!enabled)
-    }
-
-    private func tile(value: String, unit: String, label: String, color: Color) -> some View {
-        VStack(spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value)
-                    .font(.system(size: 15, weight: .bold, design: .rounded))
-                    .foregroundStyle(color)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if !unit.isEmpty {
-                    Text(unit)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.secondary)
-                }
-            }
-            Text(label)
-                .font(.system(size: 10.5))
-                .foregroundStyle(Theme.tertiary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 9)
-        .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     // MARK: - 截图保存
@@ -392,5 +467,9 @@ struct DashcamDetailView: View {
             try? await Task.sleep(nanoseconds: 2_500_000_000)
             saveResult = ""
         }
+    }
+
+    private static func timeString(_ seconds: Int) -> String {
+        String(format: "%02d:%02d:%02d", seconds / 3600, (seconds / 60) % 60, seconds % 60)
     }
 }

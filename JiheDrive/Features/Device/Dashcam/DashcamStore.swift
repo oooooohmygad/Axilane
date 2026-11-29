@@ -444,6 +444,81 @@ final class DashcamStore: ObservableObject {
         return UIImage(cgImage: cgImage)
     }
 
+    // MARK: - 文件与设置支持（回放页 / 设置页共用）
+
+    /// CGI 命令（内部已过串行闸），回放/设置页用
+    func send(_ cmd: Int, par: Int? = nil, str: String? = nil) async -> (CGIResponse, Int) {
+        await command(cmd, par: par, str: str)
+    }
+
+    /// 直连 HTTP GET（Qz 方案 /app/* JSON 接口），同样过串行闸
+    func rawGet(_ path: String) async -> (ok: Bool, text: String) {
+        guard !host.isEmpty else { return (false, "未连接记录仪") }
+        await cgiGate.enter()
+        defer { cgiGate.leave() }
+        guard let url = URL(string: "http://\(host)\(path)") else { return (false, "URL 无效") }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            return (status == 200, String(data: data, encoding: .utf8) ?? "")
+        } catch {
+            appendLog("GET \(path)：\(Self.describe(error))")
+            return (false, Self.describe(error))
+        }
+    }
+
+    /// 直连 HTTP POST（Qz 方案 /app/setparamvalue 等），同样过串行闸
+    func rawPost(_ path: String) async -> (ok: Bool, text: String) {
+        guard !host.isEmpty else { return (false, "未连接记录仪") }
+        await cgiGate.enter()
+        defer { cgiGate.leave() }
+        guard let url = URL(string: "http://\(host)\(path)") else { return (false, "URL 无效") }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 10
+        request.httpMethod = "POST"
+        do {
+            let (data, response) = try await URLSession.shared.data(for: request)
+            let status = (response as? HTTPURLResponse)?.statusCode ?? -1
+            return (status == 200, String(data: data, encoding: .utf8) ?? "")
+        } catch {
+            appendLog("POST \(path)：\(Self.describe(error))")
+            return (false, Self.describe(error))
+        }
+    }
+
+    /// 删除单个文件（4003，Qz/Ly 通用）
+    func deleteFile(_ name: String) async -> Bool {
+        let (res, _) = await command(4003, str: name)
+        appendLog(res.ok ? "已删除文件 \(name)" : "删除 \(name) 失败（\(res.status)）")
+        return res.ok
+    }
+
+    /// SD 卡格式化（3010&par=1 / Qz /app/sdformat），调用方负责二次确认
+    func formatSDCard() async -> Bool {
+        if scheme == "Qz" {
+            let (ok, text) = await rawGet("/app/sdformat")
+            appendLog(ok ? "SD 卡格式化命令已下发" : "SD 卡格式化失败：\(text)")
+            if ok { return true }
+        }
+        let (res, _) = await command(3010, par: 1)
+        appendLog(res.ok ? "SD 卡格式化命令已下发" : "SD 卡格式化失败（\(res.status)）")
+        return res.ok
+    }
+
+    /// 恢复出厂（3011 / Qz /app/reset），调用方负责二次确认
+    func factoryReset() async -> Bool {
+        if scheme == "Qz" {
+            let (ok, text) = await rawGet("/app/reset")
+            appendLog(ok ? "恢复出厂命令已下发，设备会重启" : "恢复出厂失败：\(text)")
+            if ok { return true }
+        }
+        let (res, _) = await command(3011)
+        appendLog(res.ok ? "恢复出厂命令已下发，设备会重启" : "恢复出厂失败（\(res.status)）")
+        return res.ok
+    }
+
     // MARK: - HTTP CGI
 
     struct CGIResponse {

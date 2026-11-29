@@ -559,8 +559,7 @@ final class CPMirrorController: ObservableObject {
             var decodeWait: TimeInterval = 0
             var nextFrameTime: TimeInterval = 0
             while !Task.isCancelled, let link, !link.isClosed, let self {
-                // 极核是拉帧模式：首帧未解出前不要消耗 0x72，否则仪表可能一直黑屏。
-                // 这里原先静默死等——解码卡住时投屏无声无息失败，加周期日志给信号。
+                // 首帧未解出前不要开送，否则仪表收到空流会一直黑屏。
                 while !Task.isCancelled, !self.transcoder.hasDecodedFrame {
                     Thread.sleep(forTimeInterval: 0.02)
                     decodeWait += 0.02
@@ -570,18 +569,19 @@ final class CPMirrorController: ObservableObject {
                     }
                 }
                 guard !Task.isCancelled, !link.isClosed else { break }
-                guard link.waitForFrameRequest() else {
-                    Thread.sleep(forTimeInterval: 0.1)
+
+                // 对齐参考实现 ZeehoOutput：先节流，再等 0x72，读到后同任务立即编码回帧。
+                // 仪表是纯拉帧，绝不主动推流。
+                let fps = max(self.transcoder.fps, 15)
+                let remaining = nextFrameTime - ProcessInfo.processInfo.systemUptime
+                if remaining > 0 {
+                    Thread.sleep(forTimeInterval: min(remaining, 0.04))
                     continue
                 }
-                // 节流只能睡，不能 continue：0x72 已消费，必须回一帧，否则仪表黑屏。
-                let fps = max(self.transcoder.fps, 15)
-                let now = ProcessInfo.processInfo.systemUptime
-                if nextFrameTime > now {
-                    Thread.sleep(forTimeInterval: min(nextFrameTime - now, 0.08))
-                }
+                guard link.waitForFrameRequest() else { break }
                 nextFrameTime = ProcessInfo.processInfo.systemUptime + 1.0 / fps
-                // 一次拉帧对应一次回帧：编码失败时在本次拉取内重试，别把请求吞掉。
+                guard !Task.isCancelled, !link.isClosed else { break }
+
                 var frame: Data?
                 for _ in 0..<20 {
                     frame = self.transcoder.encodeLatest(forceKeyframe: first)
@@ -592,14 +592,14 @@ final class CPMirrorController: ObservableObject {
                     self.requestKeyFrame()
                     continue
                 }
-                link.sendVideoFrame(frame)
+                link.sendVideoFrame(frame, first: first)
                 sentFrames += 1
                 if sentFrames % 125 == 0 {
                     self.appendLog("已向仪表持续送帧 \(sentFrames) 帧")
                 }
                 if first {
                     first = false
-                    self.appendLog("已发送首帧（IDR）")
+                    self.appendLog("已发送首帧（IDR，带 8 字节前缀）")
                 }
             }
         }

@@ -8,7 +8,8 @@ import Network
 /// 2) 所有跨线程共享状态由一把 NSCondition 保护，状态变更一律 broadcast；
 /// 3) 等协商用 condition.wait(until:)（自动放锁），退出循环后再 checkLocked 复检，
 ///    失败/关闭绝不会被误报成「协商完成」；
-/// 4) 逐帧拉取用 frameRequested 标志 + 条件等待，超时明确报错。
+/// 4) 逐帧拉取由喂帧任务在视频通道同步读 0x72（参考实现 readFrameRequest），
+///    读到即回帧；视频通道不启动额外读者，首帧带 8 字节前缀。
 final class ZeehoMirrorLink {
 
     // MARK: - 显示档案
@@ -109,7 +110,6 @@ final class ZeehoMirrorLink {
     private var configured = false
     private var mediaStarted = false
     private var mirrorStartSent = false
-    private var frameRequested = false
     private var targetIP: String = ""
     private var localIP: String = ""
 
@@ -145,7 +145,6 @@ final class ZeehoMirrorLink {
         closeComplete = false
         failure = nil
         mirrorStartSent = false
-        frameRequested = false
         condition.unlock()
         currentState = .listening
         report("正在监听仪表回连端口…")
@@ -177,8 +176,7 @@ final class ZeehoMirrorLink {
         configured = false
         mediaStarted = false
         mirrorStartSent = false
-        frameRequested = false
-        // 唤醒所有等协商 / 等拉帧的线程，避免它们空等到超时
+        // 唤醒所有等协商的线程，避免它们空等到超时
         condition.broadcast()
         condition.unlock()
 
@@ -302,11 +300,13 @@ final class ZeehoMirrorLink {
 
             let ownPackage = Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive"
             let primaryPackage = discoveredPackage ?? "com.motexaqixing.app.beta"
+            // 本机就是 iPhone，phoneType 一律发 iOS：实测 Android 组会被仪表 6ms 断开拒绝，
+            // iOS+官方Beta 才是命中组合（mDNS 拿到白名单包名时优先用它）。
             let probeVariants: [(phoneType: String, packageName: String, tag: String)] = [
-                ("Android", primaryPackage, discoveredPackage == nil ? "Android+官方Beta包名" : "Android+mDNS白名单包名"),
                 ("iOS", primaryPackage, discoveredPackage == nil ? "iOS+官方Beta包名" : "iOS+mDNS白名单包名"),
-                ("Android", "com.cfmoto", "Android+官方包名"),
-                ("iOS", ownPackage, "iOS+自家包名（参考实测路径）"),
+                ("iOS", ownPackage, "iOS+自家包名"),
+                ("iOS", "com.cfmoto", "iOS+官方包名"),
+                ("iOS", primaryPackage, "iOS+官方Beta包名（重试）"),
             ]
             var accepted = false
             var acceptedVariant = ""
@@ -570,12 +570,20 @@ final class ZeehoMirrorLink {
             if auxiliaryChannel == nil { auxiliaryChannel = channel }
             condition.broadcast()
             condition.unlock()
-            handleAuxiliary(channel)
+            handleAuxiliary(channel, port: port)
         default:
-            if videoChannel == nil { videoChannel = channel }
+            // 对齐参考实现：视频口回连只保存 channel，绝不启动读取循环。
+            // 0x72 由喂帧任务在同一条通道上同步读、随即回帧；这里若另起读者会抢帧，
+            // 导致喂帧任务永远看不到 0x72、仪表 10 秒无画面后断链。
+            if videoChannel == nil {
+                videoChannel = channel
+            } else {
+                channel.close()
+                condition.unlock()
+                return
+            }
             condition.broadcast()
             condition.unlock()
-            handleAuxiliary(channel)
         }
         log("仪表已回连 TCP\(port)")
     }
@@ -736,7 +744,7 @@ final class ZeehoMirrorLink {
 
     // MARK: - 媒体通道
 
-    private func handleAuxiliary(_ channel: ZeehoMirrorChannel) {
+    private func handleAuxiliary(_ channel: ZeehoMirrorChannel, port: UInt16) {
         Task.detached { [weak self] in
             guard let self else { return }
             do {
@@ -744,7 +752,7 @@ final class ZeehoMirrorLink {
                     let request = try ZeehoMirrorFrame.decodeAuxiliary { count in
                         try self.awaitRead(channel, count: count, waitForFirstByte: true)
                     }
-                    try await self.dispatchAuxiliary(request, channel: channel)
+                    try await self.dispatchAuxiliary(request, channel: channel, port: port)
                 }
             } catch {
                 self.fail(error)
@@ -752,7 +760,8 @@ final class ZeehoMirrorLink {
         }
     }
 
-    private func dispatchAuxiliary(_ request: ZeehoMirrorFrame.Auxiliary, channel: ZeehoMirrorChannel) async throws {
+    private func dispatchAuxiliary(_ request: ZeehoMirrorFrame.Auxiliary, channel: ZeehoMirrorChannel,
+                                   port: UInt16) async throws {
         var payload = Data()
         let response: UInt16
         switch request.command {
@@ -811,10 +820,9 @@ final class ZeehoMirrorLink {
             log("仪表要求开流，已回 0x71（等待仪表逐帧拉取）")
             return
         case 0x72:
-            condition.lock()
-            frameRequested = true
-            condition.broadcast()
-            condition.unlock()
+            // 参考实现里 0x72 只从视频通道来，由喂帧任务直接读，不会走到这里。
+            // 若媒体通道意外收到，记录但不置位，避免与视频通道的读者竞争。
+            log("媒体通道 TCP\(port) 收到 0x72（预期来自视频通道）")
             return
         case 0x40:
             response = 0x41
@@ -837,25 +845,36 @@ final class ZeehoMirrorLink {
 
     // MARK: - 视频发送
 
-    /// CarWithin 式条件等待：wait(until:) 放锁，0x72 回调能进来置位并广播。
-    func waitForFrameRequest() -> Bool {
+    /// 对齐参考实现 readFrameRequest()：喂帧任务直接在视频通道同步读 0x72 空帧，
+    /// 读到即回一帧，全程同一任务，不与任何其他读者竞争这条通道。
+    /// 返回 nil 表示会话已关闭或通道超时，上层据此退出。
+    func waitForFrameRequest(timeout: TimeInterval = 5) -> Bool {
         condition.lock()
-        defer { condition.unlock() }
-        let deadline = Date().addingTimeInterval(10)
-        while !closed && failure == nil && !frameRequested {
-            if !condition.wait(until: deadline) { return false }
+        let channel = videoChannel
+        let open = !closed && failure == nil
+        condition.unlock()
+        guard open, let channel else { return false }
+        do {
+            let request = try ZeehoMirrorFrame.decodeAuxiliary { count in
+                try self.awaitRead(channel, count: count, timeout: timeout, waitForFirstByte: false)
+            }
+            guard request.command == 0x72, request.payload.isEmpty else {
+                log("视频通道收到非预期命令 0x\(String(request.command, radix: 16))（\(request.payload.count) 字节）")
+                return false
+            }
+            return true
+        } catch {
+            fail(error)
+            return false
         }
-        guard !closed, failure == nil else { return false }
-        frameRequested = false
-        return true
     }
 
-    func sendVideoFrame(_ accessUnit: Data) {
+    func sendVideoFrame(_ accessUnit: Data, first: Bool) {
         condition.lock()
         guard let channel = videoChannel, !closed else { condition.unlock(); return }
         condition.unlock()
         do {
-            let packet = try ZeehoMirrorFrame.encodeVideo(accessUnit)
+            let packet = try ZeehoMirrorFrame.encodeVideo(accessUnit, includePrefix: first)
             try awaitWrite(channel, packet)
             condition.lock()
             if currentState != .streaming { currentState = .streaming }
