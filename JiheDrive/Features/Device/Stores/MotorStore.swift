@@ -156,6 +156,10 @@ final class MotorStore: ObservableObject {
                 paramsLoaded = true
                 retryCount = 0
                 status = "参数已读取"
+            case .paramsInvalid(let received):
+                // 设备参数存储损坏/未初始化（如限位 0–241），官方小程序同样判「需要初始化」
+                retryCount = 0
+                status = "设备参数未初始化（限位 \(received.minPercent)–\(received.maxPercent)），到右上角设置里点一次车型预设即可恢复"
             case .unknown(let code):
                 status = "未知命令 \(code)"
             }

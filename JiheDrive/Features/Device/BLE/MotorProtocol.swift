@@ -34,6 +34,9 @@ enum MotorEvent {
     case selfTestDone(absolute: Int, target: Int)
     case homingDone(absolute: Int, target: Int)
     case params(MotorParams)
+    /// 收到参数帧但内容非法（如限位 max>100 / max≤min / 速度>10）：
+    /// 设备参数存储损坏/未初始化，官方小程序同样判「电机参数错误，需要初始化」
+    case paramsInvalid(MotorParams)
     case unknown(Int)
 }
 
@@ -121,7 +124,11 @@ extension MotorProtocol {
             params.targetPercent = Int(frame[16])
             guard params.maxPercent > params.minPercent,
                   params.maxPercent <= 100,
-                  params.speedLevel <= 10 else { return nil }
+                  params.speedLevel <= 10 else {
+                // 参数帧合法但内容无效（设备参数存储损坏）：不再当「忽略帧」吞掉，
+                // 上抛让 Store 给出可操作的初始化指引
+                return .paramsInvalid(params)
+            }
             return .params(params)
         default:
             return .unknown(Int(sub))
