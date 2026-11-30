@@ -253,8 +253,11 @@ struct BMSRealtime {
     var protectNames: [String] = []
     var cycleCount: Int = 0
     var rawHex = ""
+    /// 非保护板数据源（zx / 蓝宝计量）直接给状态文案，绕开 brand/state 判据
+    var flowOverride = ""
 
     var flowLabel: String {
+        if !flowOverride.isEmpty { return flowOverride }
         switch brand {
         case .yanyang:
             switch state {

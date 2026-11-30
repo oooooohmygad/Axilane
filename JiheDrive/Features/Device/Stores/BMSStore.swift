@@ -47,6 +47,14 @@ final class BMSStore: ObservableObject {
     private var realtimeTick = 0
     /// 投屏保活：CarPlay 叠画依赖持续轮询的数据；置位期间 stopPolling 不真正停
     private var castKeepAlive = false
+    /// 原始通知日志节流：每条 BLE 通知都 appendLog 会把 @Published logs 打成高频变更，
+    /// 投屏时 MirrorView/DeviceTabView 会跟着整页重算，主线程被拖死 → 画面卡顿掉帧。
+    /// 改成每 5 秒一条摘要（带计数与最近一帧样本），排查「有回包但解析不出」依旧够用。
+    private var notifyCount = 0
+    private var lastNotifyLogAt = Date.distantPast
+    /// 实时帧发布节流：设备可能不管轮询间隔地连续推 0x11。realtime 是 @Published，
+    /// 每帧发布都会让投屏页/设备页整棵树重算，投屏期间必须压到 ~3Hz。
+    private var lastRealtimeAt = Date.distantPast
 
     func attach(_ ble: DeviceBLEManager) {
         self.ble = ble
@@ -115,6 +123,8 @@ final class BMSStore: ObservableObject {
         channelStatus = "尚未检测"
         logs = []
         realtimeTick = 0
+        notifyCount = 0
+        lastNotifyLogAt = Date.distantPast
     }
 
     private func bootstrapYanyang() async {
@@ -155,8 +165,15 @@ final class BMSStore: ObservableObject {
     }
 
     private func feed(_ data: Data) {
-        // 原始通知日志：排查「发送有、无回包」时看设备是否真的回了数据
-        appendLog("通知 \(data.count) 字节：\(data.hexString.prefix(96))")
+        // 原始通知日志：5 秒一条摘要（含计数 + 最近一帧样本），供「发送有、无回包」排查。
+        // 不再逐条入库——每条都写会让 @Published logs 高频变更，投屏期间拖垮主线程。
+        notifyCount += 1
+        let now = Date()
+        if now.timeIntervalSince(lastNotifyLogAt) >= 5 {
+            lastNotifyLogAt = now
+            appendLog("通知 ×\(notifyCount)，最近 \(data.count) 字节：\(data.hexString.prefix(64))")
+            notifyCount = 0
+        }
         switch brand {
         case .ant:
             for frame in antDecoder.feed(data) {
@@ -164,7 +181,7 @@ final class BMSStore: ObservableObject {
                 case 0x11:
                     if var parsed = BMSProtocol.parseRealtime(frame.data) {
                         parsed.brand = .ant
-                        realtime = parsed
+                        publishRealtime(parsed)
                         realtimeTick += 1
                         if channelStatus != "实时通信正常" { channelStatus = "实时通信正常" }
                     }
@@ -177,10 +194,19 @@ final class BMSStore: ObservableObject {
             }
         case .yanyang:
             if let snap = yanyang.onNotify(data) {
-                realtime = snap
+                publishRealtime(snap)
                 realtimeTick += 1
                 if channelStatus != "实时通信正常" { channelStatus = "实时通信正常" }
             }
+        }
+    }
+
+    /// 实时帧节流发布：首帧必须立刻上屏，之后 0.3 秒内只认最后一帧。
+    private func publishRealtime(_ snap: BMSRealtime) {
+        let now = Date()
+        if realtime == nil || now.timeIntervalSince(lastRealtimeAt) >= 0.5 {
+            lastRealtimeAt = now
+            realtime = snap
         }
     }
 

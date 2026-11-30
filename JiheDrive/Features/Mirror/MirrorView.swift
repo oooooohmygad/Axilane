@@ -8,7 +8,8 @@ struct MirrorView: View {
     @Environment(\.scenePhase) private var scenePhase
     @StateObject private var store = MirrorStore()
     @StateObject private var controller = CPMirrorController()
-    @ObservedObject private var bmsStore = BMSStore.shared
+    /// 叠画数据源（保护板优先，未连保护板时用计量模块）；1Hz 去重发布，避免整页高频重算
+    @ObservedObject private var overlaySource = BMSOverlayBurnIn.shared
     @ObservedObject private var ble = DeviceBLEManager.shared
 
     @State private var checks: [CPMirrorDiagnostics.CheckResult] = []
@@ -47,7 +48,7 @@ struct MirrorView: View {
     /// 氛围光实时颜色（保护板功率/电流 → 绿→橙→红）
     private var ambientGlowColor: Color? {
         guard ambientGlowMode != .off else { return nil }
-        guard ble.isConnected(.bms), let realtime = bmsStore.realtime else { return nil }
+        guard overlaySource.previewConnected, let realtime = overlaySource.previewRealtime else { return nil }
         let value: Double
         if ambientGlowMode == .power {
             value = Double(abs(realtime.power))
@@ -236,8 +237,8 @@ struct MirrorView: View {
                     GeometryReader { geo in
                         if bmsOverlayEnabled {
                             BMSOverlayCard(
-                                realtime: bmsStore.realtime,
-                                connected: ble.isConnected(.bms),
+                                realtime: overlaySource.previewRealtime,
+                                connected: overlaySource.previewConnected,
                                 size: bmsOverlaySize,
                                 fields: bmsOverlayFields
                             )
@@ -803,8 +804,8 @@ struct MirrorView: View {
                         .fill(Color(red: 0.07, green: 0.10, blue: 0.15))
                     if bmsOverlayEnabled {
                         BMSOverlayCard(
-                            realtime: bmsStore.realtime,
-                            connected: ble.isConnected(.bms),
+                            realtime: overlaySource.previewRealtime,
+                            connected: overlaySource.previewConnected,
                             size: bmsOverlaySize,
                             fields: bmsOverlayFields,
                             compactChrome: true,
@@ -942,11 +943,11 @@ struct MirrorView: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
 
-                    if !ble.isConnected(.bms) {
+                    if !overlaySource.previewConnected {
                         HStack(spacing: 8) {
                             Image(systemName: "antenna.radiowaves.left.and.right.slash")
                                 .foregroundStyle(Theme.orange)
-                            Text("尚未连接保护板：预览为占位数据，连接后自动刷新。")
+                            Text("尚未连接保护板或计量模块：预览为占位数据，连接后自动刷新。")
                                 .font(Theme.caption)
                                 .foregroundStyle(Theme.secondary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1528,8 +1529,8 @@ struct MirrorView: View {
 
     private func refreshBMSOverlayBurnIn() {
         BMSOverlayBurnIn.shared.refresh(
-            realtime: bmsStore.realtime,
-            connected: ble.isConnected(.bms),
+            realtime: overlaySource.previewRealtime,
+            connected: overlaySource.previewConnected,
             enabled: bmsOverlayEnabled,
             position: bmsOverlayPosition,
             size: bmsOverlaySize,
@@ -1646,8 +1647,8 @@ struct MirrorView: View {
                 GeometryReader { geo in
                     if bmsOverlayEnabled {
                         BMSOverlayCard(
-                            realtime: bmsStore.realtime,
-                            connected: ble.isConnected(.bms),
+                            realtime: overlaySource.previewRealtime,
+                            connected: overlaySource.previewConnected,
                             size: bmsOverlaySize,
                             fields: bmsOverlayFields
                         )

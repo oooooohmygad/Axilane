@@ -736,14 +736,16 @@ struct DeviceTabView: View {
     @ViewBuilder
     private func detailView(for kind: DeviceKind) -> some View {
         switch kind {
-        case .bms: BMSDetailView(store: bmsStore)
+        // 保护板与两类计量模块共用同一个「保护板详情页」（见 BatteryPanelData.swift），
+        // 计量专属参数/操作收在该页右上角「更多」里
+        case .bms: BMSDetailView(source: .bms)
         case .shilanLight: HeadlightDetailView(store: headlightStore)
         case .charger: ChargerDetailView(store: chargerStore)
         case .dianjingMeter: DianjingDetailView(store: dianjingStore)
         case .lamp: LampDetailView(store: lampStore)
         case .dashcam: DashcamDetailView(store: dashcamStore)
-        case .meterZX: ZxMeterDetailView(store: zxStore)
-        case .meterBlueBabe: BlueBabeMeterDetailView(store: blueBabeStore)
+        case .meterZX: BMSDetailView(source: .zxMeter)
+        case .meterBlueBabe: BMSDetailView(source: .blueBabe)
         }
     }
 }

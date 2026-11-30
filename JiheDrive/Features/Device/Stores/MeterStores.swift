@@ -20,8 +20,31 @@ struct MeterSnapshot: Identifiable {
     let remainMileage: Double?
     let statusText: String
     let updatedAt: Date
+    /// 单体压差（V），蓝宝表1 直读；zx 由保护板帧补
+    var voltageDiff: Double? = nil
 
     var isStale: Bool { Date().timeIntervalSince(updatedAt) > 8 }
+}
+
+extension MeterSnapshot {
+    /// 换算成保护板口径的实时帧，供 CarPlay 叠画 / 保护板页复用同一套渲染。
+    /// 计量模块只有整包数据，单体电压/MOS 状态等字段留空，由调用方按需补。
+    var asRealtime: BMSRealtime {
+        var rt = BMSRealtime()
+        rt.soc = Int((soc ?? 0).rounded())
+        rt.totalVoltage = totalVoltage ?? 0
+        rt.current = current ?? 0
+        rt.power = Int((power ?? 0).rounded())
+        rt.cellCount = cellCount ?? 0
+        rt.voltageDiff = voltageDiff ?? 0
+        rt.highestCell = 0
+        rt.lowestCell = 0
+        if let temperature { rt.temperatures = [Int(temperature.rounded())] }
+        rt.remainingCapacity = remainCapacity ?? 0
+        rt.flowOverride = statusText
+        rt.rawHex = ""
+        return rt
+    }
 }
 
 // MARK: - 蓝宝计量模块 Store
@@ -50,6 +73,9 @@ final class BlueBabeMeterStore: ObservableObject {
     private weak var ble: DeviceBLEManager?
     private var pollTask: Task<Void, Never>?
     private var rxBuffer: Data = Data()
+    /// 写应答日志节流：轮询 400ms 一次，逐条记录会把 @Published logs 打成高频变更
+    private var ackCount = 0
+    private var lastAckLogAt = Date.distantPast
 
     private var matchCode: [UInt8] { BlueBabeMeterProtocol.matchCode(from: matchCodeText) }
 
@@ -94,6 +120,8 @@ final class BlueBabeMeterStore: ObservableObject {
         lastError = nil
         logs = []
         rxBuffer = Data()
+        ackCount = 0
+        lastAckLogAt = Date.distantPast
     }
 
     private func pollOnce(readTable2: Bool) async {
@@ -157,7 +185,13 @@ final class BlueBabeMeterStore: ObservableObject {
                 applyTable1(BlueBabeMeterProtocol.parseTable1(response.dataHex))
             }
         default:
-            appendLog("写应答：\(response.dataHex.prefix(24))…")
+            ackCount += 1
+            let now = Date()
+            if now.timeIntervalSince(lastAckLogAt) >= 5 {
+                lastAckLogAt = now
+                appendLog("写应答 ×\(ackCount)：\(response.dataHex.prefix(24))…")
+                ackCount = 0
+            }
         }
         lastError = nil
     }
@@ -176,7 +210,8 @@ final class BlueBabeMeterStore: ObservableObject {
             remainCapacity: t.remainCapacity,
             remainMileage: t.remainingMileage,
             statusText: t.batteryStatus ?? "--",
-            updatedAt: Date()
+            updatedAt: Date(),
+            voltageDiff: t.voltageDiff
         )
         snapshot = snap
     }
@@ -265,6 +300,9 @@ final class ZxMeterStore: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var rxBuffer: [UInt8] = []
     private var mcVersionChecked = false
+    /// 未知命令日志节流（每秒轮询，逐条记录会让 @Published logs 高频变更）
+    private var unknownCount = 0
+    private var lastUnknownLogAt = Date.distantPast
 
     func attach(_ ble: DeviceBLEManager) {
         self.ble = ble
@@ -306,6 +344,8 @@ final class ZxMeterStore: ObservableObject {
         lastError = nil
         logs = []
         rxBuffer = []
+        unknownCount = 0
+        lastUnknownLogAt = Date.distantPast
     }
 
     /// 固件是否支持 BMS 数据帧（小程序 isBMSVisible 判据：XBMS/TBMS 前缀）
@@ -374,7 +414,13 @@ final class ZxMeterStore: ObservableObject {
                     snapshot = snap
                 }
             default:
-                appendLog("收到命令 0x\(String(cmd, radix: 16))，\(frame.count) 字节")
+                unknownCount += 1
+                let now = Date()
+                if now.timeIntervalSince(lastUnknownLogAt) >= 5 {
+                    lastUnknownLogAt = now
+                    appendLog("未知命令 ×\(unknownCount)：0x\(String(cmd, radix: 16))，\(frame.count) 字节")
+                    unknownCount = 0
+                }
             }
         }
     }
@@ -392,7 +438,8 @@ final class ZxMeterStore: ObservableObject {
             remainCapacity: snap.remainCapacity > 0 ? snap.remainCapacity : nil,
             remainMileage: nil,
             statusText: snap.isCharging ? "充电中" : (snap.commOnline ? "通讯中" : "未通讯"),
-            updatedAt: Date()
+            updatedAt: Date(),
+            voltageDiff: bms.map { $0.diffCellVoltage }
         )
     }
 

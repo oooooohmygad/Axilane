@@ -1,26 +1,31 @@
 import SwiftUI
 
-/// 保护板数据页：对齐 Flutter `bms_panel_page` ——
-/// 设备名 + SOC 环英雄区（容量概览/电池规格）+ 告警信息条 + 充电状态卡
-/// + 图标指标网格 + 动态压差峰值 + 状态信息 + 单体电压网格。
-/// 诊断（带复制）与设置（轮询间隔/通道）收进右上角图标弹窗。
+/// 保护板详情页：保护板 / zx 计量 / 蓝宝计量 三种设备共用同一套版式。
+/// 数据由 `BatteryPanelData` 归一（见 BatteryPanelData.swift），页面只负责呈现。
+/// 计量模块独有的参数与操作收进右上角「更多」弹窗，主页保持和保护板一致的骨架。
 struct BMSDetailView: View {
     @EnvironmentObject private var ble: DeviceBLEManager
-    @ObservedObject var store: BMSStore
+    var source: BatterySource = .bms
+
+    @ObservedObject private var bmsStore = BMSStore.shared
+    @ObservedObject private var zxStore = ZxMeterStore.shared
+    @ObservedObject private var blueStore = BlueBabeMeterStore.shared
+
     @State private var showDiagnostics = false
     @State private var showSettings = false
+    @State private var showMore = false
     @State private var peakDiff: Double = 0
     @State private var copyToast = false
 
-    private var rt: BMSRealtime? { store.realtime }
-    private var connected: Bool { ble.isConnected(.bms) }
+    private var panel: BatteryPanelData { BatteryPanelData.make(source: source) }
+    private var connected: Bool { panel.connected }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 8) {
                 headerRow
                 heroCard
-                if connected { warningBar }
+                if connected { statusBar }
                 if connected { chargeCard }
                 metricsGrid
                 diffPeakCard
@@ -31,47 +36,111 @@ struct BMSDetailView: View {
             .padding(.bottom, 48)
         }
         .background(Theme.groupedBackground)
-        .navigationTitle("保护板")
+        .navigationTitle(source.title)
         .navigationBarTitleDisplayMode(.inline)
-        .toolbar {
-            ToolbarItemGroup(placement: .topBarTrailing) {
-                Button {
-                    store.isPolling ? store.stopPolling() : store.startPolling()
-                } label: {
-                    Image(systemName: store.isPolling ? "pause.circle" : "play.circle")
-                }
-                Button {
-                    showDiagnostics = true
-                } label: {
-                    Image(systemName: "waveform.path.ecg")
-                }
-                .accessibilityLabel("诊断")
-                Button {
-                    showSettings = true
-                } label: {
-                    Image(systemName: "gearshape")
-                }
-                .accessibilityLabel("设置")
-            }
-        }
-        .onAppear {
-            store.attach(ble)
-            store.startPolling()
-        }
-        .onDisappear {
-            store.stopPolling()
-            store.deactivate()
-        }
-        .onChange(of: rt?.voltageDiff ?? 0) { _, diff in
+        .toolbar { toolbarContent }
+        .onAppear { activate() }
+        .onDisappear { deactivate() }
+        .onChange(of: panel.voltageDiff) { _, diff in
             if connected, diff > peakDiff { peakDiff = diff }
         }
         .sheet(isPresented: $showDiagnostics) { diagnosticsSheet }
         .sheet(isPresented: $showSettings) { settingsSheet }
+        .sheet(isPresented: $showMore) {
+            moreSheet
+        }
+        .onChange(of: showMore) { _, presented in
+            // 弹窗里的「详细参数」页有自己的 attach/deactivate，关掉后要把本页的链路接回来。
+            // 等一拍再挂：子页的 onDisappear 是先于这里触发的，立刻接回会被它的 deactivate 冲掉。
+            if !presented {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { activate() }
+            }
+        }
+    }
+
+    // MARK: - 生命周期（按数据源挂对应 Store）
+
+    private func activate() {
+        switch source {
+        case .bms:
+            bmsStore.attach(ble)
+            bmsStore.startPolling()
+        case .zxMeter:
+            zxStore.attach(ble)
+            zxStore.startPolling()
+        case .blueBabe:
+            blueStore.attach(ble)
+            blueStore.startPolling()
+        }
+    }
+
+    private func deactivate() {
+        switch source {
+        case .bms:
+            bmsStore.stopPolling()
+            bmsStore.deactivate()
+        case .zxMeter:
+            zxStore.stopPolling()
+            zxStore.deactivate()
+        case .blueBabe:
+            blueStore.stopPolling()
+            blueStore.deactivate()
+        }
+    }
+
+    private var isPolling: Bool {
+        switch source {
+        case .bms: return bmsStore.isPolling
+        case .zxMeter: return zxStore.isPolling
+        case .blueBabe: return blueStore.isPolling
+        }
+    }
+
+    private func togglePolling() {
+        switch source {
+        case .bms:
+            if isPolling { bmsStore.stopPolling() } else { bmsStore.startPolling() }
+        case .zxMeter:
+            if isPolling { zxStore.stopPolling() } else { zxStore.startPolling() }
+        case .blueBabe:
+            if isPolling { blueStore.stopPolling() } else { blueStore.startPolling() }
+        }
+    }
+
+    private var logs: [String] {
+        switch source {
+        case .bms: return bmsStore.logs
+        case .zxMeter: return zxStore.logs
+        case .blueBabe: return blueStore.logs
+        }
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarContent: some ToolbarContent {
+        ToolbarItemGroup(placement: .topBarTrailing) {
+            Button { togglePolling() } label: {
+                Image(systemName: isPolling ? "pause.circle" : "play.circle")
+            }
+            Button { showDiagnostics = true } label: {
+                Image(systemName: "waveform.path.ecg")
+            }
+            .accessibilityLabel("诊断")
+            Button {
+                if source.isMeter {
+                    showMore = true
+                } else {
+                    showSettings = true
+                }
+            } label: {
+                Image(systemName: source.isMeter ? "ellipsis.circle" : "gearshape")
+            }
+            .accessibilityLabel(source.isMeter ? "更多" : "设置")
+        }
     }
 
     private var flowColor: Color {
-        guard connected, let rt else { return Theme.secondary }
-        switch rt.flowLabel {
+        guard connected else { return Theme.secondary }
+        switch panel.flowLabel {
         case "充电中": return Theme.green
         case "放电中": return Color(hex: 0x0EA5E9)
         case "均衡中": return Theme.orange
@@ -83,7 +152,7 @@ struct BMSDetailView: View {
 
     private var headerRow: some View {
         HStack(alignment: .center, spacing: 12) {
-            Text(ble.connectedDevice(for: .bms)?.displayName ?? "保护板")
+            Text(ble.connectedDevice(for: source.kind)?.displayName ?? source.cardTitle)
                 .font(.system(size: 24, weight: .bold))
                 .foregroundStyle(Theme.label)
                 .lineLimit(1)
@@ -99,30 +168,21 @@ struct BMSDetailView: View {
     // MARK: - Hero（居中 SOC 环 + 容量/规格）
 
     private var heroCard: some View {
-        let soc = connected ? Double(rt?.soc ?? 0) : 0
-        let remain = rt?.remainingCapacity ?? 0
-        let full = rt?.physicalCapacity ?? 0
-        let series = rt?.cellCount ?? 0
-        let type = rt?.typeLabel ?? "--"
-
-        return AppleCard(padding: 0) {
+        AppleCard(padding: 0) {
             VStack(spacing: 0) {
                 ZStack {
                     Circle()
                         .stroke(Theme.surfaceAlt, lineWidth: 12)
                     Circle()
-                        .trim(from: 0, to: connected ? CGFloat(min(1, max(0, soc / 100))) : 0)
-                        .stroke(
-                            flowColor,
-                            style: StrokeStyle(lineWidth: 12, lineCap: .round)
-                        )
+                        .trim(from: 0, to: connected ? CGFloat(min(1, max(0, panel.soc / 100))) : 0)
+                        .stroke(flowColor, style: StrokeStyle(lineWidth: 12, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                        .animation(.easeInOut(duration: 0.45), value: soc)
+                        .animation(.easeInOut(duration: 0.45), value: panel.soc)
 
                     VStack(spacing: 6) {
                         if connected {
                             HStack(alignment: .firstTextBaseline, spacing: 2) {
-                                Text("\(Int(soc))")
+                                Text("\(Int(panel.soc))")
                                     .font(.system(size: 46, weight: .bold, design: .rounded))
                                     .foregroundStyle(Theme.label)
                                 Text("%")
@@ -148,18 +208,18 @@ struct BMSDetailView: View {
                 HStack(spacing: 0) {
                     infoCell(
                         "容量概览",
-                        connected && full > 0
-                            ? String(format: "%.1f / %.1f", remain, full)
+                        connected && panel.fullCapacity > 0
+                            ? String(format: "%.1f / %.1f", panel.remainCapacity, panel.fullCapacity)
                             : "--",
-                        connected && full > 0 ? "Ah" : nil
+                        connected && panel.fullCapacity > 0 ? "Ah" : nil
                     )
                     Rectangle()
                         .fill(Theme.separator.opacity(0.5))
                         .frame(width: 1, height: 34)
                     infoCell(
                         "电池规格",
-                        connected ? (series > 0 ? "\(type) / \(series)" : type) : "--",
-                        connected && series > 0 ? "串" : nil
+                        connected ? (panel.cellCount > 0 ? "\(panel.typeLabel) / \(panel.cellCount)" : panel.typeLabel) : "--",
+                        connected && panel.cellCount > 0 ? "串" : nil
                     )
                 }
                 .padding(.vertical, 14)
@@ -168,10 +228,10 @@ struct BMSDetailView: View {
         }
     }
 
-    /// 未连接 → 「未连接」；静置 → 「未充电状态」
+    /// 未连接 → 「未连接」；计量模块的 flowLabel 直接就是状态文案
     private var statusText: String {
         if !connected { return "未连接" }
-        return rt?.flowLabel ?? "未充电状态"
+        return panel.flowLabel
     }
 
     private func infoCell(_ label: String, _ value: String, _ unit: String?) -> some View {
@@ -195,30 +255,27 @@ struct BMSDetailView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - 告警信息条（连接时常驻：正常绿条 / 告警红橙列表）
+    // MARK: - 状态条（保护板 = 告警信息；计量 = 运行状态）
 
     private var alarmEntries: [(text: String, critical: Bool)] {
-        guard let rt else { return [] }
-        let names: [String]
-        if !rt.protectNames.isEmpty {
-            names = rt.protectNames
-        } else {
-            names = BMSProtocol.flagNames(rt.warningFlags, table: BMSProtocol.warningFlags)
-                + BMSProtocol.flagNames(rt.protectFlags, table: BMSProtocol.protectFlags)
-        }
-        return names.map { ($0, isCriticalAlarm($0)) }
-    }
-
-    /// 状态提醒类（充满/放空标志等非故障位）用橙色，其余故障/保护一律红色
-    private func isCriticalAlarm(_ name: String) -> Bool {
-        let noticeKeywords = ["标志", "SOC低", "储运", "锁状态", "硬件检测"]
-        return !noticeKeywords.contains(where: { name.contains($0) })
+        panel.alarms.map { ($0, BatteryPanelData.isCriticalAlarm($0)) }
     }
 
     @ViewBuilder
-    private var warningBar: some View {
-        let entries = alarmEntries
-        if entries.isEmpty {
+    private var statusBar: some View {
+        if source.isMeter {
+            AppleCard(padding: 12) {
+                HStack(spacing: 8) {
+                    Image(systemName: "waveform.path.ecg")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(flowColor)
+                    Text(panel.flowLabel)
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(flowColor)
+                    Spacer(minLength: 0)
+                }
+            }
+        } else if alarmEntries.isEmpty {
             AppleCard(padding: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.shield.fill")
@@ -236,8 +293,8 @@ struct BMSDetailView: View {
                     Text("告警信息")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Theme.label)
-                    ForEach(entries.indices, id: \.self) { index in
-                        alarmBar(entries[index].text, critical: entries[index].critical)
+                    ForEach(alarmEntries.indices, id: \.self) { index in
+                        alarmBar(alarmEntries[index].text, critical: alarmEntries[index].critical)
                     }
                 }
             }
@@ -260,17 +317,15 @@ struct BMSDetailView: View {
         .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
     }
 
-    // MARK: - 充电状态卡（连接时常驻）
+    // MARK: - 充电状态卡
 
     private var chargeCard: some View {
-        let charging = rt?.flowLabel == "充电中"
-        let power = abs(rt?.power ?? 0)
-        let remain = rt?.remainingCapacity ?? 0
-        let full = rt?.physicalCapacity ?? 0
-        let current = abs(rt?.current ?? 0)
+        let charging = panel.flowLabel == "充电中"
+        let power = abs(panel.power)
         let estFull: String = {
-            guard charging, full > 0, full > remain, current > 0.1 else { return "--" }
-            return formatDuration((full - remain) / current)
+            guard charging, panel.fullCapacity > 0, panel.fullCapacity > panel.remainCapacity,
+                  abs(panel.current) > 0.1 else { return "--" }
+            return formatDuration((panel.fullCapacity - panel.remainCapacity) / abs(panel.current))
         }()
 
         return AppleCard(padding: 14) {
@@ -313,39 +368,33 @@ struct BMSDetailView: View {
     // MARK: - 图标指标网格
 
     private var metricsGrid: some View {
-        let r = rt
-        return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
             MetricCard(icon: "battery.100", iconColor: Theme.brand, title: "总电压",
-                       value: fmt(r?.totalVoltage, "%.2f"), unit: "V", valueColor: Theme.brand)
+                       value: value(panel.totalVoltage, "%.2f"), unit: "V", valueColor: Theme.brand)
             MetricCard(icon: "gauge", iconColor: flowColor, title: "实时电流",
-                       value: connected ? String(format: "%.1f", abs(r?.current ?? 0)) : "--",
-                       unit: "A", valueColor: flowColor)
+                       value: value(abs(panel.current), "%.1f"), unit: "A", valueColor: flowColor)
             MetricCard(icon: "bolt.fill", iconColor: Color(hex: 0x0EA5E9), title: "实时功率",
-                       value: connected ? "\(abs(r?.power ?? 0))" : "--",
-                       unit: "W", valueColor: Color(hex: 0x0EA5E9))
+                       value: value(Double(abs(panel.power)), "%.0f"), unit: "W", valueColor: Color(hex: 0x0EA5E9))
             MetricCard(icon: "arrow.up.circle.fill", iconColor: Theme.red, title: "最高电压",
-                       value: (connected && (r?.highestCell ?? 0) > 0) ? fmt(r?.highestCell, "%.3f") : "--",
-                       unit: "V", valueColor: Theme.red)
+                       value: value(panel.highestCell, "%.3f"), unit: "V", valueColor: Theme.red)
             MetricCard(icon: "arrow.down.circle.fill", iconColor: Theme.teal, title: "最低电压",
-                       value: (connected && (r?.lowestCell ?? 0) > 0) ? fmt(r?.lowestCell, "%.3f") : "--",
-                       unit: "V", valueColor: Theme.teal)
+                       value: value(panel.lowestCell, "%.3f"), unit: "V", valueColor: Theme.teal)
             MetricCard(icon: "waveform.path", iconColor: Theme.orange, title: "实时压差",
-                       value: fmt(r?.voltageDiff, "%.3f"), unit: "V", valueColor: Theme.orange)
+                       value: value(panel.voltageDiff, "%.3f"), unit: "V", valueColor: Theme.orange)
             MetricCard(icon: "thermometer", iconColor: Theme.orange, title: "MOS 温度",
-                       value: connected ? String(format: "%.1f", Double(r?.mosTemperature ?? 0)) : "--",
-                       unit: "℃", valueColor: Theme.orange)
+                       value: value(Double(panel.mosTemperature), "%.1f"), unit: "℃", valueColor: Theme.orange)
             MetricCard(icon: "thermometer", iconColor: Color(hex: 0xF59E0B), title: "电芯温度",
-                       value: connected ? (r?.temperatures.first.map { String(format: "%.1f", Double($0)) } ?? "--") : "--",
+                       value: panel.cellTemperatures.first.map { String(format: "%.1f", Double($0)) } ?? "--",
                        unit: "℃", valueColor: Color(hex: 0xF59E0B))
             MetricCard(icon: "arrow.2.circlepath", iconColor: Theme.green, title: "循环次数",
-                       value: connected ? "\(r?.cycleCount ?? Int(r?.cycleCapacity ?? 0))" : "--",
-                       unit: "次", valueColor: Theme.green)
+                       value: value(Double(panel.cycleCount), "%.0f"), unit: "次", valueColor: Theme.green)
         }
     }
 
-    private func fmt(_ value: Double?, _ format: String) -> String {
-        guard connected, let value else { return "--" }
-        return String(format: format, value)
+    /// 未连接或为 0 时显示占位，避免计量模块没有的字段冒出 "0.000"
+    private func value(_ number: Double, _ format: String) -> String {
+        guard connected, number != 0 else { return "--" }
+        return String(format: format, number)
     }
 
     // MARK: - 动态压差峰值
@@ -370,26 +419,18 @@ struct BMSDetailView: View {
         }
     }
 
-    // MARK: - 状态信息
+    // MARK: - 状态信息（诊断弹窗）
 
     private var statusCard: some View {
-        let r = rt
-        // 与 heroCard 的 flowColor 同一套语义：充绿 / 放蓝 / 均衡橙
         let flowTint: Color = {
             guard connected else { return Theme.secondary }
-            switch r?.flowLabel ?? "" {
+            switch panel.flowLabel {
             case "充电中": return Theme.green
             case "放电中": return Color(hex: 0x0EA5E9)
             case "均衡中": return Theme.orange
             default: return Theme.label
             }
         }()
-        let soh = connected ? (r?.soh ?? 0) : 0
-        let dischargeOn = (r?.dischargeMOS ?? 0) == 1
-        let chargeOn = (r?.chargeMOS ?? 0) == 1
-        let balancing = (r?.balanceState ?? 0) == 1
-        let offTint = Theme.tertiary
-
         return AppleCard(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 Text("状态信息")
@@ -400,26 +441,25 @@ struct BMSDetailView: View {
                     spacing: 8
                 ) {
                     StatusTile(icon: "bolt.fill", title: "电池状态",
-                               value: connected ? (r?.flowLabel ?? "—") : "未连接",
+                               value: connected ? panel.flowLabel : "未连接",
                                valueColor: flowTint)
-                    StatusTile(icon: "battery.100.fill", title: "电池类型",
-                               value: r?.typeLabel ?? "--")
+                    StatusTile(icon: "battery.100.fill", title: "电池类型", value: panel.typeLabel)
                     StatusTile(icon: "square.grid.2x2.fill", title: "电芯串数",
-                               value: (r?.cellCount ?? 0) > 0 ? "\(r?.cellCount ?? 0) 串" : "--")
+                               value: panel.cellCount > 0 ? "\(panel.cellCount) 串" : "--")
                     StatusTile(icon: "heart.fill", title: "SOH",
-                               value: soh > 0 ? "\(soh)%" : "--",
-                               valueColor: soh <= 0 ? Theme.label : (soh >= 80 ? Theme.green : Theme.orange))
+                               value: panel.soh > 0 ? "\(panel.soh)%" : "--",
+                               valueColor: panel.soh <= 0 ? Theme.label : (panel.soh >= 80 ? Theme.green : Theme.orange))
                     StatusTile(icon: "clock.fill", title: "运行时间",
-                               value: connected ? runningTimeText(r?.runningTime ?? 0) : "--")
+                               value: panel.runningTime > 0 ? runningTimeText(panel.runningTime) : "--")
                     StatusTile(icon: "arrow.down.circle.fill", title: "放电 MOS",
-                               value: dischargeOn ? "开" : "关",
-                               valueColor: dischargeOn ? Theme.green : offTint)
+                               value: panel.dischargeMOS ? "开" : "关",
+                               valueColor: panel.dischargeMOS ? Theme.green : Theme.tertiary)
                     StatusTile(icon: "arrow.up.circle.fill", title: "充电 MOS",
-                               value: chargeOn ? "开" : "关",
-                               valueColor: chargeOn ? Theme.green : offTint)
+                               value: panel.chargeMOS ? "开" : "关",
+                               valueColor: panel.chargeMOS ? Theme.green : Theme.tertiary)
                     StatusTile(icon: "arrow.left.arrow.right", title: "均衡",
-                               value: balancing ? "均衡中" : "关闭",
-                               valueColor: balancing ? Theme.orange : offTint)
+                               value: panel.balancing ? "均衡中" : "关闭",
+                               valueColor: panel.balancing ? Theme.orange : Theme.tertiary)
                 }
             }
         }
@@ -440,7 +480,7 @@ struct BMSDetailView: View {
     // MARK: - 单体电压（摘要 + 4 列网格）
 
     private var cellsSection: some View {
-        let cells = rt?.cellVoltages ?? []
+        let cells = panel.cellVoltages
         let hi = cells.max() ?? 0
         let lo = cells.min() ?? 0
         let avg = cells.isEmpty ? 0 : cells.reduce(0, +) / Double(cells.count)
@@ -470,13 +510,19 @@ struct BMSDetailView: View {
                         }
                     }
                 } else {
-                    Text(connected ? "等待单体数据…" : "连接保护板后显示单体电压")
+                    Text(cellsPlaceholder)
                         .font(Theme.footnote)
                         .foregroundStyle(Theme.secondary)
                         .frame(maxWidth: .infinity, minHeight: 44)
                 }
             }
         }
+    }
+
+    private var cellsPlaceholder: String {
+        if !connected { return "连接设备后显示单体电压" }
+        if source.supportsCells { return "等待保护板单体数据…" }
+        return "该计量模块不上报逐串电压，仅提供最高/最低/压差"
     }
 
     private func cellSummary(_ label: String, _ value: String, _ color: Color) -> some View {
@@ -535,29 +581,32 @@ struct BMSDetailView: View {
                         VStack(alignment: .leading, spacing: 8) {
                             ConnectionBannerTile(
                                 connected: connected,
-                                deviceName: ble.connectedDevice(for: .bms)?.displayName ?? ""
+                                deviceName: ble.connectedDevice(for: source.kind)?.displayName ?? ""
                             )
                             LazyVGrid(
                                 columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
                                 spacing: 8
                             ) {
-                                StatusTile(icon: "puzzlepiece.fill", title: "协议品牌", value: store.brand.title)
-                                StatusTile(icon: "dot.radiowaves.left.and.right", title: "通道状态",
-                                           value: store.channelStatus,
-                                           valueColor: store.channelStatus.contains("正常") || store.channelStatus.contains("可用") ? Theme.green : Theme.orange)
-                                StatusTile(icon: "timer", title: "轮询间隔",
-                                           value: String(format: "%.1f 秒", store.pollInterval))
-                                StatusTile(icon: "arrow.clockwise.circle.fill", title: "轮询",
-                                           value: store.isPolling ? "进行中" : "已暂停",
-                                           valueColor: store.isPolling ? Theme.green : Theme.secondary)
+                                StatusTile(icon: "puzzlepiece.fill", title: "协议",
+                                           value: source.isMeter ? source.cardTitle : bmsStore.brand.title)
+                                StatusTile(icon: "timer", title: "轮询",
+                                           value: isPolling ? "进行中" : "已暂停",
+                                           valueColor: isPolling ? Theme.green : Theme.secondary)
+                                if !source.isMeter {
+                                    StatusTile(icon: "dot.radiowaves.left.and.right", title: "通道状态",
+                                               value: bmsStore.channelStatus,
+                                               valueColor: channelOK ? Theme.green : Theme.orange)
+                                    StatusTile(icon: "timer", title: "轮询间隔",
+                                               value: String(format: "%.1f 秒", bmsStore.pollInterval))
+                                }
                             }
                         }
                     }
 
-                    LogPanel(title: "通信日志", logs: store.logs)
+                    LogPanel(title: "通信日志", logs: logs)
 
                     Button {
-                        copyToPasteboard(store.logs.joined(separator: "\n"), fallback: "暂无日志")
+                        copyToPasteboard(logs.joined(separator: "\n"), fallback: "暂无日志")
                     } label: {
                         Label("复制通信日志", systemImage: "doc.on.doc")
                             .font(.system(size: 14, weight: .semibold))
@@ -568,29 +617,19 @@ struct BMSDetailView: View {
                     }
                     .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
 
-                    AppleCard(padding: 14) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("原始数据")
-                                .font(Theme.headline)
-                                .foregroundStyle(Theme.label)
-                            Text(rt?.rawHex.isEmpty == false ? (rt?.rawHex ?? "") : "暂无数据")
-                                .font(.system(size: 11, design: .monospaced))
-                                .foregroundStyle(Theme.secondary)
-                                .frame(maxWidth: .infinity, alignment: .leading)
+                    if !panel.rawHex.isEmpty {
+                        AppleCard(padding: 14) {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("原始数据")
+                                    .font(Theme.headline)
+                                    .foregroundStyle(Theme.label)
+                                Text(panel.rawHex)
+                                    .font(.system(size: 11, design: .monospaced))
+                                    .foregroundStyle(Theme.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
                     }
-
-                    Button {
-                        copyToPasteboard(rt?.rawHex ?? "", fallback: "暂无数据")
-                    } label: {
-                        Label("复制原始数据", systemImage: "doc.on.doc")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 42)
-                            .foregroundStyle(Theme.brand)
-                            .background(Theme.brand.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)
@@ -617,6 +656,10 @@ struct BMSDetailView: View {
         }
     }
 
+    private var channelOK: Bool {
+        bmsStore.channelStatus.contains("正常") || bmsStore.channelStatus.contains("可用")
+    }
+
     private func copyToPasteboard(_ text: String, fallback: String) {
         UIPasteboard.general.string = text.isEmpty ? fallback : text
         copyToast = true
@@ -625,7 +668,83 @@ struct BMSDetailView: View {
         }
     }
 
-    // MARK: - 设置弹窗
+    // MARK: - 「更多」弹窗（计量模块：参数 + 专属操作入口）
+
+    private var moreSheet: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 14) {
+                    AppleCard(padding: 14) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text("模块参数")
+                                .font(Theme.headline)
+                                .foregroundStyle(Theme.label)
+                            ForEach(panel.extras.indices, id: \.self) { index in
+                                HStack(alignment: .top, spacing: 10) {
+                                    Text(panel.extras[index].0)
+                                        .font(.system(size: 13))
+                                        .foregroundStyle(Theme.secondary)
+                                    Spacer(minLength: 8)
+                                    Text(panel.extras[index].1)
+                                        .font(.system(size: 13, weight: .semibold))
+                                        .foregroundStyle(Theme.label)
+                                        .multilineTextAlignment(.trailing)
+                                }
+                            }
+                            if panel.extras.isEmpty {
+                                Text(connected ? "等待模块上报参数…" : "连接模块后显示参数")
+                                    .font(Theme.caption)
+                                    .foregroundStyle(Theme.tertiary)
+                            }
+                        }
+                    }
+
+                    NavigationLink {
+                        meterDetailDestination
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "square.stack.3d.up.fill")
+                                .foregroundStyle(Theme.brand)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("计量模块详细参数与操作")
+                                    .font(.system(size: 14, weight: .semibold))
+                                    .foregroundStyle(Theme.label)
+                                Text("校准、清零、能量记录、原始表数据")
+                                    .font(.system(size: 11))
+                                    .foregroundStyle(Theme.secondary)
+                            }
+                            Spacer()
+                            Image(systemName: "chevron.right")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.tertiary)
+                        }
+                        .padding(14)
+                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .background(Theme.groupedBackground)
+            .navigationTitle("更多")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("完成") { showMore = false } }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var meterDetailDestination: some View {
+        switch source {
+        case .zxMeter: ZxMeterDetailView(store: zxStore)
+        case .blueBabe: BlueBabeMeterDetailView(store: blueStore)
+        case .bms: EmptyView()
+        }
+    }
+
+    // MARK: - 设置弹窗（保护板：轮询间隔 / 通道）
 
     private var settingsSheet: some View {
         NavigationStack {
@@ -636,7 +755,7 @@ struct BMSDetailView: View {
                             Text("轮询间隔")
                                 .font(Theme.headline)
                                 .foregroundStyle(Theme.label)
-                            Picker("轮询间隔", selection: $store.pollInterval) {
+                            Picker("轮询间隔", selection: $bmsStore.pollInterval) {
                                 Text("0.5 秒").tag(TimeInterval(0.5))
                                 Text("1 秒").tag(TimeInterval(1))
                                 Text("2 秒").tag(TimeInterval(2))
@@ -651,14 +770,14 @@ struct BMSDetailView: View {
                         }
                     }
 
-                    if store.brand == .ant {
+                    if bmsStore.brand == .ant {
                         AppleCard(padding: 14) {
                             VStack(alignment: .leading, spacing: 12) {
                                 Text("通信通道")
                                     .font(Theme.headline)
                                     .foregroundStyle(Theme.label)
                                 Picker("通信通道", selection: Binding(
-                                    get: { store.channel },
+                                    get: { bmsStore.channel },
                                     set: { newValue in
                                         Task { try? await ble.selectBMSChannel(newValue) }
                                     }
@@ -670,13 +789,12 @@ struct BMSDetailView: View {
                                 .pickerStyle(.menu)
                                 HStack {
                                     StatusPill(
-                                        text: store.channelStatus,
-                                        color: store.channelStatus.contains("正常") || store.channelStatus.contains("可用")
-                                            ? .green : .orange
+                                        text: bmsStore.channelStatus,
+                                        color: channelOK ? .green : .orange
                                     )
                                     Spacer()
                                     Button {
-                                        Task { await store.diagnoseChannels() }
+                                        Task { await bmsStore.diagnoseChannels() }
                                     } label: {
                                         Label("通道检测", systemImage: "waveform.path.ecg")
                                             .font(Theme.footnote)

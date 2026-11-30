@@ -129,8 +129,14 @@ struct BMSOverlayCard: View {
 /// 把叠画卡片渲成位图，供转码器合成进输出帧。
 /// 自带 1s 定时刷新（直读 BMSStore / 配置），不依赖任何页面的 SwiftUI onChange——
 /// 之前挂在 MirrorView onChange 上，投屏时切页/锁屏就停刷，仪表上的数据随之冻结。
-final class BMSOverlayBurnIn: @unchecked Sendable {
+final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     static let shared = BMSOverlayBurnIn()
+
+    /// 画面上预览用的数据源（保护板优先，未连保护板时退到计量模块），1Hz 去重后发布。
+    /// MirrorView 只观察这一处：直接观察 BMSStore 会被每条 BLE 通知触发的整页重算拖死主线程。
+    @Published private(set) var previewRealtime: BMSRealtime?
+    @Published private(set) var previewConnected = false
+    private var previewKey = ""
 
     private var cachedKey = ""
     private var lastRender: TimeInterval = 0
@@ -175,14 +181,46 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
 
     @MainActor
     private func autoRefresh() {
+        let active = currentOverlaySource()
+        publishPreview(active.realtime, connected: active.connected)
         refresh(
-            realtime: BMSStore.shared.realtime,
-            connected: DeviceBLEManager.shared.isConnected(.bms),
+            realtime: active.realtime,
+            connected: active.connected,
             enabled: BMSOverlayConfig.enabled,
             position: BMSOverlayConfig.position,
             size: BMSOverlayConfig.size,
             fields: BMSOverlayConfig.fields
         )
+    }
+
+    /// 预览数据只在「看得见的字段」变化时才发布，静止时零刷新
+    @MainActor
+    private func publishPreview(_ realtime: BMSRealtime?, connected: Bool) {
+        let key = "\(connected)|\(realtime?.soc ?? -1)|\(Int((realtime?.totalVoltage ?? 0) * 10))"
+            + "|\(Int((realtime?.current ?? 0) * 10))|\(realtime?.power ?? 0)|\(realtime?.flowLabel ?? "-")"
+            + "|\(realtime?.cellCount ?? 0)"
+        guard key != previewKey else { return }
+        previewKey = key
+        previewRealtime = realtime
+        previewConnected = connected
+    }
+
+    /// 叠画数据源：保护板优先；没连保护板时退到计量模块（zx / 蓝宝），
+    /// 这样只带计量模块也能在投屏画面上看到电量与电流。
+    /// 计量快照超过 8 秒没更新视为掉线，不再显示过期读数。
+    @MainActor
+    private func currentOverlaySource() -> (realtime: BMSRealtime?, connected: Bool) {
+        let ble = DeviceBLEManager.shared
+        if ble.isConnected(.bms), let rt = BMSStore.shared.realtime {
+            return (rt, true)
+        }
+        if ble.isConnected(.meterZX), let snap = ZxMeterStore.shared.meterSnapshot, !snap.isStale {
+            return (snap.asRealtime, true)
+        }
+        if ble.isConnected(.meterBlueBabe), let snap = BlueBabeMeterStore.shared.snapshot, !snap.isStale {
+            return (snap.asRealtime, true)
+        }
+        return (nil, false)
     }
 
     @MainActor
