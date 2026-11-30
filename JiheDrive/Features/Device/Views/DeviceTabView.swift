@@ -132,12 +132,13 @@ struct DeviceTabView: View {
                 .sheet(isPresented: $showScan) {
                     DeviceScanSheet(
                         filter: scanFilter,
+                        onConnected: { device in
+                            // 计量模块按广播名自动识别 kind，连接成功直接进对应详情页
+                            onConnectedKind(device.kind)
+                        },
                         autoConnectName: scanAutoConnectName,
                         meterGroupOnly: scanMeterGroupOnly
-                    ) { device in
-                        // 计量模块按广播名自动识别 kind，连接成功直接进对应详情页
-                        onConnectedKind(device.kind)
-                    }
+                    )
                 }
                 .sheet(isPresented: $showBLELogs) { bleLogSheet() }
                 .sheet(isPresented: $showDeviceSettings) { deviceSettingsSheet() }
