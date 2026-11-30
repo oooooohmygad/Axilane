@@ -42,6 +42,8 @@ struct MirrorView: View {
     @State private var handlebarDoubleTapMs = Double(CPHandlebarSettings.doubleTapMs)
     /// 投屏时保持屏幕常亮（关闭 = 允许自动锁屏，靠保活/画中画维持会话）
     @State private var keepScreenOn = CPMirrorController.keepScreenOn
+    /// 「后台保活自检」是否已跑过（跑过才提示去日志页看结果）
+    @State private var keepAliveChecked = false
     /// 氛围光实时颜色（保护板功率/电流 → 绿→橙→红）
     private var ambientGlowColor: Color? {
         guard ambientGlowMode != .off else { return nil }
@@ -146,14 +148,12 @@ struct MirrorView: View {
             .onChange(of: showFullscreen) { _, active in
                 handleFullscreenToggle(active)
             }
-            // 回后台自动切画中画：对齐 CarWithin——退后台只登记等待，由系统
+            // 回后台自动切画中画：退后台只登记等待，由系统
             // Home 手势转场自动从内联画面接管（不主动 startPictureInPicture）。
             // 全屏页里按 Home 同样生效，不再被 showFullscreen 拦截。
+            // 锁屏会先走 .inactive（退后台前停本地解码与画中画），再走 .background（判后台资格）。
             .onChange(of: scenePhase) { _, phase in
                 handleScenePhase(phase)
-            }
-            .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
-                handleScenePhase(.background)
             }
             .fullScreenCover(isPresented: $showFullscreen) {
                 fullscreenView
@@ -185,13 +185,14 @@ struct MirrorView: View {
         }
     }
 
-    /// 回后台自动画中画：登记等待交给系统接管；回前台取消等待
+    /// 前后台/锁屏：业务判断全部在总控里（退后台停本地解码与画中画、
+    /// 进后台判后台资格、回前台恢复 + 补关键帧），这里只转场景。
     private func handleScenePhase(_ phase: ScenePhase) {
-        guard controller.phase.isRunning, controller.hasVideo else { return }
         switch phase {
-        case .background: controller.prepareBackgroundPiP()
-        case .active: controller.returnedToForeground()
-        default: break
+        case .inactive: controller.willResignActive()
+        case .background: controller.enterBackground()
+        case .active: controller.resumeFromBackground()
+        @unknown default: break
         }
     }
 
@@ -614,6 +615,7 @@ struct MirrorView: View {
                     wifiSetupCard
                     displayConfigCard
                     outputSettingsCard
+                    lockBackgroundCard
                     handlebarSettingsCard
                     bmsOverlaySettingsCard
                     ambientGlowCard
@@ -1162,6 +1164,59 @@ struct MirrorView: View {
                 }
 
                 startButton
+            }
+        }
+    }
+
+    // MARK: - 锁屏与后台（锁屏继续投屏的两个硬条件）
+
+    /// 锁屏后投屏被结束只有两种可能：① 系统「锁定时允许 CarPlay」没开（按 App 记，
+    /// 锁屏瞬间系统就收回会话，保活与画中画都救不回来）；② 进程被挂起（靠静音音频
+    /// 保活持有音频会话）。系统开关无法深链，这里给准确路径 + 一键自检写日志。
+    private var lockBackgroundCard: some View {
+        AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                settingsIconTitle("锁屏与后台", icon: "lock.shield.fill", tint: Theme.green)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("锁屏后要继续投屏，先打开系统开关：")
+                        .font(Theme.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.label)
+                    Text("设置 › 通用 › CarPlay › 极核智行 › 锁定时允许 CarPlay")
+                        .font(Theme.caption.weight(.semibold))
+                        .foregroundStyle(Theme.brand)
+                        .fixedSize(horizontal: false, vertical: true)
+                    Text("这个开关按 App 单独记，别的 CarPlay 应用开了不代表我们也开了。没开的话锁屏瞬间系统就收回 CarPlay 会话，音频保活和画中画都救不回来。")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Text("投屏中切后台/锁屏时：本机预览与画中画自动暂停，静音音频继续持有会话，仪表照常出画面；回前台自动恢复并补关键帧。画中画不出现在锁屏上，锁屏只靠静音音频。")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                Button {
+                    controller.runKeepAliveCheck()
+                    keepAliveChecked = true
+                } label: {
+                    Label("后台保活自检", systemImage: "waveform.path.ecg")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.green)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 38)
+                        .background(Theme.green.opacity(0.10),
+                                    in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                }
+                .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+
+                if keepAliveChecked {
+                    Text("已写入投屏日志：打开「运行日志」看 [保活] 开头的几行（类别 / 路由 / 静音播放 / 画中画）。")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }

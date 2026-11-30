@@ -340,6 +340,15 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                         self.log("App 已退后台，停止自动回连\(kind.shortTitle)")
                         return
                     }
+                    if attempt > 1 {
+                        // 上一轮超时刚 cancelPeripheralConnection，CB 栈还在收尾；
+                        // 立刻重连会在「取消中」的外设上再发 connect，主线程有卡死记录
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        guard UIApplication.shared.applicationState == .active else {
+                            self.log("App 已退后台，停止自动回连\(kind.shortTitle)")
+                            return
+                        }
+                    }
                     do {
                         try await self.connect(device)
                         self.log("自动连接\(kind.shortTitle)成功")
@@ -803,7 +812,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             // 只自动重连 2 次；失败即停，不再后台反复试。
             // 记忆不删：下次启动仍会回连，设备页点「上次连接」名称也能手动重连。
             for attempt in 1...2 {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                // 2s 间隔：上一轮超时刚 cancel，立刻重连会在「取消中」的外设上
+                // 再发 connect，有主线程卡死记录
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard !Task.isCancelled else { return }
                 guard self.connectionStates[device.kind] != .connected else { return }
                 do {

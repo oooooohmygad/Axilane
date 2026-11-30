@@ -219,7 +219,7 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
     }
 
     /// 系统允许且画面就绪时真正发起启动（仅前台；后台发起会被拒）。
-    private func sourceMayBeReady() {
+    func sourceMayBeReady() {
         guard waitingForReadiness, let controller, controller.isPictureInPicturePossible,
               UIApplication.shared.applicationState == .active else { return }
         waitingForReadiness = false

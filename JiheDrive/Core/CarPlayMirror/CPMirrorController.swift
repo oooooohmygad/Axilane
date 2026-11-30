@@ -184,6 +184,12 @@ final class CPMirrorController: ObservableObject {
     private var startToken = UUID()
 
     private var pipWanted = false
+    /// 会话中断后的自动重连计数（出画即清零，最多 2 次）
+    private var sessionRestarts = 0
+    /// 同一次会话只自动重连一次，防控制连接抖动刷重连
+    private var sessionEndHandled = false
+    /// 仪表链路断开后的退避重连计数（出画即清零，最多 3 次）
+    private var dashboardReconnects = 0
 
     // MARK: - 启动 / 停止
 
@@ -269,6 +275,9 @@ final class CPMirrorController: ObservableObject {
                 guard let self, !self.localVideoReceived else { return }
                 self.localVideoReceived = true
                 self.hasVideo = true
+                // 新会话出画：清掉自动重连的防抖与计数，下次中断还能再自愈
+                self.sessionEndHandled = false
+                self.sessionRestarts = 0
                 self.pip.startFeed()
                 // 画面就绪即允许系统回后台时自动切画中画（先备好音频会话再开自动）
                 self.pip.setAutomatic(true)
@@ -282,6 +291,11 @@ final class CPMirrorController: ObservableObject {
         // CarPlay 主屏「车辆按钮」点按 → 打开 App 内车辆信息页
         receiver.onCarUIRequested = { [weak self] in
             DispatchQueue.main.async { [weak self] in self?.carUIRequestID = UUID() }
+        }
+        // 出过画面的控制连接断开 = 会话被系统结束（锁屏收回最典型）：自动重连
+        receiver.onSessionEnded = { [weak self] in
+            guard let self, self.startToken == token else { return }
+            self.handleSessionEnded()
         }
         receiver.onControlConnected = { [weak self] in
             guard let self, self.startToken == token else { return }
@@ -341,6 +355,9 @@ final class CPMirrorController: ObservableObject {
         firstFrameWatchTask?.cancel()
         firstFrameWatchTask = nil
         networkRestartCount = 0
+        sessionEndHandled = false
+        sessionRestarts = 0
+        dashboardReconnects = 0
         feederTask?.cancel()
         feederTask = nil
         previewPumpTask?.cancel()
@@ -394,6 +411,29 @@ final class CPMirrorController: ObservableObject {
         startBootstrap(with: configuration, identity: identity, token: startToken)
         startAddressWatch(initialAddress: configuration.address,
                           configuration: configuration, identity: identity, token: startToken)
+    }
+
+    /// 会话被结束（锁屏被系统收回、路由变化、系统抢占）：自动重连最多 2 次，出画即清零。
+    /// 界面切到「接收端运行中」而不是假装还在投屏——本机接收端一直监听，收到 iOS 的新会话即恢复。
+    private func handleSessionEnded() {
+        guard phase.isRunning, !sessionEndHandled, sessionRestarts < 2,
+              let configuration = currentConfiguration, let identity = currentIdentity else { return }
+        sessionEndHandled = true
+        sessionRestarts += 1
+        localVideoReceived = false
+        let attempt = sessionRestarts
+        appendLog("CarPlay 会话已中断，3 秒后第 \(attempt)/2 次自动重连")
+        setPhase(.liveFallback("会话已中断，正在自动重连 \(attempt)/2"))
+        let token = startToken
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3) { [weak self] in
+            guard let self, self.startToken == token, self.phase.isRunning,
+                  !self.localVideoReceived else { return }
+            self.bootstrap?.stop()
+            self.bootstrap = nil
+            self.startBootstrap(with: configuration, identity: identity, token: token)
+            self.startAddressWatch(initialAddress: configuration.address,
+                                   configuration: configuration, identity: identity, token: token)
+        }
     }
 
     /// 裁剪模式与整屏镜像共用 App Group 设置。
@@ -553,6 +593,7 @@ final class CPMirrorController: ObservableObject {
             switch state {
             case .streaming:
                 self.zeehoStatus = "投屏中"
+                self.dashboardReconnects = 0
                 if self.localVideoReceived { self.setPhase(.streaming) }
             case .ready:
                 self.zeehoStatus = "协商完成"
@@ -565,6 +606,8 @@ final class CPMirrorController: ObservableObject {
                 // 失败后允许再次拉起（出画兜底 / 手动重试）
                 self.dashboardActive = false
                 self.appendLog("仪表链路失败：\(reason)（本地 CarPlay 不受影响）")
+                // 自动重试：Wi-Fi 抖动/被打断后不必等用户点「重试」
+                self.scheduleDashboardReconnect()
             case .closed:
                 self.zeehoStatus = "已关闭"
             default:
@@ -640,14 +683,45 @@ final class CPMirrorController: ObservableObject {
                     self.appendLog("已发送首帧（IDR，带 8 字节前缀）")
                 }
             }
+            // 非主动停止的退出 = 链路被对端/网络断开（锁屏被系统收回 socket 最常见）
+            // 退避重连，不用用户手动点「重试」
+            guard !Task.isCancelled, let self else { return }
+            DispatchQueue.main.async { self.dashboardLinkDropped() }
         }
         feederTask = task
+    }
+
+    /// 仪表链路异常断开 → 2/4/8 秒退避重连，最多 3 次；出画即清零。
+    /// 仪表 10 秒收不到帧就会退出投屏，断线必须自己爬起来。
+    private func dashboardLinkDropped() {
+        guard phase.isRunning, castToZeeho, dashboardActive else { return }
+        dashboardActive = false
+        zeehoLink?.stop()
+        zeehoLink = nil
+        scheduleDashboardReconnect()
+    }
+
+    /// 排一次退避重连（链路失败回调与 feeder 退出都走这里，计数防重复）。
+    private func scheduleDashboardReconnect() {
+        guard phase.isRunning, castToZeeho, dashboardReconnects < 3 else { return }
+        dashboardReconnects += 1
+        let delay = [2.0, 4.0, 8.0][min(dashboardReconnects - 1, 2)]
+        let token = startToken
+        appendLog("仪表链路中断，\(Int(delay)) 秒后第 \(dashboardReconnects)/3 次重连")
+        zeehoStatus = "连接中"
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, self.startToken == token, self.phase.isRunning,
+                  self.castToZeeho, !self.dashboardActive else { return }
+            self.installZeehoLink()
+            self.startDashboardLink()
+        }
     }
 
     /// 仪表链路失败后的手动重试：重建链路并重新拉起（幂等标记已由失败回调清零）。
     func retryDashboardLink() {
         guard phase.isRunning, castToZeeho else { return }
         appendLog("手动重试极核仪表投屏")
+        dashboardReconnects = 0
         feederTask?.cancel()
         feederTask = nil
         dashboardActive = false
@@ -873,6 +947,72 @@ final class CPMirrorController: ObservableObject {
     /// 回前台：取消等待系统自动启动的标记。
     func returnedToForeground() {
         pip.returnedToForeground()
+    }
+
+    // MARK: - 锁屏与后台（后台策略对齐参考实现）
+
+    /// 后台存续资格：静音音频保活或画中画，二者有一即可。
+    /// 注意画中画不会出现在锁屏上，锁屏真正依赖的是静音音频。
+    var canKeepSessionInBackground: Bool {
+        CPKeepAlive.shared.isPlaying || pip.canKeepSessionInBackground
+    }
+
+    /// 退后台前（scenePhase .inactive，锁屏也会先走这里）：此刻还拿得到音频会话，先复活。
+    /// 仪表模式照参考实现把本机预览解码与画中画全停，锁屏期间只留仪表转码 + 静音保活，
+    /// 后台不再跑解码与显示层渲染。
+    func willResignActive() {
+        guard phase.isRunning else { return }
+        CPKeepAlive.shared.start()
+        appendLog("[保活] 退后台前：\(CPKeepAlive.shared.diagnose())")
+        guard castToZeeho else {
+            prepareBackgroundPiP()
+            return
+        }
+        pipWanted = false
+        pip.stop()
+        receiver?.setLocalVideoEnabled(false)
+        appendLog("锁屏/后台：本机预览与画中画已暂停，仪表继续输出")
+    }
+
+    /// 真正进入后台：能活就再补一次复活，不能活就收摊——
+    /// 绝不留「界面显示投屏中、其实已被系统挂起」的僵尸态。
+    func enterBackground() {
+        guard phase.isRunning else { return }
+        // 挂起前最后一次机会：resign 阶段激活偶发失败（会话忙），这里再抢一次
+        if !canKeepSessionInBackground { CPKeepAlive.shared.start() }
+        guard canKeepSessionInBackground else {
+            appendLog("后台没有保活资格（静音音频未激活且无画中画），系统会挂起 App，已停止 CarPlay")
+            stop()
+            return
+        }
+        appendLog("[保活] 已进入后台：\(CPKeepAlive.shared.diagnose())")
+    }
+
+    /// 回前台：恢复本机预览解码与画中画推帧，并要一个关键帧补齐锁屏期间缺的画面。
+    func resumeFromBackground() {
+        guard phase.isRunning else { return }
+        returnedToForeground()
+        receiver?.setLocalVideoEnabled(true)
+        CPKeepAlive.shared.start()
+        // 系统会在非活跃期间收回常亮申请，回前台按用户设置重新申请
+        UIApplication.shared.isIdleTimerDisabled = Self.keepScreenOn
+        requestKeyFrame()
+        if hasVideo {
+            pip.startFeed()
+            pip.setAutomatic(true)
+            pip.sourceMayBeReady()
+        }
+        appendLog("[保活] 回前台：\(CPKeepAlive.shared.diagnose())")
+    }
+
+    /// 设置页「后台保活自检」：把音频会话与后台资格写进投屏日志，导出即可对照。
+    /// 没在投屏时只读状态，不去抢音频会话（否则会打断用户正在听的音乐）。
+    func runKeepAliveCheck() {
+        if phase.isRunning { CPKeepAlive.shared.start() }
+        appendLog("[保活] 自检：\(CPKeepAlive.shared.diagnose())")
+        appendLog("[保活] 后台资格：静音音频 \(CPKeepAlive.shared.isPlaying ? "在播" : "未播")，"
+                  + "画中画 \(pip.canKeepSessionInBackground ? "在" : "不在")")
+        appendLog("[保活] 锁屏要继续镜像，还须在 iPhone「设置 › 通用 › CarPlay › 极核智行」打开「锁定时允许 CarPlay」")
     }
 
     /// 显示层/转码器需要重新同步时，请系统立即编码一个关键帧。

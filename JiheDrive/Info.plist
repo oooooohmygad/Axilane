@@ -19,7 +19,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.0</string>
 	<key>CFBundleVersion</key>
-	<string>259</string>
+	<string>260</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UILaunchScreen</key>
@@ -89,6 +89,8 @@
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>
+        <!-- 锁屏/后台期间继续轮询 BMS 与灯具状态：没有它，叠画数据在锁屏后冻结 -->
+        <string>bluetooth-central</string>
     </array>
 </dict>
 </plist>

@@ -92,9 +92,14 @@ struct UpdateSheet: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     statusHeader
+                        .onLongPressGesture(minimumDuration: 0.6) {
+                            // 隐藏入口：长按状态区才能改服务器地址（日常不显示）
+                            showServerEditor = true
+                            serverURL = AppUpdateService.serverBaseURL
+                        }
                     if let manifest { notesSection(manifest) }
                     actionSection
-                    serverSection
+                    historySection
                 }
                 .padding(20)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -110,6 +115,7 @@ struct UpdateSheet: View {
                     }
                 }
             }
+            .task { await updater.loadHistory() }
         }
         .sheet(isPresented: $sharing) {
             if case .downloaded(let url, _) = updater.phase {
@@ -273,6 +279,71 @@ struct UpdateSheet: View {
         case .available(let m): return m.size
         default: return 1
         }
+    }
+
+    /// 历史版本与更新内容（服务器 history.json；拉不到时整段不显示）
+    @ViewBuilder
+    private var historySection: some View {
+        if !updater.history.isEmpty {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("历史版本")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.secondary)
+                AppleCard(padding: EdgeInsets(top: 4, leading: 14, bottom: 4, trailing: 14)) {
+                    VStack(alignment: .leading, spacing: 0) {
+                        ForEach(updater.history, id: \.build) { entry in
+                            historyRow(entry)
+                            if entry.build != updater.history.last?.build {
+                                Divider()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private func historyRow(_ entry: AppUpdateManifest) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 8) {
+                Text("v\(entry.version)")
+                    .font(.system(size: 15, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.label)
+                Text("构建号 \(entry.build)")
+                    .font(.system(size: 12, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.secondary)
+                if entry.build == AppUpdateService.installedBuild {
+                    Text("当前")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(Theme.brand)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Theme.brand.opacity(0.12)))
+                }
+                if entry.build == manifest?.build {
+                    Text("最新")
+                        .font(.system(size: 10, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Theme.green))
+                }
+                Spacer(minLength: 0)
+                if let date = entry.publishedAt, !date.isEmpty {
+                    Text(date)
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.tertiary)
+                }
+            }
+            Text(entry.notes)
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .textSelection(.enabled)
+        }
+        .padding(.vertical, 10)
+        .contentShape(Rectangle())
     }
 
     private var serverSection: some View {

@@ -19,19 +19,48 @@ final class CPKeepAlive {
     private var watchdog: Timer?
     private var observing = false
     private var running = false
+    /// 是否已成功持有过音频会话：粘性标志，中断/路由抖动期间不会瞬间翻假。
+    /// 后台资格判定用它（对齐参考实现的 isRunning），避免一次抖动就把会话判死。
+    private(set) var holdsSession = false
     /// 恢复次数：前 3 次逐条记日志，之后每 10 次记一条（防会话抖动刷屏）
     private var restarts = 0
 
     private init() {}
 
+    /// 是否持有保活（主线程读，用于「后台有没有资格活着」的判定）。
+    var isRunning: Bool { holdsSession }
+
+    /// 静音播放此刻是否真的在跑：只用于自检展示。
+    /// 后台资格判定用粘性的 isRunning（见上），一次抖动不算失去资格。
+    var isPlaying: Bool { player?.isPlaying == true }
+
+    /// 锁屏/后台判定用的一行快照：类别、模式、选项、路由、静音播放是否在跑。
+    /// 只读不改，出事时导出日志就能一眼看出是「保活没生效」还是「会话被系统收回」。
+    func diagnose() -> String {
+        let session = AVAudioSession.sharedInstance()
+        let route = session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
+        return "持有 \(holdsSession ? "是" : "否")，类别 \(session.category.rawValue)"
+            + "，模式 \(session.mode.rawValue)"
+            + "，选项 \(session.categoryOptions.rawValue)"
+            + "，路由 \(route.isEmpty ? "无" : route)"
+            + "，静音播放 \(player?.isPlaying == true ? "在跑" : "已停")"
+            + "，复活 \(restarts) 次"
+    }
+
     /// 前台、启动会话前调用；此后中断/切后台由通知自愈。
+    /// 主线程调用时同步生效——退后台前的判定要立刻看到真实结果。
     func start() {
-        DispatchQueue.main.async { [weak self] in
+        let body = { [weak self] in
             guard let self else { return }
             self.running = true
             self.restarts = 0
             self.observeIfNeeded()
             self.revive("启动")
+        }
+        if Thread.isMainThread {
+            body()
+        } else {
+            DispatchQueue.main.async(execute: body)
         }
     }
 
@@ -40,6 +69,7 @@ final class CPKeepAlive {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
             self.running = false
+            self.holdsSession = false
             self.watchdog?.invalidate()
             self.watchdog = nil
             self.player?.stop()
@@ -80,6 +110,7 @@ final class CPKeepAlive {
                 self.player = nil
                 return false
             }
+            self.holdsSession = true
             return true
         } catch {
             onLog?("后台保活激活失败：\(error.localizedDescription)")

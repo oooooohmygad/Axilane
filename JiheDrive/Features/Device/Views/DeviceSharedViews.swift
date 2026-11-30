@@ -201,6 +201,8 @@ struct DeviceScanSheet: View {
     let onConnected: (BLEDevice) -> Void
     /// 有记忆名称时：扫到同名设备直接连接，不再等手动点击
     var autoConnectName: String? = nil
+    /// 只筛计量模块：从设备页单条「计量模块」入口进入时打开
+    var meterGroupOnly: Bool = false
 
     @State private var activeFilter: DeviceScanFilter = .all
     /// 正在连接的设备：按钮转 spinner、其余行禁点，避免「点了没反应」的卡顿感
@@ -320,7 +322,7 @@ struct DeviceScanSheet: View {
                 }
             }
             .task {
-                activeFilter = filter.map(DeviceScanFilter.kind) ?? .all
+                activeFilter = meterGroupOnly ? .meterGroup : (filter.map(DeviceScanFilter.kind) ?? .all)
                 ble.startScan()
             }
             .onAppear { tryRememberedConnect() }

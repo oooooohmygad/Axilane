@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 设备 Tab 入口：未连接先展示设备列表与连接弹窗，连接后按设备类型进入各自专属详情页。
-/// 详情推入时用 toolbar 隐藏系统 Tab 栏（二级页面形态）。
+/// 详情推入时上抛 DeviceDetailActiveKey，主界面隐藏悬浮 Tab 栏（二级页面形态）。
 struct DeviceTabView: View {
     @EnvironmentObject private var appearance: AppearanceStore
     @Environment(\.activeMainTab) private var activeMainTab
@@ -23,6 +23,8 @@ struct DeviceTabView: View {
     @State private var scanFilter: DeviceKind?
     /// 点「上次连接」名称进扫描页时，带上记忆名称：扫到即连
     @State private var scanAutoConnectName: String?
+    /// 从单条「计量模块」入口进扫描页：只显示两类计量设备
+    @State private var scanMeterGroupOnly = false
     @State private var path = NavigationPath()
 
     var body: some View {
@@ -72,13 +74,18 @@ struct DeviceTabView: View {
                 .padding(.bottom, 118)
             }
             .background(Theme.groupedBackground)
+            .preference(key: DeviceDetailActiveKey.self, value: !path.isEmpty)
             .animation(nil, value: appearance.resolvedScheme)
             .navigationDestination(for: DeviceKind.self) { kind in
                 detailView(for: kind)
-                    .toolbar(.hidden, for: .tabBar)
             }
             .sheet(isPresented: $showScan) {
-                DeviceScanSheet(filter: scanFilter, autoConnectName: scanAutoConnectName) { device in
+                DeviceScanSheet(
+                    filter: scanFilter,
+                    autoConnectName: scanAutoConnectName,
+                    meterGroupOnly: scanMeterGroupOnly
+                ) { device in
+                    // 计量模块按广播名自动识别 kind，连接成功直接进对应详情页
                     path.append(device.kind)
                 }
             }
@@ -236,62 +243,37 @@ struct DeviceTabView: View {
         .frame(width: 24, height: 24)
     }
 
-    /// 计量模块合并卡：zx / 蓝宝协议不同，但入口与记忆逻辑一致
+    /// 计量模块单条入口：zx / 蓝宝不分别列出，连接成功后按广播名自动识别并进对应详情
     private var meterGroupCard: some View {
-        let meterTint = Color(hex: 0x2BD1A0)
-        return AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 10) {
-                    Image(systemName: "gauge")
-                        .font(.system(size: 18, weight: .semibold))
-                        .foregroundStyle(meterTint)
-                        .frame(width: 34, height: 34)
-                        .background(meterTint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
+        let meterKinds: [DeviceKind] = [.meterZX, .meterBlueBabe]
+        let connectedKind = meterKinds.first { ble.isConnected($0) }
+        let connectedDevice = connectedKind.flatMap { ble.connectedDevice(for: $0) }
+        let remembered = meterKinds.compactMap { DeviceBLEManager.savedConnections()[$0]?.name }
+            .first { !$0.isEmpty }
+        let subtitle: String = {
+            if let connectedDevice { return connectedDevice.displayName }
+            if let remembered { return "上次连接：\(remembered)" }
+            return "XDWL / BlueBabe · 连接后自动识别"
+        }()
+        return AppleCard(padding: 14, onTap: {
+            if let connectedKind {
+                path.append(connectedKind)
+            } else {
+                requestScan(filter: nil, autoConnectName: remembered, meterGroupOnly: true)
+            }
+        }) {
+            HStack(spacing: 12) {
+                Image(systemName: "gauge")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x2BD1A0))
+                    .frame(width: 46, height: 46)
+                    .background(Color(hex: 0x2BD1A0).opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
                         Text("计量模块")
                             .font(Theme.headline)
                             .foregroundStyle(Theme.label)
-                        Text("XDWL / BlueBabe")
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.secondary)
-                    }
-                    Spacer(minLength: 4)
-                }
-                meterRow(.meterZX, tint: meterTint)
-                Divider()
-                meterRow(.meterBlueBabe, tint: Color(hex: 0xF2730C))
-            }
-        }
-    }
-
-    private func meterRow(_ kind: DeviceKind, tint: Color) -> some View {
-        let connected = ble.isConnected(kind)
-        let savedName = DeviceBLEManager.savedConnections()[kind]?.name
-        let rememberedName = savedName?.isEmpty == true ? nil : savedName
-        let subtitle: String = {
-            if connected { return ble.connectedDevice(for: kind)?.displayName ?? "已连接" }
-            if let name = rememberedName { return "上次连接：\(name)" }
-            return kind.detail
-        }()
-        return Button {
-            if connected {
-                path.append(kind)
-            } else {
-                requestScan(filter: kind, autoConnectName: rememberedName)
-            }
-        } label: {
-            HStack(spacing: 10) {
-                Image(systemName: kind.icon)
-                    .font(.system(size: 16, weight: .semibold))
-                    .foregroundStyle(tint)
-                    .frame(width: 28, height: 28)
-                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(kind.title)
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.label)
-                        if connected {
+                        if connectedKind != nil {
                             StatusPill(text: "已连接", color: Theme.green, pulsing: true)
                         }
                     }
@@ -301,14 +283,12 @@ struct DeviceTabView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: connected ? "chevron.right" : "magnifyingglass")
+                Image(systemName: connectedKind == nil ? "magnifyingglass" : "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(connected || rememberedName != nil ? Theme.tertiary : tint)
+                    .foregroundStyle(Theme.tertiary)
             }
-            .contentShape(Rectangle())
         }
-        .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
-        .accessibilityLabel(kind.title)
+        .accessibilityLabel("计量模块")
     }
 
     private func deviceCard(_ kind: DeviceKind) -> some View {
@@ -548,9 +528,10 @@ struct DeviceTabView: View {
 
     // MARK: - 交互
 
-    private func requestScan(filter: DeviceKind?, autoConnectName: String? = nil) {
+    private func requestScan(filter: DeviceKind?, autoConnectName: String? = nil, meterGroupOnly: Bool = false) {
         scanFilter = filter
         scanAutoConnectName = autoConnectName
+        scanMeterGroupOnly = meterGroupOnly
         showScan = true
     }
 

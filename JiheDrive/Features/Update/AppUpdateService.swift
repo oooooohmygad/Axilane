@@ -85,6 +85,8 @@ final class AppUpdateService: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var currentManifest: AppUpdateManifest?
+    /// 历史版本列表（服务器 history.json， newest 在前；加载失败静默为空）
+    @Published private(set) var history: [AppUpdateManifest] = []
     /// 自动检查发现新版时置 true，RootView 据此弹更新页（手动检查不打扰）
     @Published var offerSheet = false
 
@@ -101,7 +103,7 @@ final class AppUpdateService: ObservableObject {
         get {
             let stored = UserDefaults.standard.string(forKey: "app.update.server")?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            return (stored?.isEmpty == false) ? stored! : "http://8.141.3.227:8090/jihedrive"
+            return (stored?.isEmpty == false) ? stored! : "http://8.141.3.227/jihedrive"
         }
         set { UserDefaults.standard.set(newValue, forKey: "app.update.server") }
     }
@@ -176,6 +178,29 @@ final class AppUpdateService: ObservableObject {
         } catch {
             policy.recordFailure()
             phase = .failed("连接更新服务器失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: 历史版本
+
+    /// 拉取历史版本清单（辅助内容，失败静默；每次进入更新页都刷新）
+    func loadHistory() async {
+        let url = URL(string: serverBaseURL.trimmingCharacters(in: .whitespaces)
+            .appending("/history.json"))
+        guard let url else { return }
+        do {
+            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
+                                     timeoutInterval: 12)
+            request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
+            let (data, response) = try await URLSession.shared.data(for: request)
+            guard let http = response as? HTTPURLResponse, http.statusCode == 200,
+                  data.count <= 512 * 1024 else { return }
+            let entries = try JSONDecoder().decode([AppUpdateManifest].self, from: data)
+            history = entries
+                .filter(\.isValid)
+                .sorted { $0.build > $1.build }
+        } catch {
+            // 历史列表拉不到不影响检查/下载，静默即可
         }
     }
 

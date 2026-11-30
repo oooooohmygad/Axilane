@@ -32,6 +32,9 @@ final class CPReceiver {
     var onLog: ((String) -> Void)?
     var onListening: ((UInt16) -> Void)?
     var onControlConnected: (() -> Void)?
+    /// 控制连接断开且本会话已经出过画面：CarPlay 侧会话被结束（锁屏被系统收回、
+    /// 路由变化、仪表/系统抢占等）。上层据此自动重连，不留「界面显示投屏中、实际已断」的僵尸态。
+    var onSessionEnded: (() -> Void)?
     /// CarPlay 主屏「车辆按钮」被点按（iPhone 发来 requestUI）。
     var onCarUIRequested: (() -> Void)?
     var onFailure: ((String) -> Void)?
@@ -41,6 +44,13 @@ final class CPReceiver {
     private var localInFlight = 0
     private var localSkipping = false
     private let maximumLocalInFlight = 12
+
+    /// 本机预览解码开关 + 会话出画标记（两者都被视频解析线程与接收队列同时访问，
+    /// 统一用这把锁保护）。锁屏/后台关掉预览，后台不再跑解码与显示层渲染。
+    private let localVideoLock = NSLock()
+    private var localVideoOn = true
+    private var deliveredVideo = false
+    private var reportedSessionEnd = false
 
     private final class SessionState {
         var parser = CPRTSPParser()
@@ -64,6 +74,11 @@ final class CPReceiver {
         queue.async { [weak self] in
             guard let self else { return }
             self.stopOnQueue()
+            self.localVideoLock.withLock {
+                self.deliveredVideo = false
+                self.reportedSessionEnd = false
+                self.localVideoOn = true
+            }
             self.listen(port: configuration.port, identity: identity)
         }
     }
@@ -72,6 +87,40 @@ final class CPReceiver {
 
     func stop() {
         queue.async { [weak self] in self?.stopOnQueue() }
+    }
+
+    /// 锁屏/后台暂停本机预览解码：转码器（仪表投屏 / 网页预览 / 画中画推帧）不受影响。
+    /// 后台不跑解码与显示层渲染，少一条「被系统判为前台式工作」的罪状。
+    func setLocalVideoEnabled(_ enabled: Bool) {
+        localVideoLock.withLock {
+            localVideoOn = enabled
+            if !enabled { localSkipping = false }
+        }
+        if !enabled {
+            queue.async { [weak self] in self?.localInFlight = 0 }
+        }
+    }
+
+    private var isLocalVideoEnabled: Bool { localVideoLock.withLock { localVideoOn } }
+
+    private func markDeliveredVideo() {
+        localVideoLock.withLock { deliveredVideo = true }
+    }
+
+    private var hasDeliveredVideo: Bool { localVideoLock.withLock { deliveredVideo } }
+
+    /// 控制连接断开且本会话出过画面 → 上抛一次「会话已结束」。
+    /// 主动 stop() 会换 generation，旧连接的回调在这里被挡掉，不会误报。
+    private func reportSessionEnd(generation: UUID) {
+        guard self.generation == generation, hasDeliveredVideo else { return }
+        let first: Bool = localVideoLock.withLock {
+            guard !reportedSessionEnd else { return false }
+            reportedSessionEnd = true
+            return true
+        }
+        guard first else { return }
+        log("CarPlay 会话已结束（控制连接断开）")
+        DispatchQueue.main.async { [weak self] in self?.onSessionEnded?() }
     }
 
     // MARK: - 预览触控/按键转发（到活跃媒体会话）
@@ -255,6 +304,8 @@ final class CPReceiver {
                         state.media?.stop()
                         self.sessions.removeValue(forKey: id)
                         self.connections.removeValue(forKey: id)
+                        // 出过画面的会话断控制连接 = CarPlay 会话被结束（锁屏收回最典型）
+                        self.reportSessionEnd(generation: generation)
                     default:
                         break
                     }
@@ -332,8 +383,14 @@ final class CPReceiver {
                     guard let self else { return }
                     let keyframe = CPAnnexB.containsRandomAccess(data)
                     if keyframe { self.clearKeyframeWanting() }
+                    self.markDeliveredVideo()
                     // 全量帧：转码器 / 极核仪表链路依赖连续解码，不能跳帧
                     self.onVideo?(data, codec)
+                    // 锁屏/后台关掉本机预览：解码与显示层渲染全停，仪表链路照常
+                    guard self.isLocalVideoEnabled else {
+                        self.localSkipping = false
+                        return
+                    }
                     // 本机预览走背压：积压时丢弃到下一个关键帧，防止越拖越卡
                     if self.localSkipping {
                         guard keyframe, self.localInFlight < self.maximumLocalInFlight / 2 else { return }

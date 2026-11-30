@@ -136,17 +136,18 @@ final class MainThreadHangMonitor: @unchecked Sendable {
                 // 首次判定卡死：立刻落盘起点报告，防止随后 watchdog 杀进程丢数据
                 hangStart = beat
                 lastOngoingStamp = now
+                lastStackKey = nil
                 writeReport(lines: reportHeader(
                     title: "主线程疑似卡死（发生时实时记录）",
                     duration: stall,
-                    tail: "\n（若进程随后被系统杀掉，本条就是卡死时的最后状态）"
+                    tail: stackSection() + "\n（若进程随后被系统杀掉，本条就是卡死时的最后状态）"
                 ))
             } else if now - lastOngoingStamp > 10 {
-                // 持续卡死每 10 秒补一条进度
+                // 持续卡死每 10 秒补一条进度 + 最新主线程调用栈（变化才记）
                 lastOngoingStamp = now
                 writeReport(lines: [
                     "[\(Self.timeText(Date()))] 仍卡死中，已卡 \(String(format: "%.1f", now - (hangStart ?? beat))) 秒"
-                ])
+                ] + stackSection())
             }
             return
         }
@@ -154,10 +155,34 @@ final class MainThreadHangMonitor: @unchecked Sendable {
         // 主线程已恢复：卡死结束，补一条总时长
         guard let start = hangStart else { return }
         hangStart = nil
+        lastStackKey = nil
         let duration = beat - start
         writeReport(lines: [
             "[\(Self.timeText(Date()))] ✅ 主线程已恢复，本次卡死总时长约 \(String(format: "%.1f", duration)) 秒"
         ])
+    }
+
+    // MARK: - 主线程调用栈采集
+
+    /// 上次落盘的调用栈指纹（去重：栈没变就不重复刷屏）
+    private var lastStackKey: String?
+
+    /// 从监视线程抓主线程当前调用栈。真卡死 vs 心跳误判靠它一锤定音。
+    private func stackSection() -> [String] {
+        let symbols = Thread.main.callStackSymbols
+        guard symbols.count > 1 else {
+            return ["主线程调用栈：（不可用）"]
+        }
+        // 首帧是 callStackSymbols 自身外壳，去掉
+        let frames = Array(symbols.dropFirst().prefix(40))
+        let key = frames.joined(separator: "\n")
+        if key == lastStackKey {
+            return ["主线程调用栈：（与上次相同，略）"]
+        }
+        lastStackKey = key
+        var lines = ["主线程调用栈（新在上）："]
+        lines.append(contentsOf: frames.reversed().map { "  " + $0 })
+        return lines
     }
 
     /// 卡死起点报告：时长 + 事件环
