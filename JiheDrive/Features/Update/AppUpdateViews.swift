@@ -73,6 +73,112 @@ struct UpdateEntryCard: View {
 
 // MARK: - 更新页（设置页/全局弹窗共用）
 
+/// 更新说明排版：把服务器清单里的纯文本渲染成「标题 / 圆点列表 / 提示块」，
+/// 而不是一整团带换行的正文。服务器 notes 约定：
+/// `·` 或 `-` 开头 = 条目；`提示`/`注意` 开头 = 提示块；`…：` 结尾 = 小标题。
+struct UpdateNotesView: View {
+    let notes: String
+    var fontSize: CGFloat = 14
+    /// 历史版本列表用紧凑模式：只放前 4 段
+    var compact: Bool = false
+
+    private enum Block {
+        case title(String)
+        case bullet(String)
+        case hint(String)
+        case body(String)
+    }
+
+    private var allBlocks: [Block] {
+        notes
+            .split(separator: "\n", omittingEmptySubsequences: false)
+            .compactMap { raw -> Block? in
+                let line = raw.trimmingCharacters(in: .whitespaces)
+                guard !line.isEmpty else { return nil }
+                if let first = line.first, "·•-*".contains(first) {
+                    let text = String(line.dropFirst()).trimmingCharacters(in: .whitespaces)
+                    return text.isEmpty ? nil : .bullet(text)
+                }
+                if line.hasPrefix("提示") || line.hasPrefix("注意") {
+                    return .hint(line)
+                }
+                if line.hasSuffix("：") || line.hasSuffix(":") {
+                    return .title(line)
+                }
+                return .body(line)
+            }
+    }
+
+    private var blocks: [Block] {
+        compact ? Array(allBlocks.prefix(4)) : allBlocks
+    }
+
+    var body: some View {
+        let items = blocks
+        let truncated = allBlocks.count > items.count
+        VStack(alignment: .leading, spacing: compact ? 4 : 7) {
+            ForEach(items.indices, id: \.self) { index in
+                row(items[index], isFirst: index == 0)
+            }
+            if truncated {
+                Text("更多见更新页")
+                    .font(.system(size: max(fontSize - 2, 10)))
+                    .foregroundStyle(Theme.tertiary)
+                    .padding(.top, 1)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    @ViewBuilder
+    private func row(_ block: Block, isFirst: Bool) -> some View {
+        switch block {
+        case .title(let text):
+            Text(text)
+                .font(.system(size: fontSize + 0.5, weight: .semibold))
+                .foregroundStyle(Theme.label)
+                .fixedSize(horizontal: false, vertical: true)
+                .padding(.top, isFirst ? 0 : 4)
+        case .bullet(let text):
+            HStack(alignment: .firstTextBaseline, spacing: 7) {
+                Circle()
+                    .fill(Theme.brand.opacity(0.65))
+                    .frame(width: 4.5, height: 4.5)
+                    .offset(y: -fontSize * 0.28)
+                Text(text)
+                    .font(.system(size: fontSize))
+                    .foregroundStyle(Theme.label)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.leading, 2)
+        case .hint(let text):
+            HStack(alignment: .top, spacing: 7) {
+                Image(systemName: "info.circle.fill")
+                    .font(.system(size: fontSize - 1.5))
+                    .foregroundStyle(Theme.orange)
+                    .offset(y: 1)
+                Text(text)
+                    .font(.system(size: fontSize - 0.5))
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.vertical, 8)
+            .padding(.horizontal, 10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(
+                RoundedRectangle(cornerRadius: 10, style: .continuous)
+                    .fill(Theme.orange.opacity(0.09))
+            )
+            .padding(.top, 2)
+        case .body(let text):
+            Text(text)
+                .font(.system(size: fontSize))
+                .foregroundStyle(Theme.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}
+
 struct UpdateSheet: View {
     @ObservedObject private var updater = AppUpdateService.shared
     /// 自动弹出的更新页带「稍后再说 / 忽略此版本」
@@ -182,14 +288,17 @@ struct UpdateSheet: View {
     @ViewBuilder
     private func notesSection(_ manifest: AppUpdateManifest) -> some View {
         AppleCard(padding: 16) {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("更新说明")
-                    .font(.system(size: 13, weight: .bold))
-                    .foregroundStyle(Theme.secondary)
-                Text(manifest.notes)
-                    .font(.system(size: 14))
-                    .foregroundStyle(Theme.label)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                    Text("更新说明")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.secondary)
+                    Spacer(minLength: 0)
+                }
+                UpdateNotesView(notes: manifest.notes, fontSize: 14)
                     .textSelection(.enabled)
             }
         }
@@ -336,10 +445,7 @@ struct UpdateSheet: View {
                         .foregroundStyle(Theme.tertiary)
                 }
             }
-            Text(entry.notes)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.secondary)
-                .frame(maxWidth: .infinity, alignment: .leading)
+            UpdateNotesView(notes: entry.notes, fontSize: 12.5, compact: true)
                 .textSelection(.enabled)
         }
         .padding(.vertical, 10)
