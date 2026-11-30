@@ -18,7 +18,7 @@ struct VehicleSettingsView: View {
                 ScrollView(showsIndicators: false) {
                     VStack(spacing: 0) {
                         if !store.loading || !store.raw.isEmpty {
-                        ForEach(VehicleSettingsService.groups) { group in
+                        ForEach(store.filteredGroups) { group in
                             sectionHeader(group.title)
                             AppleCard(padding: 0) {
                                 VStack(spacing: 0) {
