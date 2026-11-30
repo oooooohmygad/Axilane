@@ -31,30 +31,10 @@ struct DeviceTabView: View {
         NavigationStack(path: $path) {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
-                    LargeTitle("设备") {
-                        HStack(spacing: 8) {
-                            circleButton(icon: "magnifyingglass", label: "扫描设备") {
-                                requestScan(filter: nil)
-                            }
-                            circleButton(icon: "gearshape", label: "设备设置") {
-                                showDeviceSettings = true
-                            }
-                            circleButton(icon: "doc.text.magnifyingglass", label: "蓝牙日志") {
-                                showBLELogs = true
-                            }
-                            if ble.isConnected {
-                                // 清除全部蓝牙缓存并断开：忘记连接记忆 + 清空
-                                // 扫描/日志，下次启动不自动回连（危险操作，先确认）
-                                circleButton(icon: "trash", label: "清除缓存并断开", tint: Theme.red) {
-                                    showClearAllConfirm = true
-                                }
-                            }
-                        }
-                    }
-                    .staggerIn(0)
+                    deviceHeader
+                        .staggerIn(0)
 
                     // zx / 蓝宝两个计量模块合并成一张「计量模块」卡
-                    let mainKinds = DeviceKind.allCases.filter { $0 != .meterZX && $0 != .meterBlueBabe }
                     ForEach(mainKinds.indices, id: \.self) { index in
                         deviceCard(mainKinds[index])
                             .staggerIn(index + 1)
@@ -126,6 +106,35 @@ struct DeviceTabView: View {
         .onChange(of: path) { _, newPath in
             if newPath.isEmpty { syncListPolling() }
         }
+    }
+
+    /// 设备页标题行（拆出来降类型检查负担：整块 body 曾把编译器拖到超时）
+    private var deviceHeader: some View {
+        LargeTitle("设备") {
+            HStack(spacing: 8) {
+                circleButton(icon: "magnifyingglass", label: "扫描设备") {
+                    requestScan(filter: nil)
+                }
+                circleButton(icon: "gearshape", label: "设备设置") {
+                    showDeviceSettings = true
+                }
+                circleButton(icon: "doc.text.magnifyingglass", label: "蓝牙日志") {
+                    showBLELogs = true
+                }
+                if ble.isConnected {
+                    // 清除全部蓝牙缓存并断开：忘记连接记忆 + 清空扫描/日志，
+                    // 下次启动不自动回连（危险操作，先确认）
+                    circleButton(icon: "trash", label: "清除缓存并断开", tint: Theme.red) {
+                        showClearAllConfirm = true
+                    }
+                }
+            }
+        }
+    }
+
+    /// 主列表里除两类计量模块外的设备（计量模块合并成单条入口）
+    private var mainKinds: [DeviceKind] {
+        DeviceKind.allCases.filter { $0 != .meterZX && $0 != .meterBlueBabe }
     }
 
     /// 已连接的每一类各自跑自己的 Store（多类可同时轮询）。

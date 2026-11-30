@@ -185,7 +185,7 @@ final class AppUpdateService: ObservableObject {
 
     /// 拉取历史版本清单（辅助内容，失败静默；每次进入更新页都刷新）
     func loadHistory() async {
-        let url = URL(string: serverBaseURL.trimmingCharacters(in: .whitespaces)
+        let url = URL(string: Self.serverBaseURL.trimmingCharacters(in: .whitespaces)
             .appending("/history.json"))
         guard let url else { return }
         do {
@@ -197,7 +197,7 @@ final class AppUpdateService: ObservableObject {
                   data.count <= 512 * 1024 else { return }
             let entries = try JSONDecoder().decode([AppUpdateManifest].self, from: data)
             history = entries
-                .filter(\.isValid)
+                .filter { $0.isValid }
                 .sorted { $0.build > $1.build }
         } catch {
             // 历史列表拉不到不影响检查/下载，静默即可

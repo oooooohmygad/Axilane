@@ -140,7 +140,8 @@ final class MainThreadHangMonitor: @unchecked Sendable {
                 writeReport(lines: reportHeader(
                     title: "主线程疑似卡死（发生时实时记录）",
                     duration: stall,
-                    tail: stackSection() + "\n（若进程随后被系统杀掉，本条就是卡死时的最后状态）"
+                    tail: (stackSection() + ["\n（若进程随后被系统杀掉，本条就是卡死时的最后状态）"])
+                        .joined(separator: "\n")
                 ))
             } else if now - lastOngoingStamp > 10 {
                 // 持续卡死每 10 秒补一条进度 + 最新主线程调用栈（变化才记）
@@ -169,7 +170,7 @@ final class MainThreadHangMonitor: @unchecked Sendable {
 
     /// 从监视线程抓主线程当前调用栈。真卡死 vs 心跳误判靠它一锤定音。
     private func stackSection() -> [String] {
-        let symbols = Thread.main.callStackSymbols
+        let symbols = Thread.callStackSymbols
         guard symbols.count > 1 else {
             return ["主线程调用栈：（不可用）"]
         }
