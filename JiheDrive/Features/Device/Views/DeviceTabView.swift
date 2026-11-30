@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 设备 Tab 入口：未连接先展示设备列表与连接弹窗，连接后按设备类型进入各自专属详情页。
-/// 详情推入时上抛 DeviceDetailActiveKey，主界面隐藏 Tab 栏（二级页面形态）。
+/// 详情推入时用 toolbar 隐藏系统 Tab 栏（二级页面形态）。
 struct DeviceTabView: View {
     @EnvironmentObject private var appearance: AppearanceStore
     @Environment(\.activeMainTab) private var activeMainTab
@@ -70,8 +70,8 @@ struct DeviceTabView: View {
             .animation(nil, value: appearance.resolvedScheme)
             .navigationDestination(for: DeviceKind.self) { kind in
                 detailView(for: kind)
+                    .toolbar(.hidden, for: .tabBar)
             }
-            .preference(key: DeviceDetailActiveKey.self, value: !path.isEmpty)
             .sheet(isPresented: $showScan) {
                 DeviceScanSheet(filter: scanFilter) { device in
                     session.resetServiceAuth()

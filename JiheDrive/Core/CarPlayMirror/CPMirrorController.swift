@@ -185,6 +185,8 @@ final class CPMirrorController: ObservableObject {
         startToken = token
         UIApplication.shared.isIdleTimerDisabled = true
         // 黑屏修复关键：音频会话必须在前台、虚拟 CarPlay 路由被选中之前激活并全程持有。
+        // 保活日志进投屏日志：锁屏断连时能看到「会话类别被改/恢复失败」这类元凶
+        CPKeepAlive.shared.onLog = { [weak self] in self?.appendLog("[保活] \($0)") }
         CPKeepAlive.shared.start()
         DispatchQueue.main.async { [weak self] in
             self?.logs.removeAll(keepingCapacity: true)
