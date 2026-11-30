@@ -144,10 +144,9 @@ struct MirrorView: View {
             .onChange(of: showFullscreen) { _, active in
                 handleFullscreenToggle(active)
             }
-            // 回后台自动切画中画：画面已出且画中画未激活时才启动（已开启
-            // canStartPictureInPictureAutomaticallyFromInline，无需用户手势）。
-            // resignActive 比 scenePhase 更早触发：App 还完全活跃时先把画中画拉起，
-            // 避免后台启动失败导致进程挂起、CarPlay 会话断掉
+            // 回后台自动切画中画：对齐 CarWithin——退后台只登记等待，由系统
+            // Home 手势转场自动从内联画面接管（不主动 startPictureInPicture）。
+            // 全屏页里按 Home 同样生效，不再被 showFullscreen 拦截。
             .onChange(of: scenePhase) { _, phase in
                 handleScenePhase(phase)
             }
@@ -184,14 +183,14 @@ struct MirrorView: View {
         }
     }
 
-    /// 回后台自动画中画
+    /// 回后台自动画中画：登记等待交给系统接管；回前台取消等待
     private func handleScenePhase(_ phase: ScenePhase) {
-        guard phase == .background,
-              controller.phase.isRunning,
-              controller.hasVideo,
-              !controller.isPictureInPictureActive,
-              !showFullscreen else { return }
-        _ = controller.startPictureInPicture()
+        guard controller.phase.isRunning, controller.hasVideo else { return }
+        switch phase {
+        case .background: controller.prepareBackgroundPiP()
+        case .active: controller.returnedToForeground()
+        default: break
+        }
     }
 
     /// Wi-Fi 未连上仪表热点时自动弹设置（启动预检里调用）

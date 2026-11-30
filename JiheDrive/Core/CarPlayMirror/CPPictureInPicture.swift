@@ -37,20 +37,23 @@ final class CPVideoSurface: NSObject {
     func enqueue(pixelBuffer: CVPixelBuffer, frame: Int) {
         guard frame != lastFrame else { return }
         lastFrame = frame
+        // 必须拷贝后再入层：传入的缓冲是 VTDecompressionSession 内部固定池的输出，
+        // 显示层长期扣住不还，池子会被逐帧耗尽、解码停摆——画中画/预览/仪表投屏
+        // 共用同一条解码管线，表现就是「画中画过一会儿连同整条链路一起冻死」。
+        guard let buffer = Self.copyPixelBuffer(pixelBuffer) else { return }
         var sampleBuffer: CMSampleBuffer?
         var format: CMFormatDescription?
         var timing = CMSampleTimingInfo(
             duration: CMTime(value: 1, timescale: 30),
-            presentationTimeStamp: CMTime(seconds: ProcessInfo.processInfo.systemUptime,
-                                          preferredTimescale: 1_000),
+            presentationTimeStamp: CMClockGetTime(CMClockGetHostTimeClock()),
             decodeTimeStamp: .invalid)
         guard CMVideoFormatDescriptionCreateForImageBuffer(
             allocator: kCFAllocatorDefault,
-            imageBuffer: pixelBuffer,
+            imageBuffer: buffer,
             formatDescriptionOut: &format) == noErr, let format else { return }
         let status = CMSampleBufferCreateForImageBuffer(
             allocator: kCFAllocatorDefault,
-            imageBuffer: pixelBuffer,
+            imageBuffer: buffer,
             dataReady: true,
             makeDataReadyCallback: nil,
             refcon: nil,
@@ -68,20 +71,83 @@ final class CPVideoSurface: NSObject {
         lastFrame = -1
         displayLayer.flush()
     }
+
+    /// 逐面拷贝像素缓冲（平面/非平面格式都支持），让解码器缓冲立即归还池子。
+    static func copyPixelBuffer(_ source: CVPixelBuffer) -> CVPixelBuffer? {
+        let width = CVPixelBufferGetWidth(source)
+        let height = CVPixelBufferGetHeight(source)
+        let pixelFormat = CVPixelBufferGetPixelFormatType(source)
+        var buffer: CVPixelBuffer?
+        let attributes: [CFString: Any] = [
+            kCVPixelBufferPixelFormatTypeKey: pixelFormat,
+            kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary,
+        ]
+        guard CVPixelBufferCreate(kCFAllocatorDefault, width, height, pixelFormat,
+                                  attributes as CFDictionary, &buffer) == kCVReturnSuccess,
+              let buffer else { return nil }
+        CVPixelBufferLockBaseAddress(source, .readOnly)
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer {
+            CVPixelBufferUnlockBaseAddress(buffer, [])
+            CVPixelBufferUnlockBaseAddress(source, .readOnly)
+        }
+        let sourcePlanes = CVPixelBufferGetPlaneCount(source)
+        let targetPlanes = CVPixelBufferGetPlaneCount(buffer)
+        if sourcePlanes == 0 || targetPlanes == 0 {
+            guard let src = CVPixelBufferGetBaseAddress(source),
+                  let dst = CVPixelBufferGetBaseAddress(buffer) else { return nil }
+            let srcBPR = CVPixelBufferGetBytesPerRow(source)
+            let dstBPR = CVPixelBufferGetBytesPerRow(buffer)
+            if srcBPR == dstBPR {
+                memcpy(dst, src, srcBPR * height)
+            } else {
+                for row in 0..<height {
+                    memcpy(dst + row * dstBPR, src + row * srcBPR, min(srcBPR, dstBPR))
+                }
+            }
+        } else {
+            for plane in 0..<min(sourcePlanes, targetPlanes) {
+                guard let src = CVPixelBufferGetBaseAddressOfPlane(source, plane),
+                      let dst = CVPixelBufferGetBaseAddressOfPlane(buffer, plane) else { continue }
+                let rows = CVPixelBufferGetHeightOfPlane(source, plane)
+                let srcBPR = CVPixelBufferGetBytesPerRowOfPlane(source, plane)
+                let dstBPR = CVPixelBufferGetBytesPerRowOfPlane(buffer, plane)
+                if srcBPR == dstBPR {
+                    memcpy(dst, src, srcBPR * rows)
+                } else {
+                    for row in 0..<rows {
+                        memcpy(dst + row * dstBPR, src + row * srcBPR, min(srcBPR, dstBPR))
+                    }
+                }
+            }
+        }
+        return buffer
+    }
 }
 
-/// 画中画控制器 + 喂帧循环。必须在用户手势调用栈里调用 start()。
+/// 画中画控制器 + 喂帧循环。手动启动需在用户手势调用栈里调用 start()。
+/// 退后台自动画中画对齐 CarWithin：不主动 startPictureInPicture（那会和系统
+/// Home 手势转场打架，实测失败率高），而是画面就绪后 setAutomatic(true)，
+/// 退后台只 awaitAutomaticStart() 标记等待，由系统从内联画面自动接管。
 final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate {
     let surface = CPVideoSurface()
     private var controller: AVPictureInPictureController?
-    private(set) var isActive = false
+    /// 直接读系统实时状态，避免 delegate 时序漏判导致重复启动
+    var isActive: Bool { controller?.isPictureInPictureActive == true }
+    /// 手动/自动启动后系统尚未落地的窗口期，用于判断后台存续资格
+    private(set) var isStarting = false
     /// 推帧开关：startFeed 后每个新解码帧经 frameAvailable 推入显示层
     private var feeding = false
     /// 合并令牌：主队列里已有待处理推帧时不再排队（去抖，速率跟随解码帧率）
     private var pushPending = false
     /// 就绪观察（对齐 CarWithin CarPlayPictureInPicture：绝不阻塞等待）
     private var possibleObservation: NSKeyValueObservation?
-    private var pendingStart = false
+    /// 手动启动等待系统放行中
+    private var waitingForReadiness = false
+    /// 退后台后等待系统自动开启画中画
+    private var awaitingSystemStart = false
+    /// 是否接受系统回调里的启动（stop 后置 false，防止已停止还会弹窗）
+    private var acceptsStarts = true
     private var startDeadline: DispatchWorkItem?
 
     var onLog: ((String) -> Void)?
@@ -90,6 +156,9 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
     var onMediaCommand: ((_ play: Bool) -> Void)?
     /// 帧来源（推帧时在主队列调用）：返回最新解码帧与递增帧号。
     var frameProvider: (() -> (buffer: CVPixelBuffer, frame: Int)?)?
+
+    /// 退后台能否继续存活（画中画在启动/活跃/等待系统接管任一阶段都算）。
+    var canKeepSessionInBackground: Bool { isStarting || isActive || awaitingSystemStart }
 
     override init() {
         super.init()
@@ -102,13 +171,11 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
             playbackDelegate: self)
         let controller = AVPictureInPictureController(contentSource: source)
         controller.requiresLinearPlayback = true
-        // 允许回后台时自动从内联画面切画中画（无需用户手势）
-        controller.canStartPictureInPictureAutomaticallyFromInline = true
         controller.delegate = self
         self.controller = controller
         // 就绪即驱动挂起的启动请求（系统允许 / 首帧渲染两个时机都监听）
         possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, _ in
-            DispatchQueue.main.async { [weak self] in self?.startIfReady() }
+            DispatchQueue.main.async { [weak self] in self?.sourceMayBeReady() }
         }
         if #available(iOS 17.4, *) {
             NotificationCenter.default.addObserver(self, selector: #selector(displayReadinessChanged),
@@ -117,21 +184,55 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
     }
 
     @objc private func displayReadinessChanged() {
-        DispatchQueue.main.async { [weak self] in self?.startIfReady() }
+        DispatchQueue.main.async { [weak self] in self?.sourceMayBeReady() }
     }
 
-    private func startIfReady() {
-        guard pendingStart, let controller, controller.isPictureInPicturePossible else { return }
-        pendingStart = false
+    // MARK: - 自动画中画（对齐 CarWithin）
+
+    /// 动态开关「回后台自动从内联画面切画中画」。开启前先备好音频会话——
+    /// 没有播放类会话，系统转场时即使放行也会立刻回收。
+    func setAutomatic(_ enabled: Bool) {
+        if enabled { acceptsStarts = true }
+        guard let controller,
+              controller.canStartPictureInPictureAutomaticallyFromInline != enabled else { return }
+        if enabled { prepareAudioSession() }
+        controller.canStartPictureInPictureAutomaticallyFromInline = enabled
+    }
+
+    /// 退后台时调用：只登记等待，绝不主动 startPictureInPicture——
+    /// iOS 自己拥有 Home 手势转场，由系统从内联画面自动启动。
+    func awaitAutomaticStart() {
+        guard let controller,
+              controller.canStartPictureInPictureAutomaticallyFromInline,
+              !isStarting, !isActive, !awaitingSystemStart,
+              surface.hasPicture else { return }
+        waitingForReadiness = false
+        awaitingSystemStart = true
+        setStartDeadline(after: 4, message: "iOS 未自动开启画中画（检查系统 设置 → 通用 → 画中画）")
+    }
+
+    /// 回前台时调用：取消等待系统自动启动的标记。
+    func returnedToForeground() {
+        guard awaitingSystemStart else { return }
+        awaitingSystemStart = false
         cancelStartDeadline()
+    }
+
+    /// 系统允许且画面就绪时真正发起启动（仅前台；后台发起会被拒）。
+    private func sourceMayBeReady() {
+        guard waitingForReadiness, let controller, controller.isPictureInPicturePossible,
+              UIApplication.shared.applicationState == .active else { return }
+        waitingForReadiness = false
+        isStarting = true
+        setStartDeadline(after: 4, message: "系统画中画 4 秒内没有启动")
         controller.startPictureInPicture()
     }
 
     private func setStartDeadline(after delay: TimeInterval, message: String) {
         cancelStartDeadline()
         let work = DispatchWorkItem { [weak self] in
-            guard let self, self.pendingStart else { return }
-            self.pendingStart = false
+            guard let self, !self.isActive else { return }
+            self.clearStartState()
             self.onLog?(message)
         }
         startDeadline = work
@@ -142,6 +243,15 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
         startDeadline?.cancel()
         startDeadline = nil
     }
+
+    private func clearStartState() {
+        waitingForReadiness = false
+        awaitingSystemStart = false
+        isStarting = false
+        cancelStartDeadline()
+    }
+
+    // MARK: - 喂帧
 
     /// 有解码画面后开启推帧（画中画就绪的前提）。
     /// 不用 CADisplayLink：回后台主线程 runloop 挂起、display link 停摆，画面冻结——
@@ -171,36 +281,41 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
         }
     }
 
-    /// 启动画中画悬浮窗（返回是否已接受请求）。
-    /// 就绪时立即启动；未就绪挂起请求由 KVO/就绪通知驱动，绝不阻塞主线程——
-    /// 之前主线程 run loop 自旋 2 秒等就绪，切后台时与系统转场叠加直接卡死数秒。
+    // MARK: - 手动启动 / 停止
+
+    /// 启动画中画悬浮窗（需在用户手势里调用）。就绪时立即启动；
+    /// 未就绪挂起请求由 KVO/就绪通知驱动，绝不阻塞主线程。
+    @discardableResult
     func start() -> Bool {
-        guard let controller else {
+        guard controller != nil else {
             onLog?("此系统不支持画中画")
             return false
         }
+        guard !isActive, !isStarting, !waitingForReadiness else { return true }
+        acceptsStarts = true
         prepareAudioSession()
-        if controller.isPictureInPicturePossible {
-            controller.startPictureInPicture()
-            return true
-        }
-        pendingStart = true
+        waitingForReadiness = true
         setStartDeadline(after: 6, message: "画中画未就绪：系统尚未允许启动或首帧未渲染")
+        sourceMayBeReady()
         return true
     }
 
     func stop() {
-        pendingStart = false
-        cancelStartDeadline()
+        acceptsStarts = false
+        setAutomatic(false)
+        clearStartState()
         controller?.stopPictureInPicture()
         stopFeed()
         surface.reset()
     }
 
     /// 无声也要有播放类音频会话，画中画才能在离开 App 后保持。
+    /// 类别已是 playback 时不重设（避免打断 CPKeepAlive 已建立的会话配置）。
     private func prepareAudioSession() {
         let session = AVAudioSession.sharedInstance()
-        try? session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+        if session.category != .playback {
+            try? session.setCategory(.playback, mode: .moviePlayback, options: [.mixWithOthers])
+        }
         try? session.setActive(true)
     }
 
@@ -235,11 +350,32 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
 
 extension CPPictureInPicture: AVPictureInPictureControllerDelegate {
     func pictureInPictureControllerWillStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        isActive = true
+        guard acceptsStarts else { return }
+        waitingForReadiness = false
+        awaitingSystemStart = false
+        isStarting = true
+        setStartDeadline(after: 4, message: "系统画中画 4 秒内没有启动")
+    }
+
+    func pictureInPictureControllerDidStartPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
+        clearStartState()
+        guard acceptsStarts else {
+            pictureInPictureController.stopPictureInPicture()
+            return
+        }
+        onLog?("系统画中画已开启")
+    }
+
+    func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
+                                    failedToStartPictureInPictureWithError error: Error) {
+        clearStartState()
+        guard acceptsStarts else { return }
+        onLog?("系统画中画启动失败：\(error.localizedDescription)")
     }
 
     func pictureInPictureControllerDidStopPictureInPicture(_ pictureInPictureController: AVPictureInPictureController) {
-        isActive = false
+        clearStartState()
+        guard acceptsStarts else { return }
         onStopped?()
     }
 }

@@ -257,6 +257,8 @@ final class CPMirrorController: ObservableObject {
                 self.localVideoReceived = true
                 self.hasVideo = true
                 self.pip.startFeed()
+                // 画面就绪即允许系统回后台时自动切画中画（先备好音频会话再开自动）
+                self.pip.setAutomatic(true)
                 self.appendLog("已收到 CarPlay 视频，本地预览与触控可用")
                 self.setPhase(.localStreaming)
                 // 兜底：引导已死/晚连/重连场景下 .controlConnected 可能不会再来，
@@ -844,6 +846,21 @@ final class CPMirrorController: ObservableObject {
 
     /// 画中画是否已激活（回后台自动启动前先查重）。
     var isPictureInPictureActive: Bool { pip.isActive }
+
+    /// 退后台准备自动画中画（对齐 CarWithin）：不主动 startPictureInPicture——
+    /// 那会和系统 Home 手势转场打架，实测「回后台不弹画中画」的根源之一；
+    /// 只标记等待，由系统从内联画面自动接管。全屏页里按 Home 同样生效。
+    func prepareBackgroundPiP() {
+        guard phase.isRunning, hasVideo else { return }
+        pipWanted = true
+        pip.setAutomatic(true)
+        pip.awaitAutomaticStart()
+    }
+
+    /// 回前台：取消等待系统自动启动的标记。
+    func returnedToForeground() {
+        pip.returnedToForeground()
+    }
 
     /// 显示层/转码器需要重新同步时，请系统立即编码一个关键帧。
     func requestKeyFrame() { receiver?.requestKeyFrame() }
