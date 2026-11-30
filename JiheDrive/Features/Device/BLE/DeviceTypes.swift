@@ -109,7 +109,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     /// iOS 端 CBAdvertisementDataManufacturerDataKey 已把厂商 ID 拆出，
     /// 拿到的 data 通常直接以 9013... 开头；两种形态都兼容。
     static func classify(manufacturerData: Data?) -> DeviceKind? {
-        guard let data = data, data.count >= 2 else { return nil }
+        guard let data = manufacturerData, data.count >= 2 else { return nil }
         let bytes = [UInt8](data)
         let offset = (bytes[0] == 0xFF && bytes[1] == 0xFF) ? 2 : 0
         guard bytes.count >= offset + 2 else { return nil }

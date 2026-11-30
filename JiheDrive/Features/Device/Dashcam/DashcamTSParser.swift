@@ -43,8 +43,7 @@ final class DashcamTSParser {
 
     /// 流结束：冲出最后一个未收尾的访问单元
     func finish() -> [AccessUnit] {
-        let result = flushPending()
-        return result
+        flushPending().map { [$0] } ?? []
     }
 
     func reset() {
@@ -82,7 +81,7 @@ final class DashcamTSParser {
             }
             let flushed = flushPending()
             if videoPID == nil { videoPID = pid }
-            pendingPTS = Self.parsePTS(payload) ?? pendingPTS
+            if let pts = Self.parsePTS(payload) { pendingPTS = Double(pts) }
             let headerLength = Int(payload[8])
             let dataStart = 9 + headerLength
             if dataStart < payload.count {
@@ -297,13 +296,19 @@ final class DashcamTSPlayback: ObservableObject {
             var parser = DashcamTSParser()
             var anchorPTS: Double?
             var lastShownSecond = -1
-            for try await chunk in bytes {
+            // URLSession.bytes 逐字节吐 UInt8，攒成 Data 后再按 188 包切片
+            var chunkBuf = Data()
+            for try await byte in bytes {
                 // 暂停 = 停止读取（TCP 背压让设备停发）；时间锚点在恢复时由 togglePause 平移
                 while paused, !Task.isCancelled {
                     try await Task.sleep(nanoseconds: 120_000_000)
                 }
                 if Task.isCancelled { return }
-                for au in parser.feed(chunk) {
+                chunkBuf.append(byte)
+                guard chunkBuf.count >= 188 * 16 else { continue }
+                let aus = parser.feed(chunkBuf)
+                chunkBuf.removeAll(keepingCapacity: true)
+                for au in aus {
                     if anchorPTS == nil {
                         anchorPTS = au.ptsSeconds
                         wallStart = Date()
@@ -324,6 +329,11 @@ final class DashcamTSPlayback: ObservableObject {
                     }
                 }
                 if Task.isCancelled { return }
+            }
+            if !chunkBuf.isEmpty {
+                for au in parser.feed(chunkBuf) {
+                    decoder.feed(annexB: au.annexB)
+                }
             }
             for au in parser.finish() {
                 decoder.feed(annexB: au.annexB)

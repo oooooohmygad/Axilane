@@ -537,9 +537,9 @@ struct DashcamDownloadPlayer: View {
             let handle = try FileHandle(forWritingTo: target)
             defer { try? handle.close() }
             var received: Int64 = 0
-            for try await chunk in bytes {
-                try handle.write(contentsOf: chunk)
-                received += Int64(chunk.count)
+            for try await byte in bytes {
+                try handle.write(contentsOf: [byte])
+                received += 1
                 if total > 0 { progress = Double(received) / Double(total) }
             }
             localURL = target
