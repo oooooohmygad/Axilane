@@ -147,8 +147,8 @@ struct JiheDriveWidgetEntryView: View {
                     progress
                         .frame(maxWidth: 128)
                     if snap.charging {
-                        // 充电时以两行折线（电流/功率）替代「充电中」文字
-                        electricalSparkRow
+                        // 充电时显示「充电中 + 电流/功率」单行胶囊（替代旧折线，不再挤爆高度）
+                        chargingStatusRow(showBadge: true)
                     }
                     Spacer(minLength: 4)
                     controlBar
@@ -264,7 +264,10 @@ struct JiheDriveWidgetEntryView: View {
                             .monospacedDigit()
                     }
                     progress
-                    electricalSparkRow
+                    if snap.charging {
+                        // large 头部 SOC 行已有「充电中」胶囊，这里只补电流/功率数据
+                        chargingStatusRow(showBadge: false)
+                    }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -439,66 +442,44 @@ struct JiheDriveWidgetEntryView: View {
         return Color(uiColor: .systemBlue)
     }
 
-    /// 电量进度条下面的两段装饰折线（电流/功率），右边跟着实时数值。
-    /// 没有历史采样数据，波形是固定形状的"假"曲线，只做视觉占位
-    private var electricalSparkRow: some View {
-        VStack(spacing: 5) {
-            sparkCell(
-                label: "电流",
-                value: snap.chargeCurrentText.isEmpty ? "--" : snap.chargeCurrentText,
-                color: Color(hex: 0x3B82F6),
-                phase: 0
-            )
-            sparkCell(
-                label: "功率",
-                value: snap.chargePowerText.isEmpty ? "--" : snap.chargePowerText,
-                color: Color(hex: 0xF59E0B),
-                phase: 1.7
-            )
+    /// 充电状态行：「⚡充电中」徽标 + 电流/功率数据胶囊，单行紧凑不挤占版面。
+    /// （替代旧版两行装饰折线：那是没有采样数据的假曲线，还把 medium 高度撑爆）
+    /// - showBadge: medium 用 true（行内带充电中徽标）；large 头部已有充电中胶囊，传 false
+    private func chargingStatusRow(showBadge: Bool) -> some View {
+        HStack(spacing: 5) {
+            if showBadge {
+                Text("充电中")
+                    .font(.system(size: 9, weight: .heavy))
+                    .foregroundStyle(Color(hex: 0x166534))
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color(hex: 0xDCFCE7)))
+            }
+            statChip(label: "电流", value: snap.chargeCurrentText, color: Color(hex: 0x3B82F6))
+            statChip(label: "功率", value: snap.chargePowerText, color: Color(hex: 0xF59E0B))
         }
         .padding(.top, 2)
     }
 
-    private func sparkCell(label: String, value: String, color: Color, phase: Double) -> some View {
-        HStack(spacing: 6) {
-            Canvas { context, size in
-                var path = Path()
-                let steps = 28
-                for i in 0...steps {
-                    let t = Double(i) / Double(steps)
-                    // 中间隆起的包络 + 两三个起伏：像一段真实采样的小曲线
-                    let envelope = sin(t * .pi) * 0.38
-                    let wave = sin(t * .pi * 3.2 + phase) * 0.30
-                    let y = size.height * CGFloat(0.66 - (envelope + wave))
-                    let x = size.width * CGFloat(t)
-                    if i == 0 {
-                        path.move(to: CGPoint(x: x, y: y))
-                    } else {
-                        path.addLine(to: CGPoint(x: x, y: y))
-                    }
-                }
-                context.stroke(
-                    path,
-                    with: .color(color.opacity(snap.charging ? 0.95 : 0.45)),
-                    style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
-                )
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 13)
-
-            VStack(alignment: .leading, spacing: 0) {
-                Text(label)
-                    .font(.system(size: 8, weight: .medium))
-                    .foregroundStyle(Color(hex: 0x9AA4B2))
-                Text(value)
-                    .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0x334155))
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(width: 52, alignment: .leading)
+    /// 实时数据胶囊：彩色小圆点 + 标签 + 数值
+    private func statChip(label: String, value: String, color: Color) -> some View {
+        HStack(spacing: 3) {
+            Circle()
+                .fill(color)
+                .frame(width: 5, height: 5)
+            Text(label)
+                .font(.system(size: 8, weight: .medium))
+                .foregroundStyle(Color(hex: 0x9AA4B2))
+            Text(value.isEmpty ? "--" : value)
+                .font(.system(size: 10, weight: .semibold))
+                .foregroundStyle(Color(hex: 0x334155))
+                .monospacedDigit()
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
         }
+        .padding(.horizontal, 6)
+        .padding(.vertical, 3)
+        .background(Capsule().fill(Color(hex: 0xF1F5F9)))
     }
 
     private var controlBar: some View {
