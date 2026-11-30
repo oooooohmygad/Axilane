@@ -263,6 +263,8 @@ struct BMSDetailView: View {
 
     @ViewBuilder
     private var statusBar: some View {
+        // 数组先取一次当快照：panel 是计算属性，ForEach 里再用下标取会拿到另一份数据
+        let entries = alarmEntries
         if source.isMeter {
             AppleCard(padding: 12) {
                 HStack(spacing: 8) {
@@ -275,7 +277,7 @@ struct BMSDetailView: View {
                     Spacer(minLength: 0)
                 }
             }
-        } else if alarmEntries.isEmpty {
+        } else if entries.isEmpty {
             AppleCard(padding: 12) {
                 HStack(spacing: 8) {
                     Image(systemName: "checkmark.shield.fill")
@@ -293,8 +295,8 @@ struct BMSDetailView: View {
                     Text("告警信息")
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Theme.label)
-                    ForEach(alarmEntries.indices, id: \.self) { index in
-                        alarmBar(alarmEntries[index].text, critical: alarmEntries[index].critical)
+                    ForEach(entries.indices, id: \.self) { index in
+                        alarmBar(entries[index].text, critical: entries[index].critical)
                     }
                 }
             }
@@ -671,7 +673,8 @@ struct BMSDetailView: View {
     // MARK: - 「更多」弹窗（计量模块：参数 + 专属操作入口）
 
     private var moreSheet: some View {
-        NavigationStack {
+        let extras = panel.extras
+        return NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 14) {
                     AppleCard(padding: 14) {
@@ -679,19 +682,19 @@ struct BMSDetailView: View {
                             Text("模块参数")
                                 .font(Theme.headline)
                                 .foregroundStyle(Theme.label)
-                            ForEach(panel.extras.indices, id: \.self) { index in
+                            ForEach(extras.indices, id: \.self) { index in
                                 HStack(alignment: .top, spacing: 10) {
-                                    Text(panel.extras[index].0)
+                                    Text(extras[index].0)
                                         .font(.system(size: 13))
                                         .foregroundStyle(Theme.secondary)
                                     Spacer(minLength: 8)
-                                    Text(panel.extras[index].1)
+                                    Text(extras[index].1)
                                         .font(.system(size: 13, weight: .semibold))
                                         .foregroundStyle(Theme.label)
                                         .multilineTextAlignment(.trailing)
                                 }
                             }
-                            if panel.extras.isEmpty {
+                            if extras.isEmpty {
                                 Text(connected ? "等待模块上报参数…" : "连接模块后显示参数")
                                     .font(Theme.caption)
                                     .foregroundStyle(Theme.tertiary)

@@ -76,34 +76,26 @@ struct MainTabView: View {
                 .frame(width: w, height: geo.size.height, alignment: .topLeading)
                 .clipShape(HorizontalClip())
                 .contentShape(Rectangle())
-                // 全页横滑翻页：与页面内部手势并行，方向锁决定归属；
-                // 车辆页上半（3D 车模）不响应，边缘热区兜底
-                .simultaneousGesture(pageDrag(width: w, canStart: { start in
-                    if start.x < 28 || start.x > w - 28 { return true }
-                    if tab == .mirror {
-                        // CarPlay 预览占满本页：横滑全部交给预览的触控转发，
-                        // 翻页只走左右边缘热区，否则滑预览就把主界面切页了
-                        return false
-                    }
-                    if tab == .vehicle {
-                        return start.y > geo.size.height * 0.56
-                    }
-                    return true
-                }))
-
-                // 左右边缘热区翻页：与全页手势并行，边缘起手永远允许翻页
-                HStack(spacing: 0) {
-                    Color.clear
-                        .frame(width: 28)
-                        .contentShape(Rectangle())
-                        .gesture(pageDrag(width: w))
-                    Spacer(minLength: 0)
-                    Color.clear
-                        .frame(width: 28)
-                        .contentShape(Rectangle())
-                        .gesture(pageDrag(width: w))
-                }
-                .allowsHitTesting(true)
+                // 全页横滑翻页：唯一的手势来源。
+                // 早先这里还并行挂了一层「左右 28pt 边缘热区」做兜底，
+                // 结果是同一根手指同时驱动两个 pageDrag——热区面板还压进了
+                // 预览卡片的边缘（卡片离屏只有 8pt），既会把车机触控误判成翻页，
+                // 又会在两个手势各自结束时连翻两页。热区已删除：
+                // 边缘起手由下面 canStart 的第一个条件覆盖，不需要第二份手势。
+                //
+                // CarPlay 页（mirror）整页就是一块可操作画面，横滑属于车机触控，
+                // 不参与翻页（`including: .none` 连识别器都不挂，避免和预览的
+                // pan 抢仲裁）；该页切页走底部悬浮 Tab。
+                .simultaneousGesture(
+                    pageDrag(width: w, canStart: { start in
+                        if start.x < 28 || start.x > w - 28 { return true }
+                        if tab == .vehicle {
+                            return start.y > geo.size.height * 0.56
+                        }
+                        return true
+                    }),
+                    including: (tab == .mirror || detailActive) ? .none : .all
+                )
 
                 // 详情页推入时 Tab 栏收起，详情页获得完整的二级页面视口
                 if !detailActive {
@@ -115,6 +107,14 @@ struct MainTabView: View {
         }
         .environment(\.activeMainTab, tab)
         .onPreferenceChange(DeviceDetailActiveKey.self) { active in
+            // 手势被临时摘掉（进详情 / 切到 CarPlay 页）时 onEnded 不会来，
+            // 状态必须在这里收尾，否则 isDragging 卡住会让后续翻页永远没有动画、
+            // dragOffset 卡住会让页面整体错位
+            if active {
+                panAxis = nil
+                isDragging = false
+                dragOffset = 0
+            }
             withAnimation(Motion.page) { detailActive = active }
         }
         .sensoryFeedback(.selection, trigger: tab)
@@ -157,7 +157,9 @@ struct MainTabView: View {
     }
 
     private func pageDrag(width: CGFloat, canStart: @escaping (CGPoint) -> Bool = { _ in true }) -> some Gesture {
-        DragGesture(minimumDistance: 12, coordinateSpace: .local)
+        // 起手门槛 18pt：12pt 太浅，手指刚压下带一点横向抖动就进入翻页，
+        // 观感像「轻轻一碰就飞页」；18pt 与系统返回手势同一量级。
+        DragGesture(minimumDistance: 18, coordinateSpace: .local)
             .onChanged { value in
                 // 详情页里横滑属于系统返回手势，主界面不再抢
                 guard !detailActive else { return }
@@ -166,13 +168,15 @@ struct MainTabView: View {
 
                 // 方向锁：只判一次。水平要明显强于纵向，否则整段交给页面内 ScrollView。
                 if panAxis == nil {
-                    guard abs(dx) > 12 || abs(dy) > 12 else { return }
+                    guard abs(dx) > 18 || abs(dy) > 18 else { return }
                     // 起手点白名单：车辆页上半是 3D 车模拖拽区，不从中间起手翻页
                     if !canStart(value.startLocation) {
                         panAxis = .vertical
                         return
                     }
-                    if abs(dx) > abs(dy) * 1.6 {
+                    // 1.8 倍：斜着滑的时候宁可判成纵向（不翻页），
+                    // 也不要把「滑一下画面」当成翻页。
+                    if abs(dx) > abs(dy) * 1.8 {
                         panAxis = .horizontal
                         isDragging = true
                     } else {
@@ -204,7 +208,9 @@ struct MainTabView: View {
                 let dx = value.translation.width
                 let projected = value.predictedEndTranslation.width
                 let delta = abs(projected) > abs(dx) ? projected : dx
-                let threshold = width * 0.2
+                // 翻页阈值 0.22 屏宽（≈86pt）：0.2 时半程就判过页，
+                // 快速轻扫容易一划就过；抬高后需要更明确的意图。
+                let threshold = max(width * 0.22, 72)
 
                 var target = index
                 if delta < -threshold {

@@ -12,7 +12,9 @@ final class DashcamSettingsStore: ObservableObject {
         let label: String
         var value: String
         var id: String { key }
-        var isBool: Bool { value == "0" || value == "1" }
+        /// 只有已知布尔键才渲染成开关，避免 rec_resolution 这类 0/1 数值误判
+        var isBool: Bool { Self.boolKeys.contains(key) && (value == "0" || value == "1") }
+        static let boolKeys: Set<String> = ["watermark", "audio", "mic", "wdr", "logo"]
     }
 
     @Published private(set) var rows: [ParamRow] = []
@@ -34,15 +36,19 @@ final class DashcamSettingsStore: ObservableObject {
         ("record_time", "循环录像时间"),
         ("cycletime", "循环录像时间"),
         ("loop_time", "循环录像时间"),
+        ("rec_time", "循环录像时间"),
+        ("rec_duration", "循环录像时间"),
         ("quality", "录像质量"),
         ("resolution", "录像质量"),
         ("video_resolution", "录像质量"),
+        ("rec_resolution", "录像质量"),
         ("gsensor", "碰撞感应"),
         ("g_sensor", "碰撞感应"),
         ("gsensor_level", "碰撞感应"),
         ("audio", "录音"),
         ("mic", "麦克风"),
         ("wdr", "宽动态 WDR"),
+        ("switchcam", "前后摄像头"),
         ("language", "语言"),
         ("time_zone", "时区"),
         ("wifi_passwd", "WiFi 密码"),
@@ -62,11 +68,15 @@ final class DashcamSettingsStore: ObservableObject {
         if isQz {
             let (ok, text) = await store.rawGet("/app/getparamvalue?param=all")
             guard ok, let data = text.data(using: .utf8),
-                  let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+                  var object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
                 message = ok ? "参数接口返回格式异常" : "参数读取失败：\(text)"
                 if rows.isEmpty { rows = [] }
                 return
             }
+            // Qz 响应外层是 {"result":0,"info":{…真参数…}}：
+            // 拆掉 result，展开 info 当参数表（之前没拆包，info/result 被当成参数显示了）
+            if let info = object["info"] as? [String: Any] { object = info }
+            object.removeValue(forKey: "result")
             var result: [ParamRow] = []
             // 已知键排前，显示中文
             for (key, label) in Self.knownLabels {

@@ -220,6 +220,7 @@ final class AppUpdateService: ObservableObject {
     func cancelDownload() {
         downloadTask?.cancel()
         downloadTask = nil
+        AppUpdateDownloader.shared.cancel()
         if case .downloading = phase {
             phase = pendingManifest.map { Phase.available($0) } ?? .idle
         }
@@ -232,88 +233,63 @@ final class AppUpdateService: ObservableObject {
         phase = .available(manifest)
     }
 
+    /// 后台可续的下载：切后台/锁屏也继续下，下完再统一校验 + 落盘
     private func performDownload(url: URL, manifest: AppUpdateManifest) async {
-        let tmp = FileManager.default.temporaryDirectory
-            .appendingPathComponent("JiheDrive-update-\(manifest.build).ipa")
         do {
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
-                                     timeoutInterval: 60)
-            request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
-            let (bytes, response) = try await URLSession.shared.bytes(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                throw AppUpdateError.invalid("下载响应异常")
-            }
-            guard http.statusCode == 200 else {
-                throw AppUpdateError.invalid("服务器返回 \(http.statusCode)，请稍后重试")
-            }
-            try? FileManager.default.removeItem(at: tmp)
-            FileManager.default.createFile(atPath: tmp.path, contents: nil)
-            let handle = try FileHandle(forWritingTo: tmp)
-            defer { try? handle.close() }
-
-            var digest = SHA256()
-            var received: Int64 = 0
-            var buffer = Data()
-            buffer.reserveCapacity(1 << 20)
-            var lastReport = Date()
-            var magicChecked = false
-            for try await byte in bytes {
-                if Task.isCancelled {
-                    try? FileManager.default.removeItem(at: tmp)
-                    return
-                }
-                buffer.append(byte)
-                guard buffer.count >= 1 << 20 else { continue }
-                if !magicChecked {
-                    guard buffer.starts(with: [0x50, 0x4B, 0x03, 0x04]) else {
-                        throw AppUpdateError.invalid("文件不是有效的 IPA 包")
-                    }
-                    magicChecked = true
-                }
-                digest.update(data: buffer)
-                received += Int64(buffer.count)
-                handle.write(buffer)
-                buffer.removeAll(keepingCapacity: true)
-                let now = Date()
-                if now.timeIntervalSince(lastReport) >= 0.1 {
-                    lastReport = now
-                    phase = .downloading(progress: manifest.size > 0 ? min(1, Double(received) / Double(manifest.size)) : 0,
-                                         received: received, total: manifest.size)
+            let file = try await AppUpdateDownloader.shared.download(url: url) { [weak self] received, total in
+                let expected = total > 0 ? total : manifest.size
+                Task { @MainActor in
+                    guard let self, case .downloading = self.phase else { return }
+                    self.phase = .downloading(
+                        progress: expected > 0 ? min(1, Double(received) / Double(expected)) : 0,
+                        received: received,
+                        total: expected)
                 }
             }
-            if !buffer.isEmpty {
-                if !magicChecked {
-                    guard buffer.starts(with: [0x50, 0x4B, 0x03, 0x04]) else {
-                        throw AppUpdateError.invalid("文件不是有效的 IPA 包")
-                    }
-                }
-                digest.update(data: buffer)
-                received += Int64(buffer.count)
-                handle.write(buffer)
-            }
-            guard received == manifest.size else {
-                try? FileManager.default.removeItem(at: tmp)
-                throw AppUpdateError.sizeMismatch
-            }
-            let actual = digest.finalize().map { String(format: "%02x", $0) }.joined()
-            guard actual == manifest.sha256 else {
-                try? FileManager.default.removeItem(at: tmp)
-                throw AppUpdateError.checksum
-            }
-            // 落到 Documents/updates，分享面板与「文件」App 都能取到
-            let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-                .appendingPathComponent("updates", isDirectory: true)
-            try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-            let target = dir.appendingPathComponent(manifest.ipaName)
-            try? FileManager.default.removeItem(at: target)
-            try FileManager.default.moveItem(at: tmp, to: target)
+            let target = try await Task.detached(priority: .utility) {
+                try Self.verifyAndStore(file, manifest: manifest)
+            }.value
             phase = .downloaded(fileURL: target, manifest: manifest)
         } catch is CancellationError {
-            try? FileManager.default.removeItem(at: tmp)
+            phase = pendingManifest.map { Phase.available($0) } ?? .idle
         } catch {
-            try? FileManager.default.removeItem(at: tmp)
             phase = .failed(error.localizedDescription)
         }
+    }
+
+    /// 三重校验：ZIP 头 / 字节数 / SHA-256，通过后才落到 Documents/updates
+    nonisolated private static func verifyAndStore(_ file: URL,
+                                                   manifest: AppUpdateManifest) throws -> URL {
+        defer { try? FileManager.default.removeItem(at: file) }
+        let handle = try FileHandle(forReadingFrom: file)
+        defer { try? handle.close() }
+        var digest = SHA256()
+        var total: Int64 = 0
+        var magicChecked = false
+        while true {
+            let chunk = try handle.read(upToCount: 1 << 20) ?? Data()
+            if chunk.isEmpty { break }
+            if !magicChecked {
+                guard chunk.starts(with: [0x50, 0x4B, 0x03, 0x04]) else {
+                    throw AppUpdateError.invalid("文件不是有效的 IPA 包")
+                }
+                magicChecked = true
+            }
+            digest.update(data: chunk)
+            total += Int64(chunk.count)
+        }
+        guard magicChecked else { throw AppUpdateError.invalid("下载内容为空") }
+        guard total == manifest.size else { throw AppUpdateError.sizeMismatch }
+        let actual = digest.finalize().map { String(format: "%02x", $0) }.joined()
+        guard actual == manifest.sha256 else { throw AppUpdateError.checksum }
+        // 落到 Documents/updates，分享面板与「文件」App 都能取到
+        let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+            .appendingPathComponent("updates", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let target = dir.appendingPathComponent(manifest.ipaName)
+        try? FileManager.default.removeItem(at: target)
+        try FileManager.default.moveItem(at: file, to: target)
+        return target
     }
 }
 

@@ -2,11 +2,13 @@ import SwiftUI
 import AVKit
 
 /// 记录仪回放页（参考官方「设备文件」）：
-/// 文件列表（Qz: /app/getfilelist JSON / Ly: CGI 3015）→ HTTP 直链流播（AVPlayer）+ 删除。
-/// 下载直链形如 http://<host>/Novatek/Movie/xxx.mp4（逆向报告第五节）。
+/// 文件列表（Qz: /app/getfilelist JSON / Ly: CGI 3015）→ 网格缩略图布局 +
+/// 分类筛选（全部/视频/照片/紧急）。点开：.ts 走自研 TS 解封装回放，
+/// .mp4/.mov 下载后 AVPlayer，照片直接预览并可存相册。
 struct DashcamFileItem: Identifiable, Hashable {
     let name: String
     let path: String
+    var folder: String = "loop"
 
     var id: String { path }
 
@@ -15,6 +17,9 @@ struct DashcamFileItem: Identifiable, Hashable {
         return lower.hasSuffix(".jpg") || lower.hasSuffix(".jpeg")
     }
 
+    /// 紧急/碰撞录像（event / emr 目录）
+    var isEmergency: Bool { folder == "event" || folder == "emr" }
+
     @MainActor
     var streamURL: URL? {
         if path.lowercased().hasPrefix("http") { return URL(string: path) }
@@ -22,6 +27,22 @@ struct DashcamFileItem: Identifiable, Hashable {
         let host = DashcamStore.shared.host
         guard !host.isEmpty else { return nil }
         return URL(string: "http://\(host)/\(clean)")
+    }
+}
+
+enum DashcamFileFilter: String, CaseIterable {
+    case all = "全部"
+    case video = "视频"
+    case photo = "照片"
+    case emergency = "紧急"
+
+    func matches(_ item: DashcamFileItem) -> Bool {
+        switch self {
+        case .all: return true
+        case .video: return !item.isPhoto
+        case .photo: return item.isPhoto
+        case .emergency: return item.isEmergency
+        }
     }
 }
 
@@ -41,7 +62,7 @@ final class DashcamFilesStore: ObservableObject {
         loading = true
         message = ""
         defer { loading = false }
-        var text = ""
+        var collected: [(path: String, folder: String)] = []
         if store.scheme == "Qz", !store.host.isEmpty {
             // 官方 ready2RemoteFile 序列：停录像 → 进回放模式，列表才有效
             _ = await store.rawPost("/app/setparamvalue?param=rec&value=0")
@@ -49,30 +70,43 @@ final class DashcamFilesStore: ObservableObject {
             // 官方分类：loop=循环录像 event=紧急 emr=碰撞；photo 兜底
             for folder in ["loop", "event", "emr", "photo"] {
                 let (ok, body) = await store.rawGet("/app/getfilelist?folder=\(folder)&start=0&end=99999")
-                if ok { text += "\n" + body }
+                if ok {
+                    for path in Self.parsePaths(from: body) {
+                        collected.append((path, folder))
+                    }
+                }
             }
             // 官方 leaveRemoteFile：退出回放与录像模式（回直播时 startLive 会重新 enterrecorder）
             _ = await store.rawPost("/app/playback?param=exit")
             _ = await store.rawPost("/app/exitrecorder")
         } else {
             let (res, status) = await store.send(3015)
-            text = res.raw
             if !res.ok, res.raw.isEmpty {
                 message = "文件列表获取失败（HTTP=\(status)）"
             }
+            for path in Self.parsePaths(from: res.raw) {
+                collected.append((path, "loop"))
+            }
         }
-        items = Self.parseItems(from: text)
+        // 去重：同名文件可能出现在多个目录，按路径唯一
+        var seen = Set<String>()
+        items = collected
+            .filter { seen.insert($0.path).inserted }
+            .map { path, folder in
+                DashcamFileItem(name: path.split(separator: "/").last.map(String.init) ?? path,
+                                path: path, folder: folder)
+            }
+            .sorted { $0.name > $1.name }
         if items.isEmpty, message.isEmpty {
             message = store.isConnected ? "未在 SD 卡上找到视频/照片文件" : "未连接记录仪"
         }
     }
 
-    static func parseItems(from text: String) -> [DashcamFileItem] {
+    static func parsePaths(from text: String) -> [String] {
         guard let regex = mediaPattern else { return [] }
         let range = NSRange(text.startIndex..., in: text)
         let matches = regex.matches(in: text, options: [], range: range)
-        var seen = Set<String>()
-        var results: [DashcamFileItem] = []
+        var results: [String] = []
         for match in matches {
             guard let matchRange = Range(match.range, in: text) else { continue }
             let raw = String(text[matchRange])
@@ -83,13 +117,9 @@ final class DashcamFilesStore: ObservableObject {
                 if let slash = path.firstIndex(of: "/") { path = String(path[slash...]) }
             }
             path = path.trimmingCharacters(in: CharacterSet(charactersIn: "\"' \t\\"))
-            let name = path.split(separator: "/").last.map(String.init) ?? path
-            guard !name.isEmpty, !seen.contains(path) else { continue }
-            seen.insert(path)
-            results.append(DashcamFileItem(name: name, path: path))
+            guard !path.isEmpty else { continue }
+            results.append(path)
         }
-        // 新文件在前（文件名含日期时间，倒序近似最新优先）
-        results.sort { $0.name > $1.name }
         return results
     }
 
@@ -101,21 +131,27 @@ final class DashcamFilesStore: ObservableObject {
     }
 }
 
-/// 回放列表（参考官方「设备文件」页）
+/// 回放列表（网格缩略图布局，参考官方「设备文件」页）
 struct DashcamFilesView: View {
     @StateObject private var files = DashcamFilesStore()
+    @StateObject private var thumbs = DashcamThumbnailStore.shared
+    @State private var filter: DashcamFileFilter = .all
     @State private var playingItem: DashcamFileItem?
     @State private var deleteTarget: DashcamFileItem?
     @Environment(\.dismiss) private var dismiss
 
     private let accent = Color(hex: 0x8B5CF6)
+    private var filteredItems: [DashcamFileItem] {
+        files.items.filter { filter.matches($0) }
+    }
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            filterBar
             if files.items.isEmpty {
                 emptyState
             } else {
-                fileRows
+                fileGrid
             }
         }
         .background(Theme.groupedBackground)
@@ -150,48 +186,104 @@ struct DashcamFilesView: View {
         }
     }
 
-    private var fileRows: some View {
-        List {
-            Section {
-                ForEach(files.items) { item in
-                    Button {
-                        playingItem = item
-                    } label: {
-                        HStack(spacing: 12) {
-                            Image(systemName: item.isPhoto ? "photo" : "video.fill")
-                                .font(.system(size: 16, weight: .semibold))
-                                .foregroundStyle(item.isPhoto ? Theme.brand : accent)
-                                .frame(width: 34, height: 34)
-                                .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            VStack(alignment: .leading, spacing: 3) {
-                                Text(item.name)
-                                    .font(.system(size: 13, weight: .medium))
-                                    .foregroundStyle(Theme.label)
-                                    .lineLimit(1)
-                                Text(item.path)
-                                    .font(.system(size: 10.5, design: .monospaced))
-                                    .foregroundStyle(Theme.tertiary)
-                                    .lineLimit(1)
-                            }
-                            Spacer()
-                            Image(systemName: item.isPhoto ? "arrow.down.circle" : "play.circle")
-                                .foregroundStyle(Theme.secondary)
-                        }
-                        .padding(.vertical, 4)
-                    }
-                    .swipeActions(edge: .trailing, allowsFullSwipe: false) {
-                        Button(role: .destructive) {
-                            deleteTarget = item
-                        } label: {
-                            Label("删除", systemImage: "trash")
-                        }
-                    }
+    private var filterBar: some View {
+        HStack(spacing: 8) {
+            ForEach(DashcamFileFilter.allCases, id: \.self) { option in
+                Button {
+                    filter = option
+                } label: {
+                    Text(option.rawValue)
+                        .font(.system(size: 13, weight: filter == option ? .bold : .medium))
+                        .foregroundStyle(filter == option ? .white : Theme.label)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(
+                            filter == option ? accent : Theme.surfaceAlt,
+                            in: Capsule()
+                        )
                 }
-            } footer: {
-                Text("点击视频直接流播（边下边播），照片保存到相册；左滑删除 SD 卡文件。删除/格式化属危险操作，请先确认文件已备份。")
+            }
+            Spacer()
+        }
+        .padding(.horizontal, 14)
+        .padding(.vertical, 10)
+    }
+
+    private var fileGrid: some View {
+        ScrollView(showsIndicators: false) {
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 104), spacing: 10)], spacing: 14) {
+                ForEach(filteredItems) { item in
+                    gridCell(item: item)
+                }
+            }
+            .padding(.horizontal, 14)
+            .padding(.bottom, 40)
+        }
+    }
+
+    private func gridCell(item: DashcamFileItem) -> some View {
+        Button {
+            playingItem = item
+        } label: {
+            VStack(alignment: .leading, spacing: 5) {
+                thumbView(item)
+                Text(item.name)
+                    .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                    .foregroundStyle(Theme.label)
+                    .lineLimit(1)
+                    .truncationMode(.middle)
             }
         }
-        .listStyle(.insetGrouped)
+        .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
+        .contextMenu {
+            Button(role: .destructive) {
+                deleteTarget = item
+            } label: {
+                Label("删除", systemImage: "trash")
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func thumbView(_ item: DashcamFileItem) -> some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 9, style: .continuous)
+                .fill(Color.black)
+                .aspectRatio(16 / 9, contentMode: .fit)
+            if let image = thumbs.thumbnail(for: item) {
+                Image(uiImage: image)
+                    .resizable()
+                    .scaledToFill()
+                    .frame(minWidth: 0, maxWidth: .infinity)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 9, style: .continuous))
+            } else if thumbs.loadingKeys.contains(item.name) {
+                ProgressView()
+                    .tint(.white)
+            } else {
+                Image(systemName: item.isPhoto ? "photo" : "video.fill")
+                    .font(.system(size: 20, weight: .semibold))
+                    .foregroundStyle(item.isPhoto ? Theme.brand : accent)
+            }
+            // 角标：紧急左上红标 / 视频右下播放标
+            if item.isEmergency {
+                Text("紧急")
+                    .font(.system(size: 9, weight: .bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 6)
+                    .padding(.vertical, 2)
+                    .background(Theme.red, in: Capsule())
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .padding(6)
+            }
+            if !item.isPhoto {
+                Image(systemName: "play.circle.fill")
+                    .font(.system(size: 18))
+                    .foregroundStyle(.white.opacity(0.9))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .padding(6)
+            }
+        }
     }
 
     private var emptyState: some View {
@@ -209,84 +301,69 @@ struct DashcamFilesView: View {
     }
 }
 
-/// 流播页：AVPlayer 直连设备 HTTP 直链（IP 字面量不受 ATS 限制）
+/// 回放页：.ts 自研解封装回放 / .mp4 下载后 AVPlayer / 照片直接预览
 struct DashcamPlayerView: View {
     let item: DashcamFileItem
-    @State private var player: AVPlayer?
+
+    var body: some View {
+        Group {
+            if item.isPhoto {
+                DashcamPhotoPlayer(item: item)
+            } else if item.name.lowercased().hasSuffix(".ts") {
+                DashcamTSPlayerView(item: item)
+            } else {
+                DashcamDownloadPlayer(item: item)
+            }
+        }
+        .background(Theme.groupedBackground)
+        .navigationTitle(item.name)
+        .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// 照片：远端直显 + 保存相册
+struct DashcamPhotoPlayer: View {
+    let item: DashcamFileItem
     @State private var saveState = ""
 
     var body: some View {
         VStack(spacing: 12) {
-            if item.isPhoto {
-                // 照片：直接显示远端图片
-                AsyncImage(url: item.streamURL) { phase in
-                    switch phase {
-                    case .success(let image):
-                        image
-                            .resizable()
-                            .scaledToFit()
-                            .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    case .failure:
-                        Image(systemName: "photo.badge.exclamationmark")
-                            .font(.system(size: 34))
-                            .foregroundStyle(Theme.secondary)
-                    default:
-                        ProgressView("加载中…")
-                    }
+            AsyncImage(url: item.streamURL) { phase in
+                switch phase {
+                case .success(let image):
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                case .failure:
+                    Image(systemName: "photo.badge.exclamationmark")
+                        .font(.system(size: 34))
+                        .foregroundStyle(Theme.secondary)
+                default:
+                    ProgressView("加载中…")
                 }
-                .frame(maxHeight: 420)
-                .padding(.horizontal, 14)
-                Button {
-                    savePhoto()
-                } label: {
-                    Label("保存到相册", systemImage: "square.and.arrow.down")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 11)
-                        .background(Theme.brand, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                }
-                .padding(.horizontal, 14)
-            } else if let player {
-                VideoPlayer(player: player)
-                    .aspectRatio(16 / 9, contentMode: .fit)
-                    .background(Color.black)
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    .padding(.horizontal, 14)
-            } else {
-                Text(item.streamURL?.absoluteString ?? "无效地址")
-                    .font(.system(size: 11, design: .monospaced))
-                    .foregroundStyle(Theme.secondary)
-                    .padding(.horizontal, 14)
             }
+            .frame(maxHeight: 420)
+            .padding(.horizontal, 14)
+            Button {
+                savePhoto()
+            } label: {
+                Label("保存到相册", systemImage: "square.and.arrow.down")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(.white)
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 11)
+                    .background(Theme.brand, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            .padding(.horizontal, 14)
             if !saveState.isEmpty {
                 Text(saveState)
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.brand)
             }
-            if !item.isPhoto {
-                Text("录像中直接拉取旧文件可能失败或花屏，建议先停止录像再回放")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.tertiary)
-                    .padding(.horizontal, 14)
-            }
             Spacer()
         }
         .padding(.top, 16)
-        .background(Theme.groupedBackground)
-        .navigationTitle(item.name)
-        .navigationBarTitleDisplayMode(.inline)
-        .onAppear {
-            if let url = item.streamURL, !item.isPhoto {
-                let avPlayer = AVPlayer(url: url)
-                player = avPlayer
-                avPlayer.play()
-            }
-        }
-        .onDisappear {
-            player?.pause()
-            player = nil
-        }
     }
 
     @MainActor
@@ -307,6 +384,170 @@ struct DashcamPlayerView: View {
             } catch {
                 saveState = "下载失败：\(error.localizedDescription)"
             }
+        }
+    }
+}
+
+/// .ts 回放：自研解封装，边下边解边播
+struct DashcamTSPlayerView: View {
+    let item: DashcamFileItem
+    @StateObject private var playback = DashcamTSPlayback()
+
+    var body: some View {
+        VStack(spacing: 14) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(Color.black)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                DashcamLiveView(decoder: playback.decoder, isLive: playback.started && playback.playing)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+                if !playback.started, playback.error == nil {
+                    ProgressView("连接设备拉流…")
+                        .tint(.white)
+                }
+                if let error = playback.error {
+                    VStack(spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle")
+                            .font(.system(size: 24))
+                        Text(error)
+                            .font(.system(size: 12))
+                            .multilineTextAlignment(.center)
+                    }
+                    .foregroundStyle(.white.opacity(0.85))
+                    .padding(20)
+                }
+            }
+            .padding(.horizontal, 14)
+
+            HStack(spacing: 14) {
+                Button {
+                    playback.togglePause()
+                } label: {
+                    Image(systemName: playback.playing ? "pause.circle.fill" : "play.circle.fill")
+                        .font(.system(size: 40))
+                        .foregroundStyle(Theme.label)
+                }
+                .disabled(playback.error != nil || !playback.started)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("已播 \(Self.timeString(playback.elapsed))")
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .foregroundStyle(Theme.label)
+                    Text("已缓冲 \(Self.timeString(playback.buffered))")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(Theme.tertiary)
+                }
+                Spacer()
+            }
+            .padding(.horizontal, 20)
+
+            Text("边下边播（约实时速度），暂不支持拖动进度")
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.tertiary)
+                .padding(.horizontal, 14)
+            Spacer()
+        }
+        .padding(.top, 16)
+        .onAppear {
+            if let url = item.streamURL {
+                playback.start(url: url)
+            } else {
+                playback.error = "无效的文件地址"
+            }
+        }
+        .onDisappear {
+            playback.stop()
+        }
+    }
+
+    private static func timeString(_ seconds: Double) -> String {
+        let total = Int(max(0, seconds))
+        return String(format: "%02d:%02d", total / 60, total % 60)
+    }
+}
+
+/// .mp4/.mov：下载到本地临时文件后 AVPlayer 播放（可拖动，带下载进度）
+struct DashcamDownloadPlayer: View {
+    let item: DashcamFileItem
+    @State private var player: AVPlayer?
+    @State private var progress: Double = 0
+    @State private var error: String?
+    @State private var localURL: URL?
+
+    var body: some View {
+        VStack(spacing: 14) {
+            if let player {
+                VideoPlayer(player: player)
+                    .aspectRatio(16 / 9, contentMode: .fit)
+                    .background(Color.black)
+                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    .padding(.horizontal, 14)
+            } else if let error {
+                VStack(spacing: 8) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 30))
+                        .foregroundStyle(Theme.orange)
+                    Text(error)
+                        .font(.system(size: 12))
+                        .multilineTextAlignment(.center)
+                }
+                .padding(20)
+            } else {
+                VStack(spacing: 10) {
+                    ProgressView(value: progress)
+                        .padding(.horizontal, 40)
+                    Text("下载中 \(Int(progress * 100))%")
+                        .font(.system(size: 12, design: .monospaced))
+                        .foregroundStyle(Theme.secondary)
+                }
+                .padding(.top, 120)
+            }
+            Spacer()
+        }
+        .padding(.top, 16)
+        .task {
+            await downloadAndPlay()
+        }
+        .onDisappear {
+            player?.pause()
+            if let localURL {
+                try? FileManager.default.removeItem(at: localURL)
+            }
+        }
+    }
+
+    private func downloadAndPlay() async {
+        guard let url = item.streamURL else {
+            error = "无效的文件地址"
+            return
+        }
+        do {
+            var request = URLRequest(url: url)
+            request.timeoutInterval = 30
+            let (bytes, response) = try await URLSession.shared.bytes(for: request)
+            guard (response as? HTTPURLResponse)?.statusCode == 200 else {
+                error = "设备返回 HTTP \((response as? HTTPURLResponse)?.statusCode ?? -1)"
+                return
+            }
+            let total = (response as? HTTPURLResponse)?.expectedContentLength ?? -1
+            let target = FileManager.default.temporaryDirectory
+                .appendingPathComponent("dashcam-" + item.name)
+            try? FileManager.default.removeItem(at: target)
+            FileManager.default.createFile(atPath: target.path, contents: nil)
+            let handle = try FileHandle(forWritingTo: target)
+            defer { try? handle.close() }
+            var received: Int64 = 0
+            for try await chunk in bytes {
+                try handle.write(contentsOf: chunk)
+                received += Int64(chunk.count)
+                if total > 0 { progress = Double(received) / Double(total) }
+            }
+            localURL = target
+            let avPlayer = AVPlayer(url: target)
+            player = avPlayer
+            avPlayer.play()
+        } catch {
+            self.error = "下载失败：\(error.localizedDescription)"
         }
     }
 }

@@ -33,6 +33,17 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
     ) -> UIInterfaceOrientationMask {
         Self.orientationMask
     }
+
+    /// 后台下载把 App 唤醒来送事件：接住系统给的 completionHandler，
+    /// 等 URLSession 的事件都送完（urlSessionDidFinishEvents）再回调，否则会被扣后台配额。
+    func application(
+        _ application: UIApplication,
+        handleEventsForBackgroundURLSession identifier: String,
+        completionHandler: @escaping () -> Void
+    ) {
+        AppUpdateDownloader.backgroundCompletion = completionHandler
+        AppUpdateDownloader.shared.attachBackgroundSession()
+    }
 }
 
 /// 前台也弹出横幅，否则人在 App 里时新消息没提示

@@ -310,6 +310,10 @@ final class DashcamStore: ObservableObject {
     func refreshStatus() {
         Task {
             // 全部串行走 cgiGate：Novatek HTTP 服务单连接，之前 async let 并发会把设备打死
+            if scheme == "Qz" {
+                await refreshStatusQz()
+                return
+            }
             let (batteryRes, _) = await self.command(8013)
             if batteryRes.ok, let value = batteryRes.intValue(from: ["Battery", "Value", "Percent"]) {
                 battery = value
@@ -347,25 +351,118 @@ final class DashcamStore: ObservableObject {
 
     // MARK: - 控制
 
-    /// 拍照（存记录仪 SD 卡）
+    /// Qz 方案状态刷新：走 /app/* JSON 接口（Qz 固件对旧 CGI 命令一律不响应，
+    /// 之前存储/版本/电量全 "--" 的根因）。官方 App 用 getparamvalue?param=rec
+    /// 当心跳，这里轮询同一接口，录像状态顺带拿到。
+    private func refreshStatusQz() async {
+        // 录像状态（兼 4~5s 心跳）
+        if let info = await jsonInfo("/app/getparamvalue?param=rec") {
+            if let value = Self.firstInt(in: info, keys: ["rec", "value", "Value", "status", "Status"]) {
+                recording = value == 1
+            }
+        }
+        if recording || recordSeconds == nil {
+            if let info = await jsonInfo("/app/getrecduration") {
+                recordSeconds = Self.firstInt(in: info, keys: ["duration", "value", "Value", "Time"])
+            }
+        }
+        if ssid == nil, let info = await jsonInfo("/app/getdeviceattr") {
+            ssid = Self.firstString(in: info, keys: ["ssid", "SSID", "name", "model"])
+        }
+        if firmware == nil, let info = await jsonInfo("/app/getproductinfo") {
+            firmware = Self.firstString(in: info, keys: ["version", "sw_version", "firmware", "product", "model", "name"])
+        }
+        if sdFreeText == nil, let info = await jsonInfo("/app/getsdinfo") {
+            if let freeMB = Self.firstDouble(in: info, keys: ["free", "free_size", "available", "remain"]) {
+                sdFreeText = freeMB >= 1024
+                    ? String(format: "剩余 %.2f GB", freeMB / 1024)
+                    : String(format: "剩余 %.0f MB", freeMB)
+            }
+        }
+        // Qz 固件不报电量（官方 getBatteryState 为空实现），保持 "--"
+    }
+
+    /// GET /app/* JSON 并拆外层包装（{"result":0,"info":{...}} → info 字典）。
+    /// 失败时把原始响应写日志，便于对照固件实际字段名。
+    private func jsonInfo(_ path: String) async -> [String: Any]? {
+        let (ok, text) = await rawGet(path)
+        guard ok, let data = text.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            appendLog("GET \(path)：\(ok ? "响应非 JSON：\(text.prefix(120))" : text)")
+            return nil
+        }
+        if let info = object["info"] as? [String: Any] { return info }
+        return object
+    }
+
+    private static func firstInt(in info: [String: Any], keys: [String]) -> Int? {
+        for key in keys {
+            if let value = info[key] as? Int { return value }
+            if let number = info[key] as? NSNumber { return number.intValue }
+            if let text = info[key] as? String, let value = Int(text.trimmingCharacters(in: .whitespaces)) { return value }
+        }
+        return nil
+    }
+
+    private static func firstDouble(in info: [String: Any], keys: [String]) -> Double? {
+        for key in keys {
+            if let value = info[key] as? Double { return value }
+            if let number = info[key] as? NSNumber { return number.doubleValue }
+            if let text = info[key] as? String, let value = Double(text) { return value }
+        }
+        return nil
+    }
+
+    private static func firstString(in info: [String: Any], keys: [String]) -> String? {
+        for key in keys {
+            if let text = info[key] as? String, !text.isEmpty { return text }
+            if let number = info[key] as? NSNumber { return number.stringValue }
+        }
+        return nil
+    }
+
+    /// 拍照（存记录仪 SD 卡）。Qz 走 /app/snapshot，Ly 走 CGI 1001
     func capture() {
         Task {
-            let (res, _) = await command(1001)
-            appendLog(res.ok ? "拍照成功" : "拍照失败（\(res.status)）")
+            var ok = false
+            if scheme == "Qz" {
+                (ok, _) = await rawGet("/app/snapshot")
+            } else {
+                let (res, _) = await command(1001)
+                ok = res.ok
+            }
+            appendLog(ok ? "拍照成功" : "拍照失败")
         }
     }
 
-    /// 录像开/关（cmd=2001）
+    /// 录像开/关。Qz 走 setparamvalue?param=rec，Ly 走 CGI 2001
     func toggleRecord() {
         let target = recording ? 0 : 1
         Task {
-            let (res, _) = await command(2001, par: target)
-            if res.ok {
+            var ok = false
+            if scheme == "Qz" {
+                (ok, _) = await rawPost("/app/setparamvalue?param=rec&value=\(target)")
+            } else {
+                let (res, _) = await command(2001, par: target)
+                ok = res.ok
+            }
+            if ok {
                 recording = target == 1
                 recordSeconds = nil
                 appendLog(target == 1 ? "开始录像" : "停止录像")
+                // 立即拉一次录像时长，计时红标马上出现
+                if scheme == "Qz" {
+                    if let info = await jsonInfo("/app/getrecduration") {
+                        recordSeconds = Self.firstInt(in: info, keys: ["duration", "value", "Value", "Time"])
+                    }
+                } else {
+                    let (duration, _) = await command(2016)
+                    if duration.ok, let seconds = duration.intValue(from: ["Time", "Value", "Duration"]) {
+                        recordSeconds = seconds
+                    }
+                }
             } else {
-                appendLog("录像\(target == 1 ? "启动" : "停止")失败（\(res.status)）")
+                appendLog("录像\(target == 1 ? "启动" : "停止")失败")
             }
         }
     }
@@ -503,35 +600,48 @@ final class DashcamStore: ObservableObject {
         }
     }
 
-    /// 删除单个文件（4003，Qz/Ly 通用）
+    /// 删除单个文件。Qz 走 /app/deletefile?file=，Ly 走 CGI 4003
     func deleteFile(_ name: String) async -> Bool {
-        let (res, _) = await command(4003, str: name)
-        appendLog(res.ok ? "已删除文件 \(name)" : "删除 \(name) 失败（\(res.status)）")
-        return res.ok
+        var ok = false
+        if scheme == "Qz" {
+            let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
+            (ok, _) = await rawGet("/app/deletefile?file=\(encoded)")
+        } else {
+            let (res, _) = await command(4003, str: name)
+            ok = res.ok
+        }
+        appendLog(ok ? "已删除文件 \(name)" : "删除 \(name) 失败")
+        if ok { sdFreeText = nil } // 让下次轮询重新读剩余空间
+        return ok
     }
 
-    /// SD 卡格式化（3010&par=1 / Qz /app/sdformat），调用方负责二次确认
+    /// SD 卡格式化（Qz /app/sdformat / Ly 3010&par=1），调用方负责二次确认
     func formatSDCard() async -> Bool {
+        var ok = false
         if scheme == "Qz" {
-            let (ok, text) = await rawGet("/app/sdformat")
-            appendLog(ok ? "SD 卡格式化命令已下发" : "SD 卡格式化失败：\(text)")
-            if ok { return true }
+            (ok, _) = await rawGet("/app/sdformat")
         }
-        let (res, _) = await command(3010, par: 1)
-        appendLog(res.ok ? "SD 卡格式化命令已下发" : "SD 卡格式化失败（\(res.status)）")
-        return res.ok
+        if !ok {
+            let (res, _) = await command(3010, par: 1)
+            ok = res.ok
+        }
+        appendLog(ok ? "SD 卡格式化命令已下发" : "SD 卡格式化失败")
+        if ok { sdFreeText = nil; cardStatus = nil }
+        return ok
     }
 
-    /// 恢复出厂（3011 / Qz /app/reset），调用方负责二次确认
+    /// 恢复出厂（Qz /app/reset / Ly 3011），调用方负责二次确认
     func factoryReset() async -> Bool {
+        var ok = false
         if scheme == "Qz" {
-            let (ok, text) = await rawGet("/app/reset")
-            appendLog(ok ? "恢复出厂命令已下发，设备会重启" : "恢复出厂失败：\(text)")
-            if ok { return true }
+            (ok, _) = await rawGet("/app/reset")
         }
-        let (res, _) = await command(3011)
-        appendLog(res.ok ? "恢复出厂命令已下发，设备会重启" : "恢复出厂失败（\(res.status)）")
-        return res.ok
+        if !ok {
+            let (res, _) = await command(3011)
+            ok = res.ok
+        }
+        appendLog(ok ? "恢复出厂命令已下发，设备会重启" : "恢复出厂失败")
+        return ok
     }
 
     // MARK: - HTTP CGI

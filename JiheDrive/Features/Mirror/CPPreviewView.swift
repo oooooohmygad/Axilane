@@ -632,31 +632,52 @@ final class CPDisplaySurface: UIView {
     private static let panPointerKey = 1_000_001
     /// pan 正在驱动指针：raw touches 的 move/end 不再上报
     private var panOwnsPointer = false
+    /// pan 当前实际占用的 HID 槽：单指接管时复用原始触点的 key，
+    /// 不再「抬起旧槽 + 新槽按下」（那会被 CarPlay 识别成一次点击）
+    private var activePanKey: Int?
 
     @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
         let location = gesture.location(in: self)
         let rect = videoRect()
-        let key = Self.panPointerKey
         switch gesture.state {
         case .began:
-            // 归属权交接：抬起当前所有原始触点，改由 pan 指针接管
-            panOwnsPointer = true
-            liftKeys(Array(contacts.keys))
-            guard rect.contains(location) else { return }
+            // 归属权交接：同一根手指已经在按下状态时直接复用它的槽位，
+            // 中途不发抬起——发抬起就是一次「点击」，滑一下车机就点进某个条目。
+            // 只有在没有可复用触点（滚动已取消触摸、或多指）时才新建槽位。
+            if contacts.count == 1, let only = contacts.first, only.value.down,
+               rect.contains(location) {
+                panOwnsPointer = true
+                activePanKey = only.key
+            } else {
+                panOwnsPointer = true
+                liftKeys(Array(contacts.keys))
+                activePanKey = nil
+                guard rect.contains(location) else {
+                    panOwnsPointer = false
+                    return
+                }
+                activePanKey = Self.panPointerKey
+            }
+            guard let key = activePanKey else { return }
             let x = Double((location.x - rect.minX) / rect.width)
             let y = Double((location.y - rect.minY) / rect.height)
             contacts[key] = TouchState(x: min(max(x, 0), 1), y: min(max(y, 0), 1), down: true)
             startTouchTimerIfNeeded()
             flushContacts()
         case .changed:
-            guard panOwnsPointer, rect.contains(location) else { return }
+            guard panOwnsPointer, let key = activePanKey, rect.contains(location) else { return }
             let x = Double((location.x - rect.minX) / rect.width)
             let y = Double((location.y - rect.minY) / rect.height)
             contacts[key] = TouchState(x: min(max(x, 0), 1), y: min(max(y, 0), 1), down: true)
             flushContacts()
         case .ended, .cancelled, .failed:
-            guard panOwnsPointer else { return }
+            guard panOwnsPointer, let key = activePanKey else {
+                panOwnsPointer = false
+                activePanKey = nil
+                return
+            }
             panOwnsPointer = false
+            activePanKey = nil
             contacts[key]?.down = false
             flushContacts()
         default:

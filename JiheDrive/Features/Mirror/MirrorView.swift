@@ -33,9 +33,6 @@ struct MirrorView: View {
     @State private var showVehicleInfo = false
     /// 全屏是否横屏（用户点旋转按钮自选，不自动翻转）
     @State private var fullscreenLandscape = false
-    /// 氛围光联动（写穿到 BMSOverlayConfig 持久化）
-    @State private var ambientGlowMode = BMSOverlayConfig.glowMode
-    @State private var ambientGlowMax = BMSOverlayConfig.glowMaxValue
     /// 车把按键控制（音量键 → 手势 → CarPlay 页面操作）
     @State private var handlebarEnabled = CPHandlebarSettings.enabled
     @State private var handlebarLockOnly = CPHandlebarSettings.lockOnly
@@ -45,35 +42,12 @@ struct MirrorView: View {
     @State private var keepScreenOn = CPMirrorController.keepScreenOn
     /// 「后台保活自检」是否已跑过（跑过才提示去日志页看结果）
     @State private var keepAliveChecked = false
-    /// 氛围光实时颜色（保护板功率/电流 → 绿→橙→红）
-    private var ambientGlowColor: Color? {
-        guard ambientGlowMode != .off else { return nil }
-        guard overlaySource.previewConnected, let realtime = overlaySource.previewRealtime else { return nil }
-        let value: Double
-        if ambientGlowMode == .power {
-            value = Double(abs(realtime.power))
-        } else {
-            value = abs(realtime.current)
-        }
-        return Self.ambientHeatColor(value: value, maxV: ambientGlowMax)
-    }
-
-    /// 负载比例 → 色（0→绿，0.5→橙，1→红）；拆成静态方法降低表达式复杂度
-    private static func ambientHeatColor(value: Double, maxV: Double) -> Color {
-        let ratio = min(1.0, max(0.0, value / max(1.0, maxV)))
-        let hue = 0.33 * (1.0 - ratio)
-        return Color(hue: hue, saturation: 0.92, brightness: 1.0)
-    }
-
     // BMS 叠画（本地状态驱动 UI；写入 UserDefaults 持久化）
     @State private var bmsOverlayEnabled = BMSOverlayConfig.enabled
     @State private var bmsOverlayPosition = BMSOverlayConfig.position
     @State private var bmsOverlaySize = BMSOverlayConfig.size
     @State private var bmsOverlayFields = BMSOverlayConfig.fields
     @State private var bmsOverlayOpacity = BMSOverlayConfig.overlayOpacity
-    /// 投屏氛围光（fit 黑边区域用画面放大模糊填充）
-    @State private var ambilightEnabled = BMSOverlayConfig.ambilightEnabled
-    @State private var ambilightIntensity = BMSOverlayConfig.ambilightIntensity
 
     var body: some View {
         // 生命周期修饰链拆出 body（表达式过大导致编译器类型检查超时）
@@ -227,8 +201,6 @@ struct MirrorView: View {
                 .aspectRatio(streamAspect, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                // 氛围光不再挂在预览边框上：已改为烧进投屏画面本身
-                // （仪表投屏/画中画/网页预览都带，随保护板负载变色）
                 .overlay(
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
@@ -301,81 +273,6 @@ struct MirrorView: View {
                 .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         }
         .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
-    }
-
-    // MARK: - 氛围光卡片（画面周边一圈随保护板参数变色）
-
-    private var ambientGlowCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 12) {
-                settingsIconTitle("画面周边氛围光", icon: "rays", tint: Theme.orange)
-                Text("画面边缘一圈氛围色跟随保护板参数联动：负载越高越偏红，一眼看出功率 / 电流变化。卡片与全屏、投到仪表的画面同步生效。")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                chipRow("联动模式", tint: Theme.orange,
-                        items: BMSOverlayConfig.GlowMode.allCases.map(\.title),
-                        currentIndex: BMSOverlayConfig.GlowMode.allCases
-                            .firstIndex(of: ambientGlowMode) ?? 0) { index in
-                    ambientGlowMode = BMSOverlayConfig.GlowMode.allCases[index]
-                    BMSOverlayConfig.glowMode = ambientGlowMode
-                }
-
-                if ambientGlowMode != .off {
-                    HStack {
-                        Text("满载值")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.label)
-                        Text("达到该\(ambientGlowMode == .power ? "功率(W)" : "电流(A)")时氛围最红")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.tertiary)
-                        Spacer()
-                        Stepper(
-                            "\(Int(ambientGlowMax))",
-                            onIncrement: {
-                                ambientGlowMax = min(2000, ambientGlowMax + 10)
-                                BMSOverlayConfig.glowMaxValue = ambientGlowMax
-                            },
-                            onDecrement: {
-                                ambientGlowMax = max(10, ambientGlowMax - 10)
-                                BMSOverlayConfig.glowMaxValue = ambientGlowMax
-                            }
-                        )
-                        .fixedSize()
-                    }
-                }
-
-                // 投屏氛围光：完整画面模式下黑边区域用画面放大模糊填充（ambilight）
-                Toggle("黑边投氛围光（完整画面模式）", isOn: $ambilightEnabled)
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.label)
-                    .tint(Theme.orange)
-                    .onChange(of: ambilightEnabled) { _, value in
-                        BMSOverlayConfig.ambilightEnabled = value
-                    }
-                if ambilightEnabled {
-                    HStack {
-                        Text("亮度")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.label)
-                        Text("边缘光强")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.tertiary)
-                        Spacer()
-                        Text("\(Int(ambilightIntensity * 100))%")
-                            .font(.system(size: 12, weight: .semibold, design: .rounded))
-                            .monospacedDigit()
-                            .foregroundStyle(Theme.secondary)
-                    }
-                    Slider(value: $ambilightIntensity, in: 0.2...1.0) { editing in
-                        guard !editing else { return }
-                        BMSOverlayConfig.ambilightIntensity = ambilightIntensity
-                    }
-                    .tint(Theme.orange)
-                }
-            }
-        }
     }
 
     // MARK: - Wi-Fi 预设
@@ -605,7 +502,7 @@ struct MirrorView: View {
         }
     }
 
-    /// 设置弹窗：无分区小标题，顺序 = Wi-Fi 预设 → 画面 → 输出 → 其他（叠画/氛围光）。
+    /// 设置弹窗：无分区小标题，顺序 = Wi-Fi 预设 → 画面 → 输出 → 其他（锁屏/车把/叠画）。
     private var settingsSheet: some View {
         SheetShell(
             title: "CarPlay 设置",
@@ -619,7 +516,6 @@ struct MirrorView: View {
                     lockBackgroundCard
                     handlebarSettingsCard
                     bmsOverlaySettingsCard
-                    ambientGlowCard
                 }
                 .padding(.horizontal, Theme.page)
                 .padding(.top, 4)
@@ -1634,16 +1530,6 @@ struct MirrorView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
-                // 全屏内边缘氛围光（外扩光晕会被屏幕裁掉，用内圈发光）
-                if let color = ambientGlowColor {
-                    RoundedRectangle(cornerRadius: 0, style: .continuous)
-                        .strokeBorder(color.opacity(0.55), lineWidth: 16)
-                        .blur(radius: 26)
-                        .allowsHitTesting(false)
-                        .ignoresSafeArea()
-                }
-            }
-            .overlay {
                 GeometryReader { geo in
                     if bmsOverlayEnabled {
                         BMSOverlayCard(
@@ -1857,7 +1743,5 @@ private struct ActivitySheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-// MARK: - 氛围光（随保护板参数变色）
-//
-// 2026-11-30：氛围光已改为烧进投屏画面本身（CPVideoTranscoder.burnIn 内发光），
-// 仪表投屏/画中画/网页预览都带；本文件的 AmbientGlowModifier 预览边框方案废弃删除。
+// 2026-11-30：画面氛围光（边缘联动色）整套下线——预览边框方案与烧进画面的内发光都删了，
+// 投屏画面只保留 BMS 叠画卡片。BMSOverlayConfig 里的 glow / ambilight 配置项一并移除。

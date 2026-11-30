@@ -159,6 +159,19 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         }
     }
 
+    /// 错误提示：一律走主线程发布。
+    ///
+    /// 反例就是 2026-11-30 14:57:58 那次 0x8BADF00D 闪退的根因：
+    /// `connect` / `connectCore` 是**非隔离 async 函数**，从 `@MainActor` 的 Task 里
+    /// `await` 调用时并不会留在主线程——它们会切到协作线程池执行。于是这里对
+    /// `@Published lastError` 的写就在后台线程触发了 `objectWillChange`；
+    /// SwiftUI 在该后台线程冲 AttributeGraph 时需要主线程（syncMainIfReferences），
+    /// 而主线程此刻正好在 didDisconnectPeripheral → failConnect 里抢同一把 Combine 锁
+    /// → 双向死锁，10 秒 scene-update watchdog 直接 SIGKILL（表现：投屏中突然卡住然后闪退）。
+    private func setLastError(_ message: String?) {
+        mutatePublished { self.lastError = message }
+    }
+
     func registerDataHandler(_ key: String, kind: DeviceKind, handler: @escaping (Data) -> Void) {
         dataHandlers[key] = (kind, handler)
     }
@@ -366,13 +379,14 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     func startScan(kinds: Set<DeviceKind>? = nil, timeout: TimeInterval = 10) {
         ensureCentral()
         guard central.state == .poweredOn else {
-            lastError = DeviceBLEError.bluetoothOff.localizedDescription
-            log("扫描失败：\(lastError ?? "")")
+            let reason = DeviceBLEError.bluetoothOff.localizedDescription
+            setLastError(reason)
+            log("扫描失败：\(reason)")
             return
         }
         stopScan()
         discovered = []
-        lastError = nil
+        setLastError(nil)
         scanKinds = kinds ?? Set(DeviceKind.primaryKinds)
         isScanning = true
         central.scanForPeripherals(withServices: nil, options: nil)
@@ -401,10 +415,14 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     // MARK: - 连接
 
+    /// @MainActor：非隔离 async 函数不会继承调用方的 actor，会跑在协作线程池上，
+    /// 函数体里的 @Published 写就成了「后台线程发布」（见 setLastError 注释的死锁链）。
+    @MainActor
     func connect(_ device: BLEDevice) async throws {
         try await connectCore(device, enableReconnect: true)
     }
 
+    @MainActor
     private func connectCore(_ device: BLEDevice, enableReconnect: Bool) async throws {
         ensureCentral()
         guard central.state == .poweredOn else { throw DeviceBLEError.bluetoothOff }
@@ -431,7 +449,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.connectionState = .connecting
         sessionsByID[device.id] = session
         sessionByKind[device.kind] = session
-        lastError = nil
+        setLastError(nil)
         publishState()
         log("连接 \(device.kind.shortTitle)：\(device.displayName)")
 
@@ -464,6 +482,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.connectTimeout = nil
     }
 
+    @MainActor
     func reconnect(_ kind: DeviceKind) async throws {
         guard let device = connectedDevices[kind] ?? sessionByKind[kind]?.device else {
             throw DeviceBLEError.notConnected
@@ -492,7 +511,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         cbPeripherals.removeAll()
         discovered = []
         logs = []
-        lastError = nil
+        setLastError(nil)
         autoConnectAttempted = false
         publishState()
         log("已清除全部蓝牙缓存并断开")
@@ -525,7 +544,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.connectTimeout = nil
         let continuation = session.connectContinuation
         session.connectContinuation = nil
-        lastError = error.localizedDescription
+        setLastError(error.localizedDescription)
         continuation?.resume(throwing: error)
     }
 
@@ -669,6 +688,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     // MARK: - BMS 通道
 
+    @MainActor
     func selectBMSChannel(_ channel: BMSChannel) async throws {
         guard let session = sessionByKind[.bms], session.peripheral.state == .connected else {
             throw DeviceBLEError.notConnected
@@ -846,7 +866,7 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         powerState = central.state
         if central.state != .poweredOn {
-            lastError = DeviceBLEError.bluetoothOff.localizedDescription
+            setLastError(DeviceBLEError.bluetoothOff.localizedDescription)
             stopScan()
         }
     }
@@ -861,7 +881,13 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
             ?? peripheral.name
             ?? ""
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]
-        guard let kind = DeviceKind.classify(name: name, serviceUUIDs: services) else { return }
+        let mfrData: Data?
+        if let mfrTuple = advertisementData[CBAdvertisementDataManufacturerDataKey] as? (NSNumber, Data) {
+            mfrData = mfrTuple.1
+        } else {
+            mfrData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
+        }
+        guard let kind = DeviceKind.classify(name: name, serviceUUIDs: services, manufacturerData: mfrData) else { return }
         guard scanKinds.contains(kind) else { return }
 
         cbPeripherals[peripheral.identifier] = peripheral
@@ -974,7 +1000,7 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         let continuation = session.notifyContinuation
         session.notifyContinuation = nil
         if let error {
-            lastError = error.localizedDescription
+            setLastError(error.localizedDescription)
             if session.connectContinuation != nil { failConnect(session, error) }
             continuation?.resume(throwing: error)
             return

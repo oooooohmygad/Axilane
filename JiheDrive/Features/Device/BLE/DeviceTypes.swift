@@ -103,8 +103,29 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 广播名 / 服务 UUID 分类；无法识别则返回 nil（扫描时直接丢弃）
-    static func classify(name: String, serviceUUIDs: [CBUUID]?) -> DeviceKind? {
+    /// 蚂蚁广播数据设备类型（AdvertisingAnalyze.js 实锤）：
+    /// 原始 hex 可能带 FFFF 前缀，之后前两字节小端交换 = 类型码：
+    /// 1388=保护板 / 1389=显示器 / 1390=充电机 / 1391=DTU。
+    /// iOS 端 CBAdvertisementDataManufacturerDataKey 已把厂商 ID 拆出，
+    /// 拿到的 data 通常直接以 9013... 开头；两种形态都兼容。
+    static func classify(manufacturerData: Data?) -> DeviceKind? {
+        guard let data = data, data.count >= 2 else { return nil }
+        let bytes = [UInt8](data)
+        let offset = (bytes[0] == 0xFF && bytes[1] == 0xFF) ? 2 : 0
+        guard bytes.count >= offset + 2 else { return nil }
+        let typeCode = String(format: "%02X%02X", bytes[offset + 1], bytes[offset])
+        switch typeCode {
+        case "1388": return .bms
+        case "1390": return .charger
+        default: return nil
+        }
+    }
+
+    /// 广播名 / 服务 UUID / 广播数据分类；无法识别则返回 nil（扫描时直接丢弃）
+    static func classify(name: String, serviceUUIDs: [CBUUID]?, manufacturerData: Data? = nil) -> DeviceKind? {
+        // 蚂蚁系设备优先按广播数据类型码识别（1388=保护板 / 1390=充电机），
+        // 充电机广播名多为空，名字规则根本兜不住
+        if let mfrKind = classify(manufacturerData: manufacturerData) { return mfrKind }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = trimmed.uppercased()
         // 蓝宝计量模块：BlueBabe（小程序 BLE 类 regName）

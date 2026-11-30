@@ -213,7 +213,7 @@ final class CPVideoTranscoder {
     }
 
     /// 预览用：取最新解码帧（buffer 与递增帧号；帧号用于预览层去重）。
-    /// 若开启氛围光/BMS 叠画，返回合成后的缓冲副本（画中画也能看到）。
+    /// 若开启 BMS 叠画，返回合成后的缓冲副本（画中画也能看到）。
     func snapshotForDisplay() -> (buffer: CVPixelBuffer, frame: Int)? {
         bufferLock.lock()
         let source = latestBuffer
@@ -234,11 +234,9 @@ final class CPVideoTranscoder {
         guard let image else { return nil }
         var ciImage = CIImage(cvPixelBuffer: image)
         ciImage = Self.burnIn(ciImage,
-                              glow: BMSOverlayBurnIn.shared.currentGlow(),
                               snapshot: BMSOverlayBurnIn.shared.currentSnapshot(),
                               canvasWidth: ciImage.extent.width,
-                              canvasHeight: ciImage.extent.height,
-                              intensity: BMSOverlayConfig.ambilightIntensity)
+                              canvasHeight: ciImage.extent.height)
         let extent = ciImage.extent.integral
         guard let cgImage = compositor.createCGImage(ciImage, from: extent) else { return nil }
         let output = NSMutableData()
@@ -250,12 +248,11 @@ final class CPVideoTranscoder {
         return output as Data
     }
 
-    /// 氛围光 + BMS 叠画烧进像素缓冲（两者都没有时返回 nil，调用方用原缓冲）。
+    /// BMS 叠画烧进像素缓冲（没有叠画时返回 nil，调用方用原缓冲）。
     /// 目标缓冲复用上一次的分配（1080P@60 逐帧新建缓冲会产生可观分配开销）。
     private func bufferWithBurnIn(_ image: CVPixelBuffer) -> CVPixelBuffer? {
         let snap = BMSOverlayBurnIn.shared.currentSnapshot()
-        let glow = BMSOverlayBurnIn.shared.currentGlow()
-        guard snap != nil || glow != nil else { return nil }
+        guard snap != nil else { return nil }
         let w = CVPixelBufferGetWidth(image)
         let h = CVPixelBufferGetHeight(image)
         if overlayBuffer == nil || CVPixelBufferGetWidth(overlayBuffer!) != w
@@ -271,9 +268,8 @@ final class CPVideoTranscoder {
         }
         guard let buffer = overlayBuffer else { return nil }
         var composed = CIImage(cvPixelBuffer: image)
-        composed = Self.burnIn(composed, glow: glow, snapshot: snap,
-                               canvasWidth: CGFloat(w), canvasHeight: CGFloat(h),
-                               intensity: BMSOverlayConfig.ambilightIntensity)
+        composed = Self.burnIn(composed, snapshot: snap,
+                               canvasWidth: CGFloat(w), canvasHeight: CGFloat(h))
         compositor.render(
             composed,
             to: buffer,
@@ -507,9 +503,8 @@ final class CPVideoTranscoder {
         let sourceWidth = CVPixelBufferGetWidth(image)
         let sourceHeight = CVPixelBufferGetHeight(image)
         let snap = BMSOverlayBurnIn.shared.currentSnapshot()
-        let glow = BMSOverlayBurnIn.shared.currentGlow()
-        // 尺寸已匹配且无叠画/氛围光：直接复用原缓冲，避免多余 GPU 拷贝
-        if sourceWidth == width, sourceHeight == height, snap == nil, glow == nil {
+        // 尺寸已匹配且无叠画：直接复用原缓冲，避免多余 GPU 拷贝
+        if sourceWidth == width, sourceHeight == height, snap == nil {
             return image
         }
         var buffer: CVPixelBuffer?
@@ -548,12 +543,10 @@ final class CPVideoTranscoder {
                 transformed = cropped.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             }
         }
-        var composed: CIImage
-        // 画面先落在黑底上，再统一烧进氛围光与 BMS 叠画（卡片压在光晕上面）
-        composed = transformed.composited(over: CIImage(color: .black))
-        composed = Self.burnIn(composed, glow: glow, snapshot: snap,
-                               canvasWidth: CGFloat(width), canvasHeight: CGFloat(height),
-                               intensity: BMSOverlayConfig.ambilightIntensity)
+        // 画面先落在黑底上，再统一烧进 BMS 叠画
+        var composed = transformed.composited(over: CIImage(color: .black))
+        composed = Self.burnIn(composed, snapshot: snap,
+                               canvasWidth: CGFloat(width), canvasHeight: CGFloat(height))
         compositor.render(composed,
                           to: buffer,
                           bounds: CGRect(x: 0, y: 0, width: width, height: height),
@@ -561,47 +554,13 @@ final class CPVideoTranscoder {
         return buffer
     }
 
-    /// 统一烧入管线（仪表投屏 / 画中画 / 网页预览共用）：
-    /// 先画面四周一圈联动色内发光（电视 ambilight 效果），再叠 BMS 卡片。
+    /// 统一烧入管线（仪表投屏 / 画中画 / 网页预览共用）：只叠 BMS 卡片。
     static func burnIn(_ base: CIImage,
-                                   glow: BMSOverlayBurnIn.GlowSnapshot?,
-                                   snapshot: BMSOverlayBurnIn.Snapshot?,
-                                   canvasWidth: CGFloat, canvasHeight: CGFloat,
-                                   intensity: Double) -> CIImage {
-        var composed = base
-        if let glow, BMSOverlayConfig.ambilightEnabled {
-            composed = innerEdgeGlow(glow, over: composed, intensity: intensity)
-        }
-        if let snapshot {
-            composed = BMSOverlayBurnIn.composite(base: composed, canvasWidth: canvasWidth,
-                                                  canvasHeight: canvasHeight, snapshot: snapshot)
-        }
-        return composed
-    }
-
-    /// 画面四周一圈联动色内发光：画布边缘向内渐隐的光晕，经 CIBlendWithMask
-    /// 叠在画面之上（crop/fit 通用，光晕烧进输出帧——仪表和画中画都带）。
-    /// 掩膜 = 白色环带 + 黑色中心 + 高斯模糊 → 边缘 1、中心 0 的软渐变。
-    private static func innerEdgeGlow(_ glow: BMSOverlayBurnIn.GlowSnapshot, over base: CIImage,
-                                      intensity: Double) -> CIImage {
-        let canvas = base.extent
-        let depth = 18.0 + 46.0 * intensity          // 光晕内渗深度（随强度加深）
-        guard canvas.width > depth * 1.6, canvas.height > depth * 1.6 else { return base }
-        let softness = depth * 0.6                    // 渐隐模糊半径
-        // 光色亮度：强度 20% 时很淡，100% 时接近纯色
-        let k = 0.3 + 0.65 * intensity
-        let band = CIImage(color: .white).cropped(to: canvas.insetBy(dx: -softness, dy: -softness))
-        let hole = CIImage(color: .black).cropped(to: canvas.insetBy(dx: depth * 0.5, dy: depth * 0.5))
-        let mask = hole.composited(over: band)
-            .applyingFilter("CIGaussianBlur", parameters: [kCIInputRadiusKey: softness])
-            .cropped(to: canvas)
-        let tint = CIImage(color: CIColor(red: glow.rgb.r * k, green: glow.rgb.g * k,
-                                          blue: glow.rgb.b * k)).cropped(to: canvas)
-        return tint.applyingFilter("CIBlendWithMask", parameters: [
-            kCIInputImageKey: tint,
-            kCIInputBackgroundImageKey: base,
-            kCIInputMaskImageKey: mask,
-        ])
+                       snapshot: BMSOverlayBurnIn.Snapshot?,
+                       canvasWidth: CGFloat, canvasHeight: CGFloat) -> CIImage {
+        guard let snapshot else { return base }
+        return BMSOverlayBurnIn.composite(base: base, canvasWidth: canvasWidth,
+                                          canvasHeight: canvasHeight, snapshot: snapshot)
     }
 
     // MARK: - 编码

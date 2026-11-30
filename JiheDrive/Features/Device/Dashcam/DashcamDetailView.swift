@@ -120,6 +120,10 @@ struct DashcamDetailView: View {
             .padding(.top, 10)
             .padding(.bottom, 48)
         }
+        // 连接成功即自动开播（离开页面 onDisappear 已停流，回来直接拉）
+        .onAppear {
+            store.startLive()
+        }
     }
 
     private var headerRow: some View {
@@ -190,27 +194,15 @@ struct DashcamDetailView: View {
                 .padding(10)
             }
 
-            HStack(spacing: 10) {
-                smallButton(
-                    title: store.liveActive ? "停止画面" : "开始画面",
-                    icon: store.liveActive ? "stop.fill" : "play.fill",
-                    tint: store.liveActive ? Theme.red : accent
-                ) {
-                    if store.liveActive {
-                        store.stopLive()
-                    } else {
-                        store.startLive()
-                    }
-                }
-                smallButton(
-                    title: "保存截图",
-                    icon: "square.and.arrow.down",
-                    tint: Theme.brand
-                ) {
-                    saveSnapshot()
-                }
-                .disabled(store.decoder.snapshot() == nil)
+            // 进页面自动开播，开始/停止画面按钮已移除；只留保存截图
+            smallButton(
+                title: "保存截图",
+                icon: "square.and.arrow.down",
+                tint: Theme.brand
+            ) {
+                saveSnapshot()
             }
+            .disabled(store.decoder.snapshot() == nil)
         }
     }
 

@@ -25,10 +25,10 @@ struct BMSOverlayCard: View {
     }
 
     var body: some View {
-        // 2026-11-30 重设计：居中玻璃药丸（更窄、内容居中、不再顶着画面边）
-        // 第一行：大字电量；第二行：指标单行（总压/电流/功率/压差）；第三行：串数/温度
+        // 居中玻璃药丸：首行信息密度最高——电量百分比与总压并排（竖线分隔），
+        // 第二行放电流/功率/压差，第三行放串数/温度。
         VStack(alignment: .center, spacing: size == .compact ? 3 : 5) {
-            HStack(spacing: 6) {
+            HStack(spacing: 7) {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: size.titleSize, weight: .bold))
                     .foregroundStyle(accent)
@@ -40,6 +40,17 @@ struct BMSOverlayCard: View {
                     Text("%")
                         .font(.system(size: size.metricSize, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.55))
+                        .offset(y: -size.valueSize * 0.16)
+                }
+                if fields.contains(.voltage) {
+                    Rectangle()
+                        .fill(Color.white.opacity(0.2))
+                        .frame(width: 1, height: size.valueSize * 0.78)
+                        .padding(.horizontal, 1)
+                    Text(connected ? String(format: "%.1fV", realtime?.totalVoltage ?? 0) : "--V")
+                        .font(.system(size: size.metricSize + 3, weight: .bold, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(.white.opacity(0.9))
                 }
             }
 
@@ -80,17 +91,13 @@ struct BMSOverlayCard: View {
         }
     }
 
-    /// 中排指标（总压/电流/功率/压差，按显示字段开关拼接）
+    /// 中排指标（电流/功率/压差，按显示字段开关拼接；总压已并到首行）
     private var metricsLineVisible: Bool {
-        fields.contains(.voltage) || fields.contains(.current)
-            || fields.contains(.power) || fields.contains(.diff)
+        fields.contains(.current) || fields.contains(.power) || fields.contains(.diff)
     }
 
     private var metricsLine: String {
         var parts: [String] = []
-        if fields.contains(.voltage) {
-            parts.append(connected ? String(format: "%.1fV", realtime?.totalVoltage ?? 0) : "--V")
-        }
         if fields.contains(.current) {
             parts.append(connected ? String(format: "%.1fA", abs(realtime?.current ?? 0)) : "--A")
         }
@@ -142,7 +149,6 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     private var lastRender: TimeInterval = 0
     private let lock = NSLock()
     private var lockedSnapshot: Snapshot?
-    private var lockedGlow: GlowSnapshot?
     /// App 是否在后台（MirrorView 随 scenePhase 写入）。
     /// 后台时 SwiftUI 全树重算 + 系统快照都在抢主线程，渲染节流拉长到 3s 防卡顿。
     private static let bgLock = NSLock()
@@ -157,13 +163,6 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         let position: BMSOverlayConfig.Position
         let widthRatio: CGFloat
         let marginRatio: CGFloat
-        /// 氛围光联动色（glowMode 非 off 且 BMS 在线时才有；nil = 用画面原色）
-        let glowRGB: (r: Double, g: Double, b: Double)?
-    }
-
-    /// 氛围光独立快照：与叠画卡片开关解耦——卡片关掉后氛围光照常烧进投屏画面
-    struct GlowSnapshot: @unchecked Sendable {
-        let rgb: (r: Double, g: Double, b: Double)
     }
 
     init() {
@@ -232,13 +231,6 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         size: BMSOverlayConfig.Size = BMSOverlayConfig.size,
         fields: Set<BMSOverlayConfig.Field> = BMSOverlayConfig.fields
     ) {
-        // 氛围光独立于叠画卡片开关：先无条件刷新光色（1s 一拍，开销可忽略），
-        // 卡片关掉时氛围光照常烧进投屏画面
-        let glow = BMSOverlayConfig.glowRGB(for: realtime, connected: connected)
-        lock.lock()
-        lockedGlow = glow.map { GlowSnapshot(rgb: $0) }
-        lock.unlock()
-
         guard enabled else {
             cachedKey = ""
             lock.lock()
@@ -284,8 +276,7 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
             position: position,
             widthRatio: size.widthRatio,
             // 贴边距离从 2.8% 加大到 5%：卡片不再顶着画面边框
-            marginRatio: 0.05,
-            glowRGB: glow
+            marginRatio: 0.05
         )
         lock.lock()
         lockedSnapshot = snap
@@ -297,13 +288,6 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return lockedSnapshot
-    }
-
-    /// 氛围光快照（转码线程安全读取；与叠画卡片开关无关）。
-    func currentGlow() -> GlowSnapshot? {
-        lock.lock()
-        defer { lock.unlock() }
-        return lockedGlow
     }
 }
 
