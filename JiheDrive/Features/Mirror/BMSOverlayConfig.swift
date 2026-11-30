@@ -54,12 +54,12 @@ enum BMSOverlayConfig {
             case .large: return "放大"
             }
         }
-        /// 叠画卡片相对预览宽度的比例（2026-11-28 调小：投到车机时少挡画面）
+        /// 叠画卡片相对预览宽度的比例（2026-11-30 再收窄：内容居中后更窄也放得下）
         var widthRatio: CGFloat {
             switch self {
-            case .compact: return 0.30
-            case .regular: return 0.38
-            case .large: return 0.46
+            case .compact: return 0.26
+            case .regular: return 0.32
+            case .large: return 0.38
             }
         }
         var padding: CGFloat {
@@ -93,7 +93,7 @@ enum BMSOverlayConfig {
     }
 
     enum Field: String, CaseIterable, Identifiable {
-        case soc, voltage, current, power, cells, temperature
+        case soc, voltage, current, power, diff, cells, temperature
 
         var id: String { rawValue }
         var title: String {
@@ -102,6 +102,7 @@ enum BMSOverlayConfig {
             case .voltage: return "总压"
             case .current: return "电流"
             case .power: return "功率"
+            case .diff: return "压差"
             case .cells: return "单体"
             case .temperature: return "温度"
             }
@@ -112,6 +113,7 @@ enum BMSOverlayConfig {
             case .voltage: return "bolt.fill"
             case .current: return "wave.3.right"
             case .power: return "flame.fill"
+            case .diff: return "arrow.up.and.down"
             case .cells: return "square.grid.3x3.fill"
             case .temperature: return "thermometer.medium"
             }
@@ -122,6 +124,7 @@ enum BMSOverlayConfig {
     private static let positionKey = "mirror.bmsOverlay.position"
     private static let sizeKey = "mirror.bmsOverlay.size"
     private static let fieldsKey = "mirror.bmsOverlay.fields"
+    private static let diffMigratedKey = "mirror.bmsOverlay.diffMigrated"
     private static let glowModeKey = "mirror.bms.glowMode"
     private static let glowMaxKey = "mirror.bms.glowMax"
     private static let opacityKey = "mirror.bmsOverlay.opacity"
@@ -266,7 +269,15 @@ enum BMSOverlayConfig {
             guard let raw = UserDefaults.standard.array(forKey: fieldsKey) as? [String], !raw.isEmpty else {
                 return [.soc, .voltage, .current, .power]
             }
-            return Set(raw.compactMap(Field.init(rawValue:)))
+            var result = Set(raw.compactMap(Field.init(rawValue:)))
+            // 一次性迁移：压差字段上线后自动并入已有配置（老用户不用手动勾选）
+            if !raw.contains(Field.diff.rawValue),
+               !UserDefaults.standard.bool(forKey: diffMigratedKey) {
+                result.insert(.diff)
+                UserDefaults.standard.set(true, forKey: diffMigratedKey)
+                UserDefaults.standard.set(result.map(\.rawValue).sorted(), forKey: fieldsKey)
+            }
+            return result
         }
         set {
             UserDefaults.standard.set(newValue.map(\.rawValue).sorted(), forKey: fieldsKey)

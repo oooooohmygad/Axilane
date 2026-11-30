@@ -225,7 +225,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     private static let archiveKey = "device.last.connections"
 
     private func saveConnectionArchive() {
-        var all: [String: [String: String]] = [:]
+        // 合并而非重建：BMS 等设备掉线后，后续连任意一台设备都不能把它的记忆冲掉。
+        // 只有显式「忘记」/「清除缓存」/同类换机才清对应档案。
+        var all = UserDefaults.standard.dictionary(forKey: Self.archiveKey) as? [String: [String: String]] ?? [:]
         for (kind, device) in connectedDevices {
             all[kind.rawValue] = [
                 "id": device.id.uuidString,
@@ -237,7 +239,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         }
         UserDefaults.standard.set(all, forKey: Self.archiveKey)
         // 兼容旧单档案
-        if let first = connectedDevices.values.first {
+        if let first = connectedDevices[.bms] ?? connectedDevices.values.first {
             UserDefaults.standard.set([
                 "id": first.id.uuidString,
                 "name": first.name,
@@ -318,6 +320,10 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                   let id = UUID(uuidString: idString),
                   let kindRaw = archive["kind"],
                   let kind = DeviceKind(rawValue: kindRaw) else { continue }
+            guard kind.autoReconnectByDefault else {
+                log("\(kind.shortTitle) 默认不自动回连（记忆已保留）")
+                continue
+            }
             if isConnected(kind) { continue }
             let name = archive["name"] ?? ""
             let brand = archive["brand"].flatMap { BMSBrand(rawValue: $0) }
@@ -426,7 +432,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             self.failConnect(session, DeviceBLEError.timeout)
             // 连接超时属于主动放弃本次尝试：先关重连标记再 cancel，
             // 否则 didDisconnect 会把它送进 scheduleReconnect 的
-            // 5 次 × 10 秒重连循环（启动回连失败时表现为后台反复连蓝牙）
+            // 2 次 × 1 秒重连循环（启动回连失败时表现为后台反复连蓝牙）
             session.autoReconnect = false
             if session.peripheral.state != .disconnected {
                 self.central.cancelPeripheralConnection(session.peripheral)
@@ -794,7 +800,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.reconnectTask?.cancel()
         session.reconnectTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            for attempt in 1...5 {
+            // 只自动重连 2 次；失败即停，不再后台反复试。
+            // 记忆不删：下次启动仍会回连，设备页点「上次连接」名称也能手动重连。
+            for attempt in 1...2 {
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 guard !Task.isCancelled else { return }
                 guard self.connectionStates[device.kind] != .connected else { return }
@@ -803,10 +811,16 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                     self.log("\(device.kind.shortTitle) 自动重连成功")
                     return
                 } catch {
-                    self.log("\(device.kind.shortTitle) 自动重连 \(attempt)/5 失败")
+                    self.log("\(device.kind.shortTitle) 自动重连 \(attempt)/2 失败")
                 }
             }
-            self.log("\(device.kind.shortTitle) 自动重连已达上限")
+            // 次数用尽：关掉重连标记，防止后续 didDisconnect 再拉起循环
+            if let current = self.sessionByKind[device.kind] {
+                current.autoReconnect = false
+                current.reconnectTask?.cancel()
+                current.reconnectTask = nil
+            }
+            self.log("\(device.kind.shortTitle) 自动重连 2 次失败，已停止（记忆保留）")
         }
     }
 

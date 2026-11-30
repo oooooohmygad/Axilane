@@ -61,6 +61,15 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         }
     }
 
+    /// 开机自动回连策略。点睛仪表 / 速牛灯具默认不自动回连，
+    /// 但仍保存名称记忆，设备页点名称会定向扫描并重连。
+    var autoReconnectByDefault: Bool {
+        switch self {
+        case .dianjingMeter, .lamp: return false
+        default: return true
+        }
+    }
+
     var icon: String {
         switch self {
         case .bms: return "battery.100.bolt"

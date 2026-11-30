@@ -25,9 +25,9 @@ struct BMSOverlayCard: View {
     }
 
     var body: some View {
-        // 2026-11-28 重设计：紧凑玻璃药丸（去掉左侧色条，半透明少遮挡）
-        // 第一行：大字电量；第二行：其余指标单行小字（不显示 BMS 字样与连接状态）
-        VStack(alignment: .leading, spacing: size == .compact ? 3 : 5) {
+        // 2026-11-30 重设计：居中玻璃药丸（更窄、内容居中、不再顶着画面边）
+        // 第一行：大字电量；第二行：指标单行（总压/电流/功率/压差）；第三行：串数/温度
+        VStack(alignment: .center, spacing: size == .compact ? 3 : 5) {
             HStack(spacing: 6) {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: size.titleSize, weight: .bold))
@@ -41,18 +41,13 @@ struct BMSOverlayCard: View {
                         .font(.system(size: size.metricSize, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.55))
                 }
-                Spacer(minLength: 4)
-                if fields.contains(.cells) || fields.contains(.temperature), connected {
-                    Circle()
-                        .fill(accent.opacity(0.9))
-                        .frame(width: 6, height: 6)
-                }
             }
 
             if metricsLineVisible {
                 Text(metricsLine)
                     .font(.system(size: size.metricSize, weight: .semibold, design: .rounded))
                     .monospacedDigit()
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
@@ -61,11 +56,14 @@ struct BMSOverlayCard: View {
                 Text(footerLine)
                     .font(.system(size: size.metricSize - 1, weight: .medium))
                     .monospacedDigit()
+                    .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
         }
+        // 固定宽度卡片内内容整体居中：不再出现「内容靠左、右侧空一大截」
+        .frame(maxWidth: .infinity)
         .padding(.horizontal, size.padding)
         .padding(.vertical, max(6, size.padding - 4))
         .background {
@@ -82,9 +80,10 @@ struct BMSOverlayCard: View {
         }
     }
 
-    /// 中排指标（总压/电流/功率，按显示字段开关拼接）
+    /// 中排指标（总压/电流/功率/压差，按显示字段开关拼接）
     private var metricsLineVisible: Bool {
-        fields.contains(.voltage) || fields.contains(.current) || fields.contains(.power)
+        fields.contains(.voltage) || fields.contains(.current)
+            || fields.contains(.power) || fields.contains(.diff)
     }
 
     private var metricsLine: String {
@@ -98,6 +97,10 @@ struct BMSOverlayCard: View {
         if fields.contains(.power) {
             parts.append(connected ? "\(abs(realtime?.power ?? 0))W" : "--W")
         }
+        if fields.contains(.diff) {
+            let mv = Int((realtime?.voltageDiff ?? 0) * 1000)
+            parts.append(connected ? "Δ\(mv)mV" : "--mV")
+        }
         return parts.joined(separator: " · ")
     }
 
@@ -109,8 +112,7 @@ struct BMSOverlayCard: View {
         var parts: [String] = []
         if fields.contains(.cells) {
             let count = realtime?.cellCount ?? 0
-            let diff = realtime?.voltageDiff ?? 0
-            parts.append(count > 0 ? "\(count)串 压差\(String(format: "%.0f", diff * 1000))mV" : "无单体")
+            parts.append(count > 0 ? "\(count)串" : "无单体")
         }
         if fields.contains(.temperature) {
             let temps = realtime?.temperatures ?? []
@@ -134,6 +136,7 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
     private var lastRender: TimeInterval = 0
     private let lock = NSLock()
     private var lockedSnapshot: Snapshot?
+    private var lockedGlow: GlowSnapshot?
     /// App 是否在后台（MirrorView 随 scenePhase 写入）。
     /// 后台时 SwiftUI 全树重算 + 系统快照都在抢主线程，渲染节流拉长到 3s 防卡顿。
     private static let bgLock = NSLock()
@@ -150,6 +153,11 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
         let marginRatio: CGFloat
         /// 氛围光联动色（glowMode 非 off 且 BMS 在线时才有；nil = 用画面原色）
         let glowRGB: (r: Double, g: Double, b: Double)?
+    }
+
+    /// 氛围光独立快照：与叠画卡片开关解耦——卡片关掉后氛围光照常烧进投屏画面
+    struct GlowSnapshot: @unchecked Sendable {
+        let rgb: (r: Double, g: Double, b: Double)
     }
 
     init() {
@@ -186,6 +194,13 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
         size: BMSOverlayConfig.Size = BMSOverlayConfig.size,
         fields: Set<BMSOverlayConfig.Field> = BMSOverlayConfig.fields
     ) {
+        // 氛围光独立于叠画卡片开关：先无条件刷新光色（1s 一拍，开销可忽略），
+        // 卡片关掉时氛围光照常烧进投屏画面
+        let glow = BMSOverlayConfig.glowRGB(for: realtime, connected: connected)
+        lock.lock()
+        lockedGlow = glow.map { GlowSnapshot(rgb: $0) }
+        lock.unlock()
+
         guard enabled else {
             cachedKey = ""
             lock.lock()
@@ -200,7 +215,6 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
         let power = realtime?.power ?? 0
         let flow = realtime?.flowLabel ?? "-"
         let opacity = BMSOverlayConfig.overlayOpacity
-        let glow = BMSOverlayConfig.glowRGB(for: realtime, connected: connected)
         let key = "\(connected)|\(soc)|\(voltage)|\(current)|\(power)|\(flow)|\(size.rawValue)|\(fields.map(\.rawValue).sorted().joined())|\(position.rawValue)|\(opacity)"
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
@@ -231,7 +245,8 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
             image: cg,
             position: position,
             widthRatio: size.widthRatio,
-            marginRatio: 0.028,
+            // 贴边距离从 2.8% 加大到 5%：卡片不再顶着画面边框
+            marginRatio: 0.05,
             glowRGB: glow
         )
         lock.lock()
@@ -244,6 +259,13 @@ final class BMSOverlayBurnIn: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return lockedSnapshot
+    }
+
+    /// 氛围光快照（转码线程安全读取；与叠画卡片开关无关）。
+    func currentGlow() -> GlowSnapshot? {
+        lock.lock()
+        defer { lock.unlock() }
+        return lockedGlow
     }
 }
 

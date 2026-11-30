@@ -151,6 +151,16 @@ final class CPMirrorController: ObservableObject {
     let pip = CPPictureInPicture()
     /// 车把按键（经车机映射为 iPhone 音量键）探测：锁屏音量 ±1 → 手势 → CarPlay 按键。
     private let handlebar = CPHandlebarProbe()
+
+    /// 投屏时保持屏幕常亮（默认开，历史行为）。关闭后投屏中允许自动锁屏——
+    /// 锁屏期间靠静音音频保活 + 画中画维持会话（对齐 CarWithin，人家可以息屏）。
+    static var keepScreenOn: Bool {
+        get {
+            UserDefaults.standard.object(forKey: "mirror.keepScreenOn") == nil
+                ? true : UserDefaults.standard.bool(forKey: "mirror.keepScreenOn")
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "mirror.keepScreenOn") }
+    }
     /// 车把控制是否已在本次启动中接管（设置开关在启动期间热切换用）。
     private var handlebarActive = false
     private var bootstrap: CPBootstrap?
@@ -183,7 +193,8 @@ final class CPMirrorController: ObservableObject {
         guard !phase.isRunning else { return }
         let token = UUID()
         startToken = token
-        UIApplication.shared.isIdleTimerDisabled = true
+        // 息屏开关：关掉后投屏中允许自动锁屏（锁屏存活靠 CPKeepAlive + 画中画）
+        UIApplication.shared.isIdleTimerDisabled = Self.keepScreenOn
         // 黑屏修复关键：音频会话必须在前台、虚拟 CarPlay 路由被选中之前激活并全程持有。
         // 保活日志进投屏日志：锁屏断连时能看到「会话类别被改/恢复失败」这类元凶
         CPKeepAlive.shared.onLog = { [weak self] in self?.appendLog("[保活] \($0)") }

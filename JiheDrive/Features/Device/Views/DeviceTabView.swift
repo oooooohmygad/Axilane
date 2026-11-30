@@ -22,6 +22,8 @@ struct DeviceTabView: View {
     @State private var showClearAllConfirm = false
     @State private var showDeviceSettings = false
     @State private var scanFilter: DeviceKind?
+    /// 点「上次连接」名称进扫描页时，带上记忆名称：扫到即连
+    @State private var scanAutoConnectName: String?
     @State private var path = NavigationPath()
 
     var body: some View {
@@ -73,7 +75,7 @@ struct DeviceTabView: View {
                     .toolbar(.hidden, for: .tabBar)
             }
             .sheet(isPresented: $showScan) {
-                DeviceScanSheet(filter: scanFilter) { device in
+                DeviceScanSheet(filter: scanFilter, autoConnectName: scanAutoConnectName) { device in
                     session.resetServiceAuth()
                     path.append(device.kind)
                 }
@@ -239,6 +241,8 @@ struct DeviceTabView: View {
         // 记录仪走 WiFi 直连（DashcamStore），其余按蓝牙连接状态
         let connected = kind == .dashcam ? dashcamStore.isConnected : ble.isConnected(kind)
         let device = kind == .dashcam ? nil : ble.connectedDevice(for: kind)
+        let savedName = DeviceBLEManager.savedConnections()[kind]?.name
+        let rememberedName = savedName?.isEmpty == true ? nil : savedName
         let accent = kind.accent
         return AppleCard(padding: 14, onTap: {
             if kind == .dashcam {
@@ -249,7 +253,8 @@ struct DeviceTabView: View {
             if connected {
                 path.append(kind)
             } else {
-                requestScan(filter: kind)
+                // 有记忆名称就带进扫描页，扫到同名设备直接连（点睛/灯具默认不自动回连，靠这里手动触发）
+                requestScan(filter: kind, autoConnectName: rememberedName)
             }
         }) {
             VStack(spacing: 12) {
@@ -281,7 +286,7 @@ struct DeviceTabView: View {
                                 StatusPill(text: "已连接", color: Theme.green, pulsing: true)
                             }
                         }
-                        Text(connected ? (device?.displayName ?? kind.detail) : kind.detail)
+                        Text(connected ? (device?.displayName ?? kind.detail) : (rememberedName.map { "上次连接：\($0)" } ?? kind.detail))
                             .font(Theme.caption)
                             .foregroundStyle(Theme.secondary)
                             .lineLimit(1)
@@ -469,8 +474,9 @@ struct DeviceTabView: View {
 
     // MARK: - 交互
 
-    private func requestScan(filter: DeviceKind?) {
+    private func requestScan(filter: DeviceKind?, autoConnectName: String? = nil) {
         scanFilter = filter
+        scanAutoConnectName = autoConnectName
         showScan = true
     }
 

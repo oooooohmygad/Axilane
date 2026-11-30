@@ -192,10 +192,14 @@ struct DeviceScanSheet: View {
     @Environment(\.dismiss) private var dismiss
     let filter: DeviceKind?
     let onConnected: (BLEDevice) -> Void
+    /// 有记忆名称时：扫到同名设备直接连接，不再等手动点击
+    var autoConnectName: String? = nil
 
     @State private var activeFilter: DeviceKind?
     /// 正在连接的设备：按钮转 spinner、其余行禁点，避免「点了没反应」的卡顿感
     @State private var connectingID: UUID?
+    /// 记忆设备自动连接只触发一次；失败后放开，允许手动点击重试
+    @State private var autoConnectDone = false
 
     /// 常见手机/穿戴/杂设备关键词：扫描列表不显示（大小写不敏感）
     private static let junkKeywords: [String] = [
@@ -214,6 +218,39 @@ struct DeviceScanSheet: View {
         }
         guard let activeFilter else { return base }
         return base.filter { $0.kind == activeFilter }
+    }
+
+    /// 记忆名称命中：优先精确匹配，其次包含关系（广播名有时带后缀）
+    private var rememberedMatch: BLEDevice? {
+        guard let name = autoConnectName else { return nil }
+        let remembered = name.trimmingCharacters(in: .whitespaces)
+        guard remembered.count >= 3 else { return nil }
+        return ble.discovered.first { device in
+            let advertised = device.name.trimmingCharacters(in: .whitespaces)
+            guard !advertised.isEmpty else { return false }
+            guard filter == nil || device.kind == filter else { return false }
+            // 精确优先；广播名带后缀时接受前缀包含，短名不猜，避免连错设备
+            return remembered == advertised
+                || advertised.hasPrefix(remembered)
+                || (advertised.count >= 3 && remembered.hasPrefix(advertised))
+        }
+    }
+
+    private func tryRememberedConnect() {
+        guard !autoConnectDone, connectingID == nil, let device = rememberedMatch else { return }
+        autoConnectDone = true
+        connectingID = device.id
+        Task {
+            do {
+                try await ble.connect(device)
+                onConnected(device)
+                dismiss()
+            } catch {
+                ble.log("记忆设备重连失败：\(error.localizedDescription)")
+                autoConnectDone = false
+            }
+            connectingID = nil
+        }
     }
 
     var body: some View {
@@ -268,6 +305,8 @@ struct DeviceScanSheet: View {
                 activeFilter = filter
                 ble.startScan()
             }
+            .onAppear { tryRememberedConnect() }
+            .onChange(of: ble.discovered) { _, _ in tryRememberedConnect() }
             .onDisappear { ble.stopScan() }
         }
     }

@@ -40,6 +40,8 @@ struct MirrorView: View {
     @State private var handlebarLockOnly = CPHandlebarSettings.lockOnly
     @State private var handlebarTargetVolume = CPHandlebarSettings.targetVolume
     @State private var handlebarDoubleTapMs = Double(CPHandlebarSettings.doubleTapMs)
+    /// 投屏时保持屏幕常亮（关闭 = 允许自动锁屏，靠保活/画中画维持会话）
+    @State private var keepScreenOn = CPMirrorController.keepScreenOn
     /// 氛围光实时颜色（保护板功率/电流 → 绿→橙→红）
     private var ambientGlowColor: Color? {
         guard ambientGlowMode != .off else { return nil }
@@ -223,7 +225,8 @@ struct MirrorView: View {
                 .aspectRatio(streamAspect, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .modifier(AmbientGlowModifier(cornerRadius: 18, color: ambientGlowColor))
+                // 氛围光不再挂在预览边框上：已改为烧进投屏画面本身
+                // （仪表投屏/画中画/网页预览都带，随保护板负载变色）
                 .overlay(
                     RoundedRectangle(cornerRadius: 18, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
@@ -239,7 +242,7 @@ struct MirrorView: View {
                             )
                             .frame(width: geo.size.width * bmsOverlaySize.widthRatio)
                             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: bmsOverlayPosition.alignment)
-                            .padding(10)
+                            .padding(14)
                             .allowsHitTesting(false)
                         }
                     }
@@ -806,7 +809,7 @@ struct MirrorView: View {
                             backgroundOpacity: bmsOverlayOpacity
                         )
                         .frame(width: 320 * bmsOverlaySize.widthRatio)
-                        .padding(10)
+                        .padding(14)
                     } else {
                         Text("未叠加 · 画面保持纯净 CarPlay")
                             .font(.system(size: 12, weight: .medium))
@@ -1279,6 +1282,23 @@ struct MirrorView: View {
                         store.commitCastToZeeho()
                         controller.setCastToZeeho(value)
                     }
+
+                // 息屏开关：关掉后投屏中允许自动锁屏（锁屏存活靠音频保活 + 画中画）
+                Toggle("投屏时保持屏幕常亮", isOn: $keepScreenOn)
+                    .font(Theme.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.label)
+                    .tint(Theme.brand)
+                    .onChange(of: keepScreenOn) { _, value in
+                        CPMirrorController.keepScreenOn = value
+                        if controller.phase.isRunning {
+                            UIApplication.shared.isIdleTimerDisabled = value
+                        }
+                    }
+                if !keepScreenOn {
+                    Text("已关闭常亮：投屏中可自动锁屏，锁屏后靠画中画/音频保活维持会话。")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.secondary)
+                }
 
                 if !store.castToZeeho {
                     Text("关闭时只在本机出画面；仪表 IP、车型与裁剪在开启后显示。")
@@ -1781,28 +1801,7 @@ private struct ActivitySheet: UIViewControllerRepresentable {
     func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
 }
 
-// MARK: - 氛围光（画面周边一圈随保护板参数变色）
-
-/// 负载越高越偏红：color 为 nil 时不渲染（联动关闭或保护板未连）
-struct AmbientGlowModifier: ViewModifier {
-    let cornerRadius: CGFloat
-    let color: Color?
-
-    func body(content: Content) -> some View {
-        if let color {
-            content
-                .background(
-                    RoundedRectangle(cornerRadius: cornerRadius + 8, style: .continuous)
-                        .fill(color.opacity(0.65))
-                        .blur(radius: 24)
-                        .padding(-12)
-                )
-                .overlay(
-                    RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
-                        .strokeBorder(color.opacity(0.85), lineWidth: 2)
-                )
-        } else {
-            content
-        }
-    }
-}
+// MARK: - 氛围光（随保护板参数变色）
+//
+// 2026-11-30：氛围光已改为烧进投屏画面本身（CPVideoTranscoder.burnIn 内发光），
+// 仪表投屏/画中画/网页预览都带；本文件的 AmbientGlowModifier 预览边框方案废弃删除。
