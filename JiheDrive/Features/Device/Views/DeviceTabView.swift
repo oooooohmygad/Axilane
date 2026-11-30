@@ -28,61 +28,18 @@ struct DeviceTabView: View {
     @State private var path = NavigationPath()
 
     var body: some View {
+        devicePage
+            .environmentObject(ble)
+    }
+
+    /// 页面骨架：导航 + 列表（拆开写，整块 body 曾把类型检查拖到超时）
+    private var devicePage: some View {
         NavigationStack(path: $path) {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
-                    deviceHeader
-                        .staggerIn(0)
-
-                    // zx / 蓝宝两个计量模块合并成一张「计量模块」卡
-                    ForEach(mainKinds.indices, id: \.self) { index in
-                        deviceCard(mainKinds[index])
-                            .staggerIn(index + 1)
-                    }
-                    meterGroupCard
-                        .staggerIn(mainKinds.count + 1)
-
-                    if let error = ble.lastError {
-                        Text(error)
-                            .font(Theme.footnote)
-                            .foregroundStyle(Theme.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                    }
+            deviceScroll
+                .navigationDestination(for: DeviceKind.self) { kind in
+                    detailView(for: kind)
                 }
-                .padding(.horizontal, Theme.page)
-                .padding(.top, 4)
-                .padding(.bottom, 118)
-            }
-            .background(Theme.groupedBackground)
-            .preference(key: DeviceDetailActiveKey.self, value: !path.isEmpty)
-            .animation(nil, value: appearance.resolvedScheme)
-            .navigationDestination(for: DeviceKind.self) { kind in
-                detailView(for: kind)
-            }
-            .sheet(isPresented: $showScan) {
-                DeviceScanSheet(
-                    filter: scanFilter,
-                    autoConnectName: scanAutoConnectName,
-                    meterGroupOnly: scanMeterGroupOnly
-                ) { device in
-                    // 计量模块按广播名自动识别 kind，连接成功直接进对应详情页
-                    path.append(device.kind)
-                }
-            }
-            .sheet(isPresented: $showBLELogs) { bleLogSheet }
-            .sheet(isPresented: $showDeviceSettings) { deviceSettingsSheet }
-            .confirmationDialog(
-                "清除全部蓝牙缓存并断开？",
-                isPresented: $showClearAllConfirm,
-                titleVisibility: .visible
-            ) {
-                Button("清除缓存并断开", role: .destructive) { clearAllBleCaches() }
-                Button("取消", role: .cancel) {}
-            } message: {
-                Text("将断开全部已连接设备、忘记连接记忆，并清空扫描列表与通信日志，下次启动不再自动回连。")
-            }
         }
-        .environmentObject(ble)
         .onChange(of: activeMainTab) { _, tab in
             if tab == .device {
                 syncListPolling()
@@ -105,6 +62,95 @@ struct DeviceTabView: View {
         }
         .onChange(of: path) { _, newPath in
             if newPath.isEmpty { syncListPolling() }
+        }
+    }
+
+    /// 列表容器 + 背景/偏好/弹窗
+    private var deviceScroll: some View {
+        ScrollView(showsIndicators: false) {
+            deviceList
+        }
+        .background(Theme.groupedBackground)
+        .preference(key: DeviceDetailActiveKey.self, value: !path.isEmpty)
+        .animation(nil, value: appearance.resolvedScheme)
+        .modifier(DeviceSheets(
+            showScan: $showScan,
+            scanFilter: scanFilter,
+            scanAutoConnectName: scanAutoConnectName,
+            scanMeterGroupOnly: scanMeterGroupOnly,
+            onConnectedKind: { kind in path.append(kind) },
+            showBLELogs: $showBLELogs,
+            bleLogSheet: { AnyView(bleLogSheet) },
+            showDeviceSettings: $showDeviceSettings,
+            deviceSettingsSheet: { AnyView(deviceSettingsSheet) },
+            showClearAllConfirm: $showClearAllConfirm,
+            onClearAll: { clearAllBleCaches() }
+        ))
+    }
+
+    private var deviceList: some View {
+        VStack(spacing: 12) {
+            deviceHeader
+                .staggerIn(0)
+
+            // zx / 蓝宝两个计量模块合并成一张「计量模块」卡
+            ForEach(mainKinds.indices, id: \.self) { index in
+                deviceCard(mainKinds[index])
+                    .staggerIn(index + 1)
+            }
+            meterGroupCard
+                .staggerIn(mainKinds.count + 1)
+
+            if let error = ble.lastError {
+                Text(error)
+                    .font(Theme.footnote)
+                    .foregroundStyle(Theme.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+        }
+        .padding(.horizontal, Theme.page)
+        .padding(.top, 4)
+        .padding(.bottom, 118)
+    }
+
+    /// 设备页的四个弹层：单独成 Modifier，避免整条 sheet 链一起参与 body 的类型推导
+    private struct DeviceSheets: ViewModifier {
+        @Binding var showScan: Bool
+        let scanFilter: DeviceKind?
+        let scanAutoConnectName: String?
+        let scanMeterGroupOnly: Bool
+        let onConnectedKind: (DeviceKind) -> Void
+        @Binding var showBLELogs: Bool
+        let bleLogSheet: () -> AnyView
+        @Binding var showDeviceSettings: Bool
+        let deviceSettingsSheet: () -> AnyView
+        @Binding var showClearAllConfirm: Bool
+        let onClearAll: () -> Void
+
+        func body(content: Content) -> some View {
+            content
+                .sheet(isPresented: $showScan) {
+                    DeviceScanSheet(
+                        filter: scanFilter,
+                        autoConnectName: scanAutoConnectName,
+                        meterGroupOnly: scanMeterGroupOnly
+                    ) { device in
+                        // 计量模块按广播名自动识别 kind，连接成功直接进对应详情页
+                        onConnectedKind(device.kind)
+                    }
+                }
+                .sheet(isPresented: $showBLELogs) { bleLogSheet() }
+                .sheet(isPresented: $showDeviceSettings) { deviceSettingsSheet() }
+                .confirmationDialog(
+                    "清除全部蓝牙缓存并断开？",
+                    isPresented: $showClearAllConfirm,
+                    titleVisibility: .visible
+                ) {
+                    Button("清除缓存并断开", role: .destructive) { onClearAll() }
+                    Button("取消", role: .cancel) {}
+                } message: {
+                    Text("将断开全部已连接设备、忘记连接记忆，并清空扫描列表与通信日志，下次启动不再自动回连。")
+                }
         }
     }
 
