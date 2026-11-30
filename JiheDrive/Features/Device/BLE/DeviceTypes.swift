@@ -205,61 +205,6 @@ enum BMSChannel: String, CaseIterable, Identifiable {
     }
 }
 
-// MARK: - 本地鉴权（沿用小程序密码，仅作本地门锁，不上传）
-
-enum DeviceAuth {
-    /// 石栏/控制器出厂默认 8 位开机密码
-    static let defaultPowerOnCode = "22222222"
-    static let serviceCode = "0241"
-
-    private static let powerKey = "device.auth.poweron.v1"
-    private static let expireKey = "device.auth.poweron.expire"
-    /// 「我的」页面保存的自定义开机密码；未保存时回落出厂默认
-    private static let customCodeKey = "device.auth.poweron.custom"
-
-    /// 开机密码：优先「我的」里存的，没有才用默认值
-    static var powerOnCode: String {
-        let stored = UserDefaults.standard.string(forKey: customCodeKey) ?? ""
-        return stored.isEmpty ? defaultPowerOnCode : stored
-    }
-
-    static func hasCustomPowerCode() -> Bool {
-        !(UserDefaults.standard.string(forKey: customCodeKey) ?? "").isEmpty
-    }
-
-    /// 保存自定义开机密码；传空串/不足 8 位即清除，回落默认
-    static func setPowerOnCode(_ code: String) {
-        let trimmed = code.trimmingCharacters(in: .whitespacesAndNewlines)
-        if trimmed.count == 8 {
-            UserDefaults.standard.set(trimmed, forKey: customCodeKey)
-        } else {
-            UserDefaults.standard.removeObject(forKey: customCodeKey)
-        }
-    }
-
-    static func isVerified() -> Bool {
-        let expire = UserDefaults.standard.double(forKey: expireKey)
-        guard expire > 0 else { return false }
-        if Date().timeIntervalSince1970 >= expire {
-            clearVerified()
-            return false
-        }
-        return UserDefaults.standard.bool(forKey: powerKey)
-    }
-
-    static func markVerified(days: Int = 7) {
-        let defaults = UserDefaults.standard
-        defaults.set(true, forKey: powerKey)
-        defaults.set(Date().timeIntervalSince1970 + Double(days) * 86_400, forKey: expireKey)
-    }
-
-    static func clearVerified() {
-        let defaults = UserDefaults.standard
-        defaults.removeObject(forKey: powerKey)
-        defaults.removeObject(forKey: expireKey)
-    }
-}
-
 /// 石栏大灯记忆：用户调好高度后命名保存（本地持久化），列表与详情页共用
 struct HeadlightMemoryItem: Codable, Equatable, Identifiable {
     var name: String
@@ -300,44 +245,5 @@ enum HeadlightMemory {
         items.removeAll { $0 == item }
         save(items)
         return items
-    }
-}
-
-/// 维修密码（4 位）的一次性校验会话，控制器与灯具共用
-@MainActor
-final class DeviceSession: ObservableObject {
-    static let shared = DeviceSession()
-
-    @Published var showServicePassword = false
-    @Published var serviceError = ""
-    @Published private(set) var serviceVerified = false
-
-    private var pending: ((Bool) -> Void)?
-
-    func requestServiceAuth(_ completion: @escaping (Bool) -> Void) {
-        pending = completion
-        serviceError = ""
-        showServicePassword = true
-    }
-
-    func submit(_ code: String) {
-        guard code == DeviceAuth.serviceCode else {
-            serviceError = "密码错误，请重新输入"
-            return
-        }
-        serviceVerified = true
-        showServicePassword = false
-        pending?(true)
-        pending = nil
-    }
-
-    func cancel() {
-        pending?(false)
-        pending = nil
-        showServicePassword = false
-    }
-
-    func resetServiceAuth() {
-        serviceVerified = false
     }
 }

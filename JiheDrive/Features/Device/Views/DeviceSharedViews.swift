@@ -187,6 +187,13 @@ struct LogPanel: View {
 
 // MARK: - 蓝牙列表 / 连接弹窗
 
+/// 扫描筛选：把 zx / 蓝宝两个计量模块合并成一个「计量模块」入口
+private enum DeviceScanFilter: Hashable {
+    case all
+    case kind(DeviceKind)
+    case meterGroup
+}
+
 struct DeviceScanSheet: View {
     @EnvironmentObject private var ble: DeviceBLEManager
     @Environment(\.dismiss) private var dismiss
@@ -195,7 +202,7 @@ struct DeviceScanSheet: View {
     /// 有记忆名称时：扫到同名设备直接连接，不再等手动点击
     var autoConnectName: String? = nil
 
-    @State private var activeFilter: DeviceKind?
+    @State private var activeFilter: DeviceScanFilter = .all
     /// 正在连接的设备：按钮转 spinner、其余行禁点，避免「点了没反应」的卡顿感
     @State private var connectingID: UUID?
     /// 记忆设备自动连接只触发一次；失败后放开，允许手动点击重试
@@ -216,8 +223,19 @@ struct DeviceScanSheet: View {
             let lower = device.name.lowercased()
             return !Self.junkKeywords.contains { lower.contains($0) }
         }
-        guard let activeFilter else { return base }
-        return base.filter { $0.kind == activeFilter }
+        if let allowedKinds {
+            return base.filter { allowedKinds.contains($0.kind) }
+        }
+        return base
+    }
+
+    /// 当前筛选覆盖的类型；nil 表示全部
+    private var allowedKinds: Set<DeviceKind>? {
+        switch activeFilter {
+        case .all: return nil
+        case .kind(let kind): return [kind]
+        case .meterGroup: return [.meterZX, .meterBlueBabe]
+        }
     }
 
     /// 记忆名称命中：优先精确匹配，其次包含关系（广播名有时带后缀）
@@ -228,7 +246,7 @@ struct DeviceScanSheet: View {
         return ble.discovered.first { device in
             let advertised = device.name.trimmingCharacters(in: .whitespaces)
             guard !advertised.isEmpty else { return false }
-            guard filter == nil || device.kind == filter else { return false }
+            if let allowedKinds, !allowedKinds.contains(device.kind) { return false }
             // 精确优先；广播名带后缀时接受前缀包含，短名不猜，避免连错设备
             return remembered == advertised
                 || advertised.hasPrefix(remembered)
@@ -302,7 +320,7 @@ struct DeviceScanSheet: View {
                 }
             }
             .task {
-                activeFilter = filter
+                activeFilter = filter.map(DeviceScanFilter.kind) ?? .all
                 ble.startScan()
             }
             .onAppear { tryRememberedConnect() }
@@ -360,20 +378,22 @@ struct DeviceScanSheet: View {
     private var filterChips: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
-                filterChip(nil, title: "全部", icon: "circle.grid.2x2.fill", tint: Theme.brand)
-                // 记录仪走 WiFi 直连不进蓝牙扫描，只列 scannableKinds
-                ForEach(DeviceKind.scannableKinds) { kind in
-                    filterChip(kind, title: kind.shortTitle, icon: kind.icon, tint: kind.accent)
+                filterChip(.all, title: "全部", icon: "circle.grid.2x2.fill", tint: Theme.brand)
+                // 记录仪走 WiFi 直连不进蓝牙扫描，只列 scannableKinds；
+                // zx / 蓝宝两个计量模块合并成一个入口
+                ForEach(DeviceKind.scannableKinds.filter { $0 != .meterZX && $0 != .meterBlueBabe }) { kind in
+                    filterChip(.kind(kind), title: kind.shortTitle, icon: kind.icon, tint: kind.accent)
                 }
+                filterChip(.meterGroup, title: "计量模块", icon: "gauge", tint: Color(hex: 0x2BD1A0))
             }
             .padding(.vertical, 2)
         }
     }
 
-    private func filterChip(_ kind: DeviceKind?, title: String, icon: String, tint: Color) -> some View {
-        let selected = activeFilter == kind
+    private func filterChip(_ item: DeviceScanFilter, title: String, icon: String, tint: Color) -> some View {
+        let selected = activeFilter == item
         return Button {
-            withAnimation(.easeOut(duration: 0.18)) { activeFilter = kind }
+            withAnimation(.easeOut(duration: 0.18)) { activeFilter = item }
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: icon)
@@ -547,66 +567,5 @@ struct DeviceScanSheet: View {
         .padding(.vertical, 52)
         .padding(.horizontal, 20)
         .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-    }
-}
-
-// MARK: - 密码弹窗
-
-struct ServicePasswordSheet: View {
-    @EnvironmentObject private var session: DeviceSession
-    @State private var code = ""
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 18) {
-                Image(systemName: "wrench.and.screwdriver")
-                    .font(.system(size: 36))
-                    .foregroundStyle(Theme.orange)
-                Text("维修密码")
-                    .font(Theme.title2)
-                    .foregroundStyle(Theme.label)
-                Text("进入限位、预设等高级设置前需要验证 4 位密码。")
-                    .font(Theme.footnote)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-
-                SecureField("4 位密码", text: $code)
-                    .keyboardType(.numberPad)
-                    .font(.system(size: 24, design: .rounded))
-                    .multilineTextAlignment(.center)
-                    .padding(12)
-                    .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
-                    .onChange(of: code) { _, newValue in
-                        if newValue.count >= 4 { session.submit(newValue) }
-                    }
-
-                if !session.serviceError.isEmpty {
-                    Text(session.serviceError)
-                        .font(Theme.footnote)
-                        .foregroundStyle(Theme.red)
-                }
-
-                Button { session.submit(code) } label: {
-                    Text("确认")
-                        .font(Theme.headline)
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: Theme.tap)
-                        .background(Theme.orange, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
-                }
-                .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
-
-                Spacer()
-            }
-            .padding(Theme.page)
-            .background(Theme.groupedBackground)
-            .navigationTitle("高级设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("取消") { session.cancel() }
-                }
-            }
-        }
     }
 }

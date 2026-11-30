@@ -1,0 +1,374 @@
+import SwiftUI
+import UIKit
+
+// MARK: - 设置页入口卡片
+
+struct UpdateEntryCard: View {
+    @ObservedObject private var updater = AppUpdateService.shared
+    let onOpen: () -> Void
+
+    private var subtitle: String {
+        switch updater.phase {
+        case .available(let manifest):
+            return "发现新版本 · 构建号 \(manifest.build)"
+        case .downloading(_, let received, let total):
+            return "下载中 \(ByteCountFormatter.string(fromByteCount: received, countStyle: .file))/\(ByteCountFormatter.string(fromByteCount: total, countStyle: .file))"
+        case .downloaded:
+            return "已下载，待安装"
+        case .checking:
+            return "正在检查更新…"
+        case .failed(let reason):
+            return "检查失败：\(reason)"
+        case .upToDate:
+            return "已是最新版本"
+        case .idle:
+            return "当前构建号 \(AppUpdateService.installedBuild) · 点按检查"
+        }
+    }
+
+    private var hasNew: Bool {
+        if case .available = updater.phase { return true }
+        if case .downloaded = updater.phase { return true }
+        return false
+    }
+
+    var body: some View {
+        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
+            Button {
+                onOpen()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: hasNew ? "arrow.down.circle.fill" : "arrow.triangle.2.circlepath.circle")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(hasNew ? Theme.green : Theme.brand)
+                        .frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("版本更新")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Theme.label)
+                        Text(subtitle)
+                            .font(.system(size: 12))
+                            .foregroundStyle(hasNew ? Theme.green : Theme.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    if hasNew {
+                        Text("NEW")
+                            .font(.system(size: 10, weight: .bold, design: .rounded))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 7)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(Theme.green))
+                    } else {
+                        Image(systemName: "chevron.right")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.tertiary)
+                    }
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+        }
+    }
+}
+
+// MARK: - 更新页（设置页/全局弹窗共用）
+
+struct UpdateSheet: View {
+    @ObservedObject private var updater = AppUpdateService.shared
+    /// 自动弹出的更新页带「稍后再说 / 忽略此版本」
+    var automatic = false
+    var close: (() -> Void)?
+    @Environment(\.dismiss) private var dismiss
+    @State private var sharing = false
+    @State private var exporting = false
+    @State private var showServerEditor = false
+    @State private var serverURL = AppUpdateService.serverBaseURL
+
+    /// 清单在检查到新版后全程保留（下载/下载完成阶段也展示版本信息）
+    private var manifest: AppUpdateManifest? { updater.currentManifest }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 16) {
+                    statusHeader
+                    if let manifest { notesSection(manifest) }
+                    actionSection
+                    serverSection
+                }
+                .padding(20)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .background(Theme.groupedBackground)
+            .navigationTitle(automatic ? "版本更新" : "检查更新")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("完成") {
+                        if automatic { AppUpdatePolicy().snooze() }
+                        if let close { close() } else { dismiss() }
+                    }
+                }
+            }
+        }
+        .sheet(isPresented: $sharing) {
+            if case .downloaded(let url, _) = updater.phase {
+                ActivityShareSheet(items: [url])
+            }
+        }
+        .sheet(isPresented: $exporting) {
+            if case .downloaded(let url, _) = updater.phase {
+                DocumentExportSheet(url: url)
+            }
+        }
+    }
+
+    private var statusHeader: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            statusLabel
+            Text("当前安装 v\(AppUpdateService.installedVersion)（构建号 \(AppUpdateService.installedBuild)）")
+                .font(.system(size: 13))
+                .foregroundStyle(Theme.secondary)
+            if let manifest {
+                Text("最新版本 v\(manifest.version)（构建号 \(manifest.build)）· \(ByteCountFormatter.string(fromByteCount: manifest.size, countStyle: .file))")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(hasNew ? Theme.green : Theme.secondary)
+            }
+            if let date = manifest?.publishedAt, !date.isEmpty {
+                Text("发布时间：\(date)")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.tertiary)
+            }
+        }
+    }
+
+    private var hasNew: Bool {
+        switch updater.phase {
+        case .available, .downloading, .downloaded: return true
+        default: return false
+        }
+    }
+
+    private var statusLabel: some View {
+        Group {
+            switch updater.phase {
+            case .idle:
+                Label("点下方按钮检查更新", systemImage: "info.circle")
+            case .checking:
+                Label("正在检查更新…", systemImage: "hourglass")
+            case .upToDate(let local, let remote):
+                Label(local >= remote ? "已是最新版本" : "清单版本异常", systemImage: "checkmark.seal.fill")
+            case .available(let manifest):
+                Label(manifest.build > AppUpdateService.installedBuild ? "发现新版本" : "版本信息",
+                      systemImage: "arrow.down.circle.fill")
+            case .downloading(let progress, _, _):
+                Label("正在下载 \(Int(progress * 100))%", systemImage: "arrow.down.circle")
+            case .downloaded:
+                Label("下载完成 · 校验通过", systemImage: "checkmark.circle.fill")
+            case .failed:
+                Label("检查失败", systemImage: "exclamationmark.triangle.fill")
+            }
+        }
+        .font(.system(size: 15, weight: .semibold))
+        .foregroundStyle(updater.phase.isFailure ? Theme.orange : Theme.brand)
+    }
+
+    @ViewBuilder
+    private func notesSection(_ manifest: AppUpdateManifest) -> some View {
+        AppleCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("更新说明")
+                    .font(.system(size: 13, weight: .bold))
+                    .foregroundStyle(Theme.secondary)
+                Text(manifest.notes)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Theme.label)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var actionSection: some View {
+        VStack(spacing: 10) {
+            switch updater.phase {
+            case .idle, .upToDate:
+                Button { Task { await updater.manualCheck() } } label: {
+                    Label("检查更新", systemImage: "arrow.triangle.2.circlepath")
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                }
+                .buttonStyle(UpdatePrimaryStyle())
+            case .checking:
+                ProgressView()
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 48)
+            case .available(let manifest):
+                Button { updater.startDownload() } label: {
+                    Label("下载更新 · \(ByteCountFormatter.string(fromByteCount: manifest.size, countStyle: .file))",
+                          systemImage: "arrow.down.circle")
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                }
+                .buttonStyle(UpdatePrimaryStyle())
+            case .downloading(let progress, _, _):
+                VStack(spacing: 8) {
+                    ProgressView(value: progress)
+                    Text("\(ByteCountFormatter.string(fromByteCount: Int64(Double(progress) * Double(currentSize)), countStyle: .file)) / \(ByteCountFormatter.string(fromByteCount: currentSize, countStyle: .file))")
+                        .font(.system(size: 12, design: .rounded))
+                        .monospacedDigit()
+                        .foregroundStyle(Theme.secondary)
+                }
+                .padding(.vertical, 6)
+                Button("取消下载", role: .cancel) { updater.cancelDownload() }
+                    .buttonStyle(UpdateSecondaryStyle())
+            case .downloaded:
+                Button { sharing = true } label: {
+                    Label("打开或分享 IPA", systemImage: "square.and.arrow.up")
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                }
+                .buttonStyle(UpdatePrimaryStyle())
+                Button { exporting = true } label: {
+                    Label("保存到文件", systemImage: "folder")
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
+                }
+                .buttonStyle(UpdateSecondaryStyle())
+                Text("IPA 未签名，请分享给签名工具（爱思助手/SideStore 等）签名安装。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondary)
+                    .frame(maxWidth: .infinity, alignment: .center)
+            case .failed(let reason):
+                Text(reason)
+                    .font(.system(size: 13))
+                    .foregroundStyle(.red)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                Button { Task { await updater.manualCheck() } } label: {
+                    Label("重试", systemImage: "arrow.clockwise")
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 48)
+                }
+                .buttonStyle(UpdatePrimaryStyle())
+            }
+            if automatic {
+                Button("下次再说") {
+                    AppUpdatePolicy().snooze()
+                    finish()
+                }
+                .buttonStyle(UpdateSecondaryStyle())
+                Button("此版本不再提醒") {
+                    if let build = manifest?.build { AppUpdatePolicy().ignore(build: build) }
+                    finish()
+                }
+                .buttonStyle(UpdateSecondaryStyle())
+            }
+        }
+    }
+
+    private var currentSize: Int64 {
+        switch updater.phase {
+        case .downloading(_, _, let total): return max(1, total)
+        case .available(let m): return m.size
+        default: return 1
+        }
+    }
+
+    private var serverSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Button {
+                showServerEditor.toggle()
+                serverURL = AppUpdateService.serverBaseURL
+            } label: {
+                HStack {
+                    Text("更新服务器")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.secondary)
+                    Spacer()
+                    Image(systemName: showServerEditor ? "chevron.up" : "chevron.down")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if showServerEditor {
+                TextField("http://服务器地址:端口/jihedrive", text: $serverURL)
+                    .textFieldStyle(.roundedBorder)
+                    .keyboardType(.URL)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .font(.system(size: 13, design: .monospaced))
+                Button("保存地址并重新检查") {
+                    AppUpdateService.serverBaseURL = serverURL
+                    Task { await updater.manualCheck() }
+                }
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+            }
+        }
+        .padding(.top, 6)
+    }
+
+    private func finish() {
+        if let close { close() } else { dismiss() }
+    }
+}
+
+extension AppUpdateService.Phase {
+    var isFailure: Bool {
+        if case .failed = self { return true }
+        return false
+    }
+}
+
+// MARK: - 按钮样式
+
+struct UpdatePrimaryStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 15, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(height: 48)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Theme.brand.opacity(configuration.isPressed ? 0.8 : 1)))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+    }
+}
+
+struct UpdateSecondaryStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(.system(size: 14, weight: .semibold))
+            .foregroundStyle(Theme.brand)
+            .frame(maxWidth: .infinity)
+            .frame(height: 44)
+            .background(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(Theme.brand.opacity(0.1)))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+    }
+}
+
+// MARK: - 分享 / 导出
+
+struct ActivityShareSheet: UIViewControllerRepresentable {
+    let items: [Any]
+    func makeUIViewController(context: Context) -> UIActivityViewController {
+        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
+        controller.popoverPresentationController?.sourceView = controller.view
+        controller.popoverPresentationController?.sourceRect = controller.view.bounds
+        controller.popoverPresentationController?.permittedArrowDirections = []
+        return controller
+    }
+    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
+}
+
+struct DocumentExportSheet: UIViewControllerRepresentable {
+    let url: URL
+    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
+        UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+    }
+    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
+}

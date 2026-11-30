@@ -7,7 +7,6 @@ struct DeviceTabView: View {
     @Environment(\.activeMainTab) private var activeMainTab
 
     @StateObject private var ble = DeviceBLEManager.shared
-    @StateObject private var session = DeviceSession.shared
     @ObservedObject private var bmsStore = BMSStore.shared
     @StateObject private var headlightStore = MotorStore()
     @StateObject private var chargerStore = ChargerStore()
@@ -43,7 +42,7 @@ struct DeviceTabView: View {
                             }
                             if ble.isConnected {
                                 // 清除全部蓝牙缓存并断开：忘记连接记忆 + 清空
-                                // 扫描/日志/鉴权缓存，下次启动不自动回连（危险操作，先确认）
+                                // 扫描/日志，下次启动不自动回连（危险操作，先确认）
                                 circleButton(icon: "trash", label: "清除缓存并断开", tint: Theme.red) {
                                     showClearAllConfirm = true
                                 }
@@ -52,10 +51,14 @@ struct DeviceTabView: View {
                     }
                     .staggerIn(0)
 
-                    ForEach(DeviceKind.allCases.indices, id: \.self) { index in
-                        deviceCard(DeviceKind.allCases[index])
+                    // zx / 蓝宝两个计量模块合并成一张「计量模块」卡
+                    let mainKinds = DeviceKind.allCases.filter { $0 != .meterZX && $0 != .meterBlueBabe }
+                    ForEach(mainKinds.indices, id: \.self) { index in
+                        deviceCard(mainKinds[index])
                             .staggerIn(index + 1)
                     }
+                    meterGroupCard
+                        .staggerIn(mainKinds.count + 1)
 
                     if let error = ble.lastError {
                         Text(error)
@@ -76,7 +79,6 @@ struct DeviceTabView: View {
             }
             .sheet(isPresented: $showScan) {
                 DeviceScanSheet(filter: scanFilter, autoConnectName: scanAutoConnectName) { device in
-                    session.resetServiceAuth()
                     path.append(device.kind)
                 }
             }
@@ -90,11 +92,10 @@ struct DeviceTabView: View {
                 Button("清除缓存并断开", role: .destructive) { clearAllBleCaches() }
                 Button("取消", role: .cancel) {}
             } message: {
-                Text("将断开全部已连接设备、忘记连接记忆，并清空扫描列表、通信日志与鉴权缓存，下次启动不再自动回连。")
+                Text("将断开全部已连接设备、忘记连接记忆，并清空扫描列表与通信日志，下次启动不再自动回连。")
             }
         }
         .environmentObject(ble)
-        .environmentObject(session)
         .onChange(of: activeMainTab) { _, tab in
             if tab == .device {
                 syncListPolling()
@@ -191,7 +192,7 @@ struct DeviceTabView: View {
         zxStore.stopPolling()
     }
 
-    /// 清除全部蓝牙缓存并断开：BLE 记忆/扫描/日志 + 各设备 Store 缓存 + 鉴权缓存
+    /// 清除全部蓝牙缓存并断开：BLE 记忆/扫描/日志 + 各设备 Store 缓存
     private func clearAllBleCaches() {
         MainThreadHangMonitor.note("设备页→清除全部缓存并断开")
         ble.disconnectAndClearAll()
@@ -202,8 +203,6 @@ struct DeviceTabView: View {
         lampStore.clearCache()
         blueBabeStore.clearCache()
         zxStore.clearCache()
-        DeviceAuth.clearVerified()
-        session.resetServiceAuth()
         syncListPolling()
     }
 
@@ -235,6 +234,81 @@ struct DeviceTabView: View {
             Circle().fill(color).frame(width: 4.5, height: 4.5)
         }
         .frame(width: 24, height: 24)
+    }
+
+    /// 计量模块合并卡：zx / 蓝宝协议不同，但入口与记忆逻辑一致
+    private var meterGroupCard: some View {
+        let meterTint = Color(hex: 0x2BD1A0)
+        return AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 10) {
+                    Image(systemName: "gauge")
+                        .font(.system(size: 18, weight: .semibold))
+                        .foregroundStyle(meterTint)
+                        .frame(width: 34, height: 34)
+                        .background(meterTint.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("计量模块")
+                            .font(Theme.headline)
+                            .foregroundStyle(Theme.label)
+                        Text("XDWL / BlueBabe")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 4)
+                }
+                meterRow(.meterZX, tint: meterTint)
+                Divider()
+                meterRow(.meterBlueBabe, tint: Color(hex: 0xF2730C))
+            }
+        }
+    }
+
+    private func meterRow(_ kind: DeviceKind, tint: Color) -> some View {
+        let connected = ble.isConnected(kind)
+        let savedName = DeviceBLEManager.savedConnections()[kind]?.name
+        let rememberedName = savedName?.isEmpty == true ? nil : savedName
+        let subtitle: String = {
+            if connected { return ble.connectedDevice(for: kind)?.displayName ?? "已连接" }
+            if let name = rememberedName { return "上次连接：\(name)" }
+            return kind.detail
+        }()
+        return Button {
+            if connected {
+                path.append(kind)
+            } else {
+                requestScan(filter: kind, autoConnectName: rememberedName)
+            }
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: kind.icon)
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(tint)
+                    .frame(width: 28, height: 28)
+                    .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(kind.title)
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.label)
+                        if connected {
+                            StatusPill(text: "已连接", color: Theme.green, pulsing: true)
+                        }
+                    }
+                    Text(subtitle)
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: connected ? "chevron.right" : "magnifyingglass")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(connected || rememberedName != nil ? Theme.tertiary : tint)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
+        .accessibilityLabel(kind.title)
     }
 
     private func deviceCard(_ kind: DeviceKind) -> some View {

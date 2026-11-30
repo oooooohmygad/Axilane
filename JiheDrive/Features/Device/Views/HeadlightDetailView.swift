@@ -6,7 +6,6 @@ import SwiftUI
 /// 指令记录收进诊断弹窗（带复制）。协议沿用 motor_handle 的 5A A5 电机帧。
 struct HeadlightDetailView: View {
     @EnvironmentObject private var ble: DeviceBLEManager
-    @EnvironmentObject private var session: DeviceSession
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var appearance: AppearanceStore
     @ObservedObject var store: MotorStore
@@ -584,8 +583,7 @@ struct HeadlightDetailView: View {
                                     ForEach(MotorProject.all) { project in
                                         let selected = store.selectedProject == project.index
                                         Button {
-                                            // 车型预设直接下发：官方小程序无密码环节，且参数未读取时
-                                            // 这是唯一的恢复入口，不再走维修密码门禁
+                                            // 车型预设直接下发；参数未读取时这是唯一的恢复入口
                                             store.applyProject(project)
                                         } label: {
                                             VStack(spacing: 4) {
@@ -639,17 +637,15 @@ struct HeadlightDetailView: View {
                             Toggle("反转方向", isOn: Binding(
                                 get: { store.reverse },
                                 set: { newValue in
-                                    withServiceAuth {
-                                        store.reverse = newValue
-                                        store.setReverse(newValue)
-                                    }
+                                    store.reverse = newValue
+                                    store.setReverse(newValue)
                                 }
                             ))
                             .disabled(!store.paramsLoaded)
 
                             HStack(spacing: 10) {
                                 Button {
-                                    withServiceAuth { store.softZero() }
+                                    store.softZero()
                                 } label: {
                                     Text("软归零")
                                         .font(Theme.footnote)
@@ -657,7 +653,7 @@ struct HeadlightDetailView: View {
                                 }
                                 .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
                                 Button {
-                                    withServiceAuth { store.hardZero() }
+                                    store.hardZero()
                                 } label: {
                                     Text("硬归零")
                                         .font(Theme.footnote)
@@ -675,20 +671,8 @@ struct HeadlightDetailView: View {
             .background(Theme.groupedBackground)
             .navigationTitle("大灯设置")
             .navigationBarTitleDisplayMode(.inline)
-            // 修复：ServicePasswordSheet 此前没有任何 present 挂载点，归零/反转点下去永远无反应
-            .sheet(isPresented: $session.showServicePassword) { ServicePasswordSheet() }
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("完成") { showSettings = false } }
-            }
-        }
-    }
-
-    private func withServiceAuth(_ action: @escaping () -> Void) {
-        if session.serviceVerified {
-            action()
-        } else {
-            session.requestServiceAuth { ok in
-                if ok { action() }
             }
         }
     }
