@@ -426,7 +426,8 @@ enum VehicleSettingsService {
             // 设置多为幂等赋值，两通道差别只是互斥联动校验强度）
             let onePath = "/v1.0/app/cfmotoserverapp/vehicleSet/propertyOne/one"
             let first = try await putProperty(onePath, vin: vin, item: item, value: value)
-            if let code = responseCode(first), code != "10000" {
+            let firstCode = responseCode(first)
+            if !firstCode.isEmpty, firstCode != "10000" {
                 response = try await putProperty(
                     "/v1.0/app/cfmotoserverapp/vehicleSet/propertyTwo/one",
                     vin: vin, item: item, value: value)
