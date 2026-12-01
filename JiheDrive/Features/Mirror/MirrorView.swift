@@ -24,6 +24,7 @@ struct MirrorView: View {
     @State private var showLogs = false
     @State private var showSettings = false
     @State private var showQRScan = false
+    @State private var showZeehoKeyMap = false
     /// 分辨率/帧率/图标大小属「重启 CarPlay 生效」参数：改动后亮出提示，关弹窗复位
     @State private var displayNeedsRestart = false
     @State private var showStartupHint = false
@@ -519,6 +520,7 @@ struct MirrorView: View {
                     outputSettingsCard
                     lockBackgroundCard
                     handlebarSettingsCard
+                    zeehoKeyMapCard
                     bmsOverlaySettingsCard
                 }
                 .padding(.horizontal, Theme.page)
@@ -531,6 +533,43 @@ struct MirrorView: View {
         // 扫码弹窗挂在内层 Wi-Fi 卡上：从设置弹窗内部弹出（叠加呈现），
         // 挂在外层会与设置弹窗抢同一呈现通道，表现为「关掉设置才弹扫码」
         .sheet(isPresented: $showQRScan) { qrScanSheet }
+        .sheet(isPresented: $showZeehoKeyMap) {
+            ZeehoKeyMapConfigSheet { map in
+                controller.updateZeehoKeyMap(map)
+            }
+        }
+    }
+
+    // MARK: - 仪表 PXC 按键键位入口
+
+    /// 仪表投屏开启时把手键经 0x10350/0x20 帧上报，键位映射在此配置（热更新，即时生效）。
+    private var zeehoKeyMapCard: some View {
+        AppleCard(padding: 14) {
+            Button {
+                showZeehoKeyMap = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "sliders.horizontal.square.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.teal)
+                        .frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("仪表按键键位")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.label)
+                        Text("上/下/SET/BACK/*/键位映射，仪表投屏开启时生效")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+        }
     }
 
     /// 画面参数卡：分辨率 / 帧率 / 外观 / 图标大小（对齐 CarWithin 参数面）。

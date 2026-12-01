@@ -959,6 +959,12 @@ final class CPMirrorController: ObservableObject {
         }
     }
 
+    /// 设置页更新仪表按键键位：持久化在键位配置页完成，这里只热更新运行中的 translator
+    func updateZeehoKeyMap(_ map: ZeehoKeyMapConfig) {
+        zeehoKeys.updateKeyMap(map)
+        appendLog("[仪表按键] 键位已更新：\(map.summaryText)")
+    }
+
     /// 极核把手按键动作分发：旋钮上/下走滚轮 ±1，主页/返回/确认走旋钮报告，
     /// 媒体键走 HID media，车辆页走 requestUI 同款 carUIRequestID。
     private func performZeehoKeyAction(_ action: ZeehoKeyAction) {

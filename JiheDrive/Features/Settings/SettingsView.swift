@@ -8,7 +8,7 @@ struct SettingsView: View {
     @Environment(\.activeMainTab) private var activeMainTab
 
     @State private var showSigninDetail = false
-    @State private var showHangReport = false
+    @State private var showDonate = false
     @State private var showUpdate = false
     @StateObject private var signin = SigninStore()
     @StateObject private var profileStore = UserProfileStore()
@@ -30,7 +30,7 @@ struct SettingsView: View {
 
                 UpdateEntryCard { showUpdate = true }.staggerIn(4)
 
-                diagnosticsSection.staggerIn(5)
+                DonateEntryCard { showDonate = true }.staggerIn(5)
 
                 logoutButton
                     .padding(.top, 16)
@@ -57,7 +57,9 @@ struct SettingsView: View {
             SigninDetailSheet()
                 .environmentObject(signin)
         }
-        .sheet(isPresented: $showHangReport) { hangReportSheet }
+        .sheet(isPresented: $showDonate) {
+            DonateView()
+        }
         .sheet(isPresented: $showUpdate) {
             UpdateSheet()
                 .environmentObject(AppUpdateService.shared)
@@ -149,77 +151,6 @@ struct SettingsView: View {
 
     /// 主线程卡死报告入口：App 偶发「直接卡死」时，报告里有卡死时长和卡死前的事件环，
     /// 复制全文反馈即可定位是哪个子系统堵住了主线程
-    private var diagnosticsSection: some View {
-        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
-            Button {
-                showHangReport = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "waveform.path.ecg.rectangle.fill")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.brand)
-                        .frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("主线程卡死报告")
-                            .font(.system(size: 17))
-                            .foregroundStyle(Theme.label)
-                        Text("App 出现「直接卡死」时自动记录，点开复制全文反馈")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondary)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.tertiary)
-                }
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
-        }
-    }
-
-    private var hangReportSheet: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 10) {
-                    if let text = MainThreadHangMonitor.reportText() {
-                        Button {
-                            UIPasteboard.general.string = text
-                        } label: {
-                            Label("复制全部报告", systemImage: "doc.on.doc")
-                                .font(.system(size: 13, weight: .semibold))
-                        }
-                        .padding(.bottom, 4)
-
-                        Text(text)
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(Theme.secondary)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .textSelection(.enabled)
-                    } else {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Label("暂无卡死记录", systemImage: "checkmark.circle.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.green)
-                            Text("监测器常驻后台（阈值 3.5 秒）。App 再次出现「直接卡死」时，卡死发生瞬间的时长与事件环会自动写入本报告，回到这里复制全文即可反馈。")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.secondary)
-                        }
-                        .padding(.vertical, 32)
-                        .frame(maxWidth: .infinity)
-                    }
-                }
-                .padding(Theme.page)
-            }
-            .background(Theme.groupedBackground)
-            .navigationTitle("卡死报告")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("完成") { showHangReport = false } }
-            }
-        }
-    }
-
     private var accountCard: some View {
         let profile = profileStore.profile
         return AppleCard {
