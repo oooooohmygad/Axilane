@@ -6,8 +6,8 @@ import Foundation
 /// - 写入前做敏感信息脱敏（密码/签名/密钥类字段永不落盘）
 /// - 可导出合并文件用于问题反馈
 /// - 调试模式门控（2026-12-01）：默认不落盘（内存 logs 仍保留最近 200 条），
-///   「运行日志」页打开调试模式后才写文件——高频日志的磁盘 I/O 与
-///   格式化开销平时完全不发生，排障时再开。
+///   「我的」页 / 投屏运行日志页打开调试模式后才写文件——高频日志的磁盘 I/O
+///   与格式化开销平时完全不发生，排障时再开。
 enum MirrorLogStore {
 
     static let appGroupID = "group.com.qianxu.jihedrive"
@@ -16,6 +16,14 @@ enum MirrorLogStore {
     private static let lock = NSLock()
     private static let queue = DispatchQueue(label: "jihedrive.mirror.log", qos: .utility)
     private static var currentDay: String = ""
+
+    private static let redactionPatterns: [(String, String)] = [
+        ("passphrase", "[REDACTED]"),
+        ("password", "[REDACTED]"),
+        ("encryptedHUID", "[REDACTED]"),
+        ("pubkey", "[REDACTED]"),
+        ("privateKey", "[REDACTED]"),
+    ]
 
     /// 调试模式是否开启（App Group 存储，扩展/主 App 共用同一开关）
     static var isDebugOn: Bool {
@@ -33,17 +41,6 @@ enum MirrorLogStore {
     /// 调试模式关闭时直接丢弃，不做任何格式化与磁盘写入。
     static func append(_ message: String, source: String = "app") {
         guard isDebugOn else { return }
-
-    private static let redactionPatterns: [(String, String)] = [
-        ("passphrase", "[REDACTED]"),
-        ("password", "[REDACTED]"),
-        ("encryptedHUID", "[REDACTED]"),
-        ("pubkey", "[REDACTED]"),
-        ("privateKey", "[REDACTED]"),
-    ]
-
-    /// 追加一行日志。`source`：app（主 App）/ ext（广播扩展）。
-    static func append(_ message: String, source: String = "app") {
         let line = sanitized(message)
         queue.async {
             let url = logFileURL(day: today())
