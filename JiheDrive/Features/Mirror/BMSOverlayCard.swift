@@ -15,7 +15,7 @@ struct BMSOverlayCard: View {
 
     private var flow: String { realtime?.flowLabel ?? "—" }
     private var accent: Color {
-        guard connected, let realtime else return Theme.secondary
+        guard connected, let realtime else { return Theme.secondary }
         switch realtime.flowLabel {
         case "充电中": return Theme.green
         case "放电中": return Color(hex: 0x38BDF8)
