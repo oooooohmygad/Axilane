@@ -189,6 +189,8 @@ final class CPMirrorController: ObservableObject {
     /// 同一次会话只自动重连一次，防控制连接抖动刷重连
     private var sessionEndHandled = false
     /// 仪表链路断开后的退避重连计数（出画即清零，最多 3 次）
+    /// 待执行的退避重连任务：Wi-Fi 掉线/手动重试/停止时要能取消掉
+    private var reconnectWork: DispatchWorkItem?
     private var dashboardReconnects = 0
 
     // MARK: - 启动 / 停止
@@ -375,6 +377,8 @@ final class CPMirrorController: ObservableObject {
         sessionEndHandled = false
         sessionRestarts = 0
         dashboardReconnects = 0
+        reconnectWork?.cancel()
+        reconnectWork = nil
         feederTask?.cancel()
         feederTask = nil
         previewPumpTask?.cancel()
@@ -722,6 +726,7 @@ final class CPMirrorController: ObservableObject {
 
     /// 仪表链路异常断开 → 2/4/8 秒退避重连，最多 3 次；出画即清零。
     /// 仪表 10 秒收不到帧就会退出投屏，断线必须自己爬起来。
+    /// Wi-Fi 掉线例外：仪表网段不可达时立即停止，不傻等每轮 5 秒超时。
     private func dashboardLinkDropped() {
         guard phase.isRunning, castToZeeho, dashboardActive else { return }
         dashboardActive = false
@@ -734,17 +739,44 @@ final class CPMirrorController: ObservableObject {
     /// 排一次退避重连（链路失败回调与 feeder 退出都走这里，计数防重复）。
     private func scheduleDashboardReconnect() {
         guard phase.isRunning, castToZeeho, dashboardReconnects < 3 else { return }
+        // Wi-Fi 掉线/切网：本机已不在仪表网段 → 立即停止重试。
+        // 不检查的话每轮都要干等公告通道 5 秒超时，三轮拖半分钟。
+        guard dashboardNetworkAlive() else {
+            zeehoStatus = "Wi-Fi 已断开"
+            appendLog("仪表网段不可达（Wi-Fi 已断开或已切换网络），仪表投屏停止自动重连；本地 CarPlay 不受影响")
+            return
+        }
         dashboardReconnects += 1
         let delay = [2.0, 4.0, 8.0][min(dashboardReconnects - 1, 2)]
         let token = startToken
         appendLog("仪表链路中断，\(Int(delay)) 秒后第 \(dashboardReconnects)/3 次重连")
         zeehoStatus = "连接中"
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        let work = DispatchWorkItem { [weak self] in
             guard let self, self.startToken == token, self.phase.isRunning,
                   self.castToZeeho, !self.dashboardActive else { return }
+            // 动手前再查一次：退避等待的几秒里 Wi-Fi 可能已经掉了
+            guard self.dashboardNetworkAlive() else {
+                self.zeehoStatus = "Wi-Fi 已断开"
+                self.appendLog("等待重连期间 Wi-Fi 已断开，仪表投屏停止；本地 CarPlay 不受影响")
+                return
+            }
             self.installZeehoLink()
             self.startDashboardLink()
         }
+        reconnectWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    /// 仪表网段可达性：本机 IPv4 与仪表 IP 同 /24 网段才算活着。
+    /// 手动填的 dashboardIP 不是点分 IP 时跳过网段比对，只要求本机有 IPv4。
+    private func dashboardNetworkAlive() -> Bool {
+        guard let local = CPMirrorDiagnostics.localIPv4() else { return false }
+        let dashParts = dashboardIP.split(separator: ".")
+        let localParts = local.split(separator: ".")
+        guard dashParts.count == 4, localParts.count == 4 else { return true }
+        return dashParts[0] == localParts[0]
+            && dashParts[1] == localParts[1]
+            && dashParts[2] == localParts[2]
     }
 
     /// 仪表链路失败后的手动重试：重建链路并重新拉起（幂等标记已由失败回调清零）。
@@ -752,6 +784,8 @@ final class CPMirrorController: ObservableObject {
         guard phase.isRunning, castToZeeho else { return }
         appendLog("手动重试极核仪表投屏")
         dashboardReconnects = 0
+        reconnectWork?.cancel()
+        reconnectWork = nil
         feederTask?.cancel()
         feederTask = nil
         dashboardActive = false
