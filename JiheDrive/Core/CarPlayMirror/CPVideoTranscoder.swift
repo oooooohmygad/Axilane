@@ -79,8 +79,9 @@ final class CPVideoTranscoder {
         guard let session else { return }
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) { [self] in
             // 先排空在途编码帧再失效：Invalidate 与 in-flight EncodeFrame 并发
-            // 属 VideoToolbox 未定义行为（直接闪退且无 Swift 日志）
-            VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: nil)
+            // 属 VideoToolbox 未定义行为（直接闪退且无 Swift 日志）。
+            // CMTime.invalid = 不设截止时间戳，排空全部已提交帧
+            VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
             VTCompressionSessionInvalidate(session)
         }
     }
