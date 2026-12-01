@@ -288,7 +288,9 @@ private struct LiquidTabBar: View {
                 }
             }
             .padding(5)
-            .glassEffect(.regular.interactive(), in: Capsule())
+            // 不加 interactive：外层玻璃悬浮在视频/3D 内容上，逐帧触点折射开销大
+            // （用户实测切 tab 卡顿的主因）；触控反馈由每个按钮的 PressableStyle 承担
+            .glassEffect(.regular, in: Capsule())
             .frame(maxWidth: 340)
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
@@ -500,8 +502,10 @@ private struct NativePillGlass: ViewModifier {
 
     func body(content: Content) -> some View {
         if active {
+            // 不加 interactive：按压反馈由 PressableStyle（缩放）承担，
+            // 玻璃层保持静态折射以降低悬浮在视频内容上的逐帧开销
             content
-                .glassEffect(.regular.tint(Theme.brand).interactive(), in: Capsule())
+                .glassEffect(.regular.tint(Theme.brand), in: Capsule())
                 .glassEffectID("tab-pill", in: namespace)
         } else {
             content
