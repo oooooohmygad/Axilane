@@ -719,10 +719,19 @@ final class ZeehoMirrorLink {
             response = 0x61
         case 0x20:
             // 屏幕事件：eventType=4 是物理按键（0x0412 主页 / 0x0414 返回）。
-            // 与参考实现一致：不回 ACK（避免往返循环），解析失败仅记日志。
-            if let event = ZeehoMirrorFrame.parseScreenEvent(request.payload), event.eventType == 4 {
-                log("极核屏幕按键 keyValue=0x\(String(UInt16(bitPattern: event.keyValue), radix: 16))")
-                onKeyEvent?(.systemKey(keyValue: event.keyValue))
+            // 与参考实现一致：不回 ACK（避免往返循环）。
+            // AE5 实车验证时按键可能走不同 eventType 或新格式——全量落日志，
+            // 解析失败记原始字节，把「按了没反应」变成可判定的证据。
+            if let event = ZeehoMirrorFrame.parseScreenEvent(request.payload) {
+                if event.eventType == 4 {
+                    log("极核屏幕按键 keyValue=0x\(String(UInt16(bitPattern: event.keyValue), radix: 16))")
+                    onKeyEvent?(.systemKey(keyValue: event.keyValue))
+                } else {
+                    log("极核屏幕事件 eventType=\(event.eventType) keyValue=0x\(String(UInt16(bitPattern: event.keyValue), radix: 16))（非按键类型，忽略）")
+                }
+            } else {
+                let hex = request.payload.prefix(24).map { String(format: "%02X", $0) }.joined(separator: " ")
+                log("极核屏幕事件解析失败（\(request.payload.count) 字节）：\(hex)")
             }
             return
         default:
