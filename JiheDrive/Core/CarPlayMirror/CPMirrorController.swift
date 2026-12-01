@@ -150,7 +150,6 @@ final class CPMirrorController: ObservableObject {
     /// 系统画中画悬浮窗（可拖动/缩放/覆盖其他 App，离开 App 也能保持）。
     let pip = CPPictureInPicture()
     /// 车把按键（经车机映射为 iPhone 音量键）探测：锁屏音量 ±1 → 手势 → CarPlay 按键。
-    private let handlebar = CPHandlebarProbe()
 
     /// 投屏时保持屏幕常亮（默认开，历史行为）。关闭后投屏中允许自动锁屏——
     /// 锁屏期间靠静音音频保活 + 画中画维持会话（对齐 CarWithin，人家可以息屏）。
@@ -162,7 +161,6 @@ final class CPMirrorController: ObservableObject {
         set { UserDefaults.standard.set(newValue, forKey: "mirror.keepScreenOn") }
     }
     /// 车把控制是否已在本次启动中接管（设置开关在启动期间热切换用）。
-    private var handlebarActive = false
     private var bootstrap: CPBootstrap?
     private var bootstrapWatchTask: Task<Void, Never>?
     /// 启动后画面未出的自救：10/18 秒各补发一次关键帧请求（停止/再启动偶发黑屏兜底）
@@ -246,7 +244,6 @@ final class CPMirrorController: ObservableObject {
         self.zeehoStatus = castToZeeho ? "等待连接" : "未启用"
         setCropMode(UserDefaults(suiteName: MirrorLogStore.appGroupID)?.string(forKey: "mirror.crop") ?? "crop")
         startPreviewServer()
-        configureHandlebar()
 
         let identity: CPAccessoryIdentity
         do {
@@ -388,7 +385,6 @@ final class CPMirrorController: ObservableObject {
         previewServer.stop()
         pip.stop()
         pipWanted = false
-        stopHandlebar()
         bootstrap?.stop()
         bootstrap = nil
         receiver?.stop()
@@ -908,75 +904,7 @@ final class CPMirrorController: ObservableObject {
     func pressMediaKey(_ key: CPInfo.MediaKey) {
         receiver?.pressMedia(key.rawValue)
     }
-    func requestSiri() { receiver?.requestSiri() }
-
-    // MARK: - 车把按键联动
-
-    /// 启动车把探测。开关由设置页控制，启动后热切换用 setHandlebarEnabled(_:)。
-    private func configureHandlebar() {
-        handlebar.onLog = { [weak self] in self?.appendLog("[车把] \($0)") }
-        handlebar.onGesture = { [weak self] gesture in
-            guard let self, self.handlebarActive else { return }
-            let action = CPHandlebarSettings.action(for: gesture)
-            self.appendLog("[车把] \(gesture.rawValue) → \(action.title)")
-            self.performHandlebarAction(action)
-        }
-        if CPHandlebarSettings.enabled {
-            handlebarActive = true
-            handlebar.start()
-        } else {
-            handlebarActive = false
-            appendLog("[车把] 未在设置中启用（CarPlay 设置 → 车把按键控制）")
-        }
-    }
-
-    private func stopHandlebar() {
-        if handlebarActive { handlebar.stop() }
-        handlebarActive = false
-    }
-
-    /// 设置页热切换：无需重启 CarPlay，立即生效。
-    func setHandlebarEnabled(_ enabled: Bool) {
-        CPHandlebarSettings.enabled = enabled
-        guard phase.isRunning else { return }
-        if enabled {
-            guard !handlebarActive else { return }
-            handlebarActive = true
-            handlebar.start()
-        } else {
-            stopHandlebar()
-        }
-    }
-
-    /// 设置变更（目标音量/双击窗口/锁屏策略）后立即刷新。
-    func handlebarSettingsChanged() {
-        handlebar.refreshSettings()
-    }
-
-    /// 单个动作的转发：旋钮 wheel ±1 切菜单，其余走已有 press 方法。
-    private func performHandlebarAction(_ action: CPHandlebarAction) {
-        guard let receiver else {
-            appendLog("[车把] CarPlay 尚未连接，按键未发送")
-            return
-        }
-        switch action {
-        case .none: break
-        case .nextItem:
-            // wheel = +1：焦点下移一项（按下 + 抬起）
-            receiver.pressWheel(1)
-        case .previousItem:
-            receiver.pressWheel(-1)
-        case .select: receiver.pressKnob(select: true)
-        case .home: receiver.pressKnob(home: true)
-        case .back: receiver.pressKnob(back: true)
-        case .playPause: receiver.pressMedia(CPInfo.MediaKey.playPause.rawValue)
-        case .nextTrack: receiver.pressMedia(CPInfo.MediaKey.next.rawValue)
-        case .previousTrack: receiver.pressMedia(CPInfo.MediaKey.previous.rawValue)
-        case .siri: receiver.requestSiri()
-        }
-    }
-
-    /// 启动系统画中画悬浮窗（需在用户手势里调用）。
+    func requestSiri() { receiver?.requestSiri() }    /// 设置变更（目标音量/双击窗口/锁屏策略）后立即刷新。    /// 单个动作的转发：旋钮 wheel ±1 切菜单，其余走已有 press 方法。    /// 启动系统画中画悬浮窗（需在用户手势里调用）。
     func startPictureInPicture() -> Bool {
         // 先标记想要画中画：转码器解码门控放行，首次启动才拿得到画面
         pipWanted = true
