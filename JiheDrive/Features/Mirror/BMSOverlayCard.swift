@@ -425,7 +425,7 @@ struct BMSDraggableOverlay: View {
                 .onEnded { value in
                     let nx = min(max((center.x * canvas.width + value.translation.width) / canvas.width, 0.05), 0.95)
                     let ny = min(max((center.y * canvas.height + value.translation.height) / canvas.height, 0.05), 0.95)
-                    BMSOverlayConfig.setCustomPoint(CGPoint(x: nx, y: ny))
+                    BMSOverlayConfig.customPoint = CGPoint(x: nx, y: ny)
                     dragOffset = .zero
                     dragging = false
                 }
