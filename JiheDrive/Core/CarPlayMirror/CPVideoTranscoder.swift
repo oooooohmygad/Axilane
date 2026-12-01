@@ -152,7 +152,11 @@ final class CPVideoTranscoder {
         guard admitToDecode(accessUnit, codec: codec) else { return }
         decodeQueue.async { [weak self] in
             guard let self else { return }
-            self.decodeAnnexB(accessUnit, codec: codec)
+            // 解码全程自释放对象很多（CMBlockBuffer/CMSampleBuffer/CIImage），
+            // 显式排水防长驻队列堆积（喂帧线程同款问题，2026-12-01 内存击杀）
+            autoreleasepool {
+                self.decodeAnnexB(accessUnit, codec: codec)
+            }
             self.backlogLock.lock()
             self.backlogCount -= 1
             self.backlogLock.unlock()
@@ -176,7 +180,9 @@ final class CPVideoTranscoder {
         guard let format = CMSampleBufferGetFormatDescription(sampleBuffer) else { return }
         decodeQueue.async { [weak self] in
             guard let self else { return }
-            self.decode(sampleBuffer: sampleBuffer, format: format as CMVideoFormatDescription)
+            autoreleasepool {
+                self.decode(sampleBuffer: sampleBuffer, format: format as CMVideoFormatDescription)
+            }
         }
     }
 
@@ -346,6 +352,7 @@ final class CPVideoTranscoder {
             self.scaledBufferLock.lock()
             self.scaledSlots = (nil, nil)
             self.scaledBufferLock.unlock()
+            self.overlayBuffer = nil
         }
         invalidateEncoder()
     }

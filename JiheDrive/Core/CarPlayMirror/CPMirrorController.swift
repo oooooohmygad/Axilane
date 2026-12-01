@@ -651,53 +651,60 @@ final class CPMirrorController: ObservableObject {
             var decodeWait: TimeInterval = 0
             var nextFrameTime: TimeInterval = 0
             while !Task.isCancelled, let link, !link.isClosed, let self {
-                // 首帧未解出前不要开送，否则仪表收到空流会一直黑屏。
-                while !Task.isCancelled, !self.transcoder.hasDecodedFrame {
-                    Thread.sleep(forTimeInterval: 0.02)
-                    decodeWait += 0.02
-                    if decodeWait >= 10 {
-                        decodeWait = 0
-                        self.appendLog("已等待 CarPlay 解码首帧 10 秒仍无输出（预览有画面而转码器未解出帧时投屏不会开始，留意日志中的「解码失败」）")
+                // 每帧必须套 autoreleasepool：本任务是长驻阻塞循环（Thread.sleep 节流，
+                // 从不 await 挂起），所在协作线程的自动释放池不会排水——每帧产生的
+                // CIImage / CMSampleBuffer / CMBlockBuffer 等 ObjC 自释放对象会全部
+                // 堆积，实测约 1MB/帧 × 25fps ≈ 24MB/s 持续上涨直到 Jetsam 杀进程
+                // （2026-12-01 崩溃日志：1200MB→3020MB，强制回收解码缓存无效）。
+                autoreleasepool {
+                    // 首帧未解出前不要开送，否则仪表收到空流会一直黑屏。
+                    while !Task.isCancelled, !self.transcoder.hasDecodedFrame {
+                        Thread.sleep(forTimeInterval: 0.02)
+                        decodeWait += 0.02
+                        if decodeWait >= 10 {
+                            decodeWait = 0
+                            self.appendLog("已等待 CarPlay 解码首帧 10 秒仍无输出（预览有画面而转码器未解出帧时投屏不会开始，留意日志中的「解码失败」）")
+                        }
                     }
-                }
-                guard !Task.isCancelled, !link.isClosed else { break }
+                    guard !Task.isCancelled, !link.isClosed else { return }
 
-                // 对齐参考实现 ZeehoOutput：先节流，再等 0x72，读到后同任务立即编码回帧。
-                // 仪表是纯拉帧，绝不主动推流。
-                let fps = max(self.transcoder.fps, 15)
-                let remaining = nextFrameTime - ProcessInfo.processInfo.systemUptime
-                if remaining > 0 {
-                    Thread.sleep(forTimeInterval: min(remaining, 0.04))
-                    continue
-                }
-                guard link.waitForFrameRequest() else {
-                    // 视频通道尚未回连时 waitForFrameRequest 返回 false，此时会话并未关闭，
-                    // 必须继续等，不能 break —— 否则 feeder 早死，仪表 10 秒无帧就断链。
-                    if link.isClosed { break }
-                    Thread.sleep(forTimeInterval: 0.1)
-                    continue
-                }
-                nextFrameTime = ProcessInfo.processInfo.systemUptime + 1.0 / fps
-                guard !Task.isCancelled, !link.isClosed else { break }
+                    // 对齐参考实现 ZeehoOutput：先节流，再等 0x72，读到后同任务立即编码回帧。
+                    // 仪表是纯拉帧，绝不主动推流。
+                    let fps = max(self.transcoder.fps, 15)
+                    let remaining = nextFrameTime - ProcessInfo.processInfo.systemUptime
+                    if remaining > 0 {
+                        Thread.sleep(forTimeInterval: min(remaining, 0.04))
+                        return
+                    }
+                    guard link.waitForFrameRequest() else {
+                        // 视频通道尚未回连时 waitForFrameRequest 返回 false，此时会话并未关闭，
+                        // 必须继续等，不能 break —— 否则 feeder 早死，仪表 10 秒无帧就断链。
+                        // （link.isClosed 由循环顶部条件复检，无需在此退出）
+                        Thread.sleep(forTimeInterval: 0.1)
+                        return
+                    }
+                    nextFrameTime = ProcessInfo.processInfo.systemUptime + 1.0 / fps
+                    guard !Task.isCancelled, !link.isClosed else { return }
 
-                var frame: Data?
-                for _ in 0..<20 {
-                    frame = self.transcoder.encodeLatest(forceKeyframe: first)
-                    if frame != nil { break }
-                    Thread.sleep(forTimeInterval: 0.05)
-                }
-                guard let frame else {
-                    self.requestKeyFrame()
-                    continue
-                }
-                link.sendVideoFrame(frame, first: first)
-                sentFrames += 1
-                if sentFrames % 125 == 0 {
-                    self.appendLog("已向仪表持续送帧 \(sentFrames) 帧")
-                }
-                if first {
-                    first = false
-                    self.appendLog("已发送首帧（IDR，带 8 字节前缀）")
+                    var frame: Data?
+                    for _ in 0..<20 {
+                        frame = self.transcoder.encodeLatest(forceKeyframe: first)
+                        if frame != nil { break }
+                        Thread.sleep(forTimeInterval: 0.05)
+                    }
+                    guard let frame else {
+                        self.requestKeyFrame()
+                        return
+                    }
+                    link.sendVideoFrame(frame, first: first)
+                    sentFrames += 1
+                    if sentFrames % 125 == 0 {
+                        self.appendLog("已向仪表持续送帧 \(sentFrames) 帧")
+                    }
+                    if first {
+                        first = false
+                        self.appendLog("已发送首帧（IDR，带 8 字节前缀）")
+                    }
                 }
             }
             // 非主动停止的退出 = 链路被对端/网络断开（锁屏被系统收回 socket 最常见）

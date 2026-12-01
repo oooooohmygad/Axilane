@@ -455,8 +455,11 @@ final class ZeehoMirrorLink {
             guard let self else { return }
             do {
                 while !self.isClosed {
-                    let request = try ZeehoMirrorFrame.decodeControl { count in
-                        try self.awaitRead(channel, count: count, waitForFirstByte: true)
+                    // 长驻循环逐条排水（awaitRead 走阻塞信号量桥，挂起点少）
+                    let request = try autoreleasepool {
+                        try ZeehoMirrorFrame.decodeControl { count in
+                            try self.awaitRead(channel, count: count, waitForFirstByte: true)
+                        }
                     }
                     try await self.dispatchControl(request, channel: channel)
                 }
