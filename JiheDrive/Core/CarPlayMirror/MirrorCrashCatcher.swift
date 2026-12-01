@@ -60,9 +60,10 @@ enum MirrorCrashCatcher {
         }
 
         for (sig, _) in named {
-            signal(sig) { code -> UnsafeMutableRawPointer? in
+            // signal 的处理器签名是 @convention(c) (Int32) -> Void（返回 void），
+            // 写成返回 UnsafeMutableRawPointer? 的闭包编译不过（exit 65 首发就是这个）
+            signal(sig) { code in
                 MirrorCrashCatcher.signalHandler(code)
-                return nil
             }
         }
     }
