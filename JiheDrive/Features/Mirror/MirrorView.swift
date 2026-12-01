@@ -11,8 +11,6 @@ struct MirrorView: View {
     /// 叠画数据源（保护板优先，未连保护板时用计量模块）；1Hz 去重发布，避免整页高频重算
     @ObservedObject private var overlaySource = BMSOverlayBurnIn.shared
     @ObservedObject private var ble = DeviceBLEManager.shared
-    /// 驾驶舱画面源 GPS 速度（选「驾驶舱画面」时实时刷新预览）
-    @ObservedObject private var cockpitLocation = CockpitLocationSource.shared
 
     @State private var checks: [CPMirrorDiagnostics.CheckResult] = []
     @State private var runningChecks = false
@@ -191,61 +189,13 @@ struct MirrorView: View {
         CGFloat(CPDisplayConfig.width) / CGFloat(CPDisplayConfig.height)
     }
 
-    /// 驾驶舱画面源是否激活（会话运行中且选了驾驶舱）
-    private var cockpitActive: Bool {
-        controller.phase.isRunning && controller.videoSource == .cockpit
-    }
-
-    /// 驾驶舱实时画面（本地 SwiftUI 直出，GPS 车速 + 电量双表）
-    @ViewBuilder
-    private func cockpitCanvas(fixed: Bool) -> some View {
-        let telemetry = overlaySource.previewRealtime
-        CockpitCanvas(
-            speed: cockpitLocation.speedKmh,
-            soc: Double(telemetry?.soc ?? 0),
-            power: Double(telemetry?.power ?? 0),
-            voltage: telemetry?.totalVoltage ?? 0,
-            current: telemetry?.current ?? 0,
-            telemetryConnected: overlaySource.previewConnected,
-            flowLabel: telemetry?.flowLabel ?? "—",
-            gpsFresh: cockpitLocation.gpsActive
-        )
-        .modifier(CockpitPreviewFrame(fixed: fixed, aspect: streamAspect))
-        .overlay {
-            GeometryReader { geo in
-                if bmsOverlayEnabled {
-                    BMSDraggableOverlay(
-                        size: bmsOverlaySize,
-                        fields: bmsOverlayFields,
-                        realtime: overlaySource.previewRealtime,
-                        connected: overlaySource.previewConnected,
-                        canvas: geo.size
-                    )
-                }
-            }.clipped()
-        }
-    }
-
     /// 出画前是同尺寸占位框；出画后卡片只作展示（点击不再误触全屏），
     /// 全屏 / 画中画入口在画面下方的操作行，全屏内才是直接触控的操作面。
     @ViewBuilder
     private var previewSection: some View {
         VStack(spacing: 10) {
         Group {
-        if cockpitActive {
-            cockpitCanvas(fixed: false)
-
-            // 全屏 / 画中画操作行（驾驶舱源：画中画走转码器驾驶舱帧）
-            HStack(spacing: 10) {
-                previewActionButton(icon: "arrow.up.left.and.arrow.down.right",
-                                    title: "全屏操作", tint: Theme.brand) {
-                    showFullscreen = true
-                }
-                previewActionButton(icon: "pip.enter", title: "画中画", tint: Theme.teal) {
-                    _ = controller.startPictureInPicture()
-                }
-            }
-        } else if controller.hasVideo {
+        if controller.hasVideo {
             // 全屏呈现期间卡片停喂数据：同一帧不再两路解码
             // 卡片触摸直接转发 CarPlay（点击不再误触全屏，全屏走下方按钮）
             CPPreviewView(controller: controller, paused: showFullscreen, interactive: true)
@@ -297,9 +247,7 @@ struct MirrorView: View {
                         Text(controller.phase.isRunning ? "正在连接，画面就绪后显示在这里" : "启动后画面显示在这里")
                             .font(Theme.footnote)
                             .foregroundStyle(Theme.secondary)
-                        Text(controller.videoSource == .cockpit
-                             ? "驾驶舱画面源已就绪 · 速度走 GPS 定位"
-                             : "出画后点「全屏操作」即可直接触控")
+                        Text("出画后点「全屏操作」即可直接触控")
                             .font(Theme.caption)
                             .foregroundStyle(Theme.tertiary)
                     }
@@ -308,42 +256,7 @@ struct MirrorView: View {
         }
         // 主页面 16pt 边距内再外扩 8pt：预览栏更宽更大
         .padding(.horizontal, -8)
-
-        // 画面源快捷切换：CarPlay 镜像 / 本地驾驶舱（GPS 速度 + 电量表）
-        if controller.phase.isRunning {
-            HStack(spacing: 8) {
-                sourceChip("CarPlay 画面", icon: "car.fill",
-                           source: .carplay, tint: Theme.brand)
-                sourceChip("驾驶舱画面", icon: "gauge.with.needle",
-                           source: .cockpit, tint: Theme.teal)
-            }
         }
-        }
-    }
-
-    /// 画面源切换 chip
-    private func sourceChip(_ title: String, icon: String,
-                            source: CPMirrorController.VideoSource, tint: Color) -> some View {
-        let selected = controller.videoSource == source
-        return Button {
-            controller.setVideoSource(source)
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: icon)
-                    .font(.system(size: 13, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 13, weight: selected ? .bold : .semibold))
-                    .lineLimit(1)
-            }
-            .foregroundStyle(selected ? Color.white : Theme.label)
-            .frame(maxWidth: .infinity)
-            .frame(height: 40)
-            .background(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(selected ? AnyShapeStyle(tint) : AnyShapeStyle(Theme.surfaceAlt))
-            )
-        }
-        .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
     }
 
     /// 预览下方操作行的宽按钮
@@ -1506,43 +1419,23 @@ struct MirrorView: View {
     private var fullscreenView: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
-            // 驾驶舱源：全屏直接显示本地实时画面（不依赖视频解码）
-            if cockpitActive {
-                cockpitCanvas(fixed: true)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
-                    .onTapGesture { reviveFullscreenExit() }
-                    .overlay {
-                        GeometryReader { geo in
-                            if bmsOverlayEnabled {
-                                BMSDraggableOverlay(
-                                    size: bmsOverlaySize,
-                                    fields: bmsOverlayFields,
-                                    realtime: overlaySource.previewRealtime,
-                                    connected: overlaySource.previewConnected,
-                                    canvas: geo.size
-                                )
-                            }
-                        }.clipped()
+            // 等比缩放完整显示（不裁切上下/左右），翻转与否由用户点旋转按钮决定
+            CPPreviewView(controller: controller, fullscreen: true) {
+                reviveFullscreenExit()
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .overlay {
+                GeometryReader { geo in
+                    if bmsOverlayEnabled {
+                        BMSDraggableOverlay(
+                            size: bmsOverlaySize,
+                            fields: bmsOverlayFields,
+                            realtime: overlaySource.previewRealtime,
+                            connected: overlaySource.previewConnected,
+                            canvas: geo.size
+                        )
                     }
-            } else {
-                // 等比缩放完整显示（不裁切上下/左右），翻转与否由用户点旋转按钮决定
-                CPPreviewView(controller: controller, fullscreen: true) {
-                    reviveFullscreenExit()
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .overlay {
-                    GeometryReader { geo in
-                        if bmsOverlayEnabled {
-                            BMSDraggableOverlay(
-                                size: bmsOverlaySize,
-                                fields: bmsOverlayFields,
-                                realtime: overlaySource.previewRealtime,
-                                connected: overlaySource.previewConnected,
-                                canvas: geo.size
-                            )
-                        }
-                    }.clipped()
-                }
+                }.clipped()
             }
 
             if exitButtonVisible {
@@ -1727,29 +1620,6 @@ private struct PhaseStepTracker: View {
             return failed ? accent : accent.opacity(pulsing ? 0.55 : 1)
         }
         return Theme.surfaceAlt
-    }
-}
-
-// MARK: - 驾驶舱画面容器（主页按流比例适配 / 全屏铺满）
-
-private struct CockpitPreviewFrame: ViewModifier {
-    /// false = 主页预览（按流宽高比适配 + 圆角）；true = 全屏（铺满）
-    let fixed: Bool
-    let aspect: CGFloat
-
-    func body(content: Content) -> some View {
-        if fixed {
-            content
-        } else {
-            content
-                .aspectRatio(aspect, contentMode: .fit)
-                .frame(maxWidth: .infinity)
-                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 18, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
-                )
-        }
     }
 }
 
