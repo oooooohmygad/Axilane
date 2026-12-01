@@ -1,10 +1,15 @@
 import Foundation
 import CryptoKit
 
-// MARK: - 版本清单（服务器 /jihedrive/latest.json）
+// MARK: - 版本清单（GitHub Releases：SerendipityBro/jihe-drive-releases）
 
-/// 服务器版本清单：每次发版由 publish 脚本重新生成。
-/// build 号与 CFBundleVersion 一致（ship.py 自增），比较只看 build。
+/// 版本信息现在来自 GitHub Release（2026-12-01 起在线更新全面走 GitHub，
+/// 自建服务器 8.141.3.227 退役）：
+/// - 检查源：GET {api}/releases/latest（api.github.com，公开仓库匿名可读）
+/// - tag 格式 v<版本>-b<构建>（如 v1.5.7-b295），比较只看 build
+/// - 发版说明在 Release body（gh_release.py 会在末尾附加机器可读的
+///   SHA256/size 元数据注释）；SHA 缺失时退化为「ZIP 头 + 字节数」校验
+/// - IPA 下载地址取 Release 附件的 browser_download_url
 struct AppUpdateManifest: Codable, Equatable {
     let schemaVersion: Int
     let product: String
@@ -22,9 +27,40 @@ struct AppUpdateManifest: Codable, Equatable {
         guard !version.isEmpty, !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         guard ipaName.lowercased().hasSuffix(".ipa"), !ipaName.contains("/"), !ipaName.contains("\\") else { return false }
         guard size > 0, size <= 500 * 1024 * 1024 else { return false }
+        // SHA 由 gh_release.py 写进 Release body；旧 Release 没有时为全 0，
+        // 全 0 表示「无 SHA 元数据」，下载校验退化为 ZIP 头 + 字节数
         guard sha256.count == 64,
               sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
         return true
+    }
+
+    /// 全 0 = Release body 未携带 SHA 元数据
+    var hasDigest: Bool { !sha256.allSatisfy { $0 == "0" } }
+}
+
+/// GitHub Release API 载荷（只取需要的字段）
+private struct GitHubReleasePayload: Decodable {
+    let tagName: String
+    let body: String?
+    let publishedAt: String?
+    let assets: [Asset]
+
+    struct Asset: Decodable {
+        let name: String
+        let size: Int64
+        let browserDownloadURL: String
+
+        enum CodingKeys: String, CodingKey {
+            case name, size
+            case browserDownloadURL = "browser_download_url"
+        }
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case tagName = "tag_name"
+        case body
+        case publishedAt = "published_at"
+        case assets
     }
 }
 
@@ -63,11 +99,11 @@ struct AppUpdatePolicy {
 
 // MARK: - 更新服务
 
-/// 应用内在线更新（自建服务器，参考 CarWithin AppReleaseService）：
-/// 1. 拉取 {server}/latest.json 校验清单；
+/// 应用内在线更新（GitHub Releases 源）：
+/// 1. 拉取 GitHub Releases latest，解析 tag v<版本>-b<构建>；
 /// 2. build 大于本机 CFBundleVersion 即视为有新版；
-/// 3. 流式下载 IPA（进度/大小/SHA-256/ZIP 头四重校验）；
-/// 4. 未签名 IPA 无法走 itms-services 直接安装（与 CarWithin 同一约束），
+/// 3. 流式下载 IPA 附件（进度/大小/SHA-256（可选）/ZIP 头校验）；
+/// 4. 未签名 IPA 无法走 itms-services 直接安装，
 ///    下载完成后分享给签名工具（爱思助手/SideStore 等）安装。
 @MainActor
 final class AppUpdateService: ObservableObject {
@@ -85,11 +121,13 @@ final class AppUpdateService: ObservableObject {
 
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var currentManifest: AppUpdateManifest?
-    /// 历史版本列表（服务器 history.json， newest 在前；加载失败静默为空）
+    /// 历史版本列表（GitHub Releases 最近若干条，newest 在前；加载失败静默为空）
     @Published private(set) var history: [AppUpdateManifest] = []
     /// 自动检查发现新版时置 true，RootView 据此弹更新页（手动检查不打扰）
     @Published var offerSheet = false
 
+    /// 最新 Release 的 IPA 附件直链（检查成功后保存，下载时使用）
+    private var latestAssetURL: URL?
     private var downloadTask: Task<Void, Never>?
     private var pendingManifest: AppUpdateManifest?
     private let policy = AppUpdatePolicy()
@@ -100,12 +138,26 @@ final class AppUpdateService: ObservableObject {
 
     // MARK: 配置
 
-    /// 更新服务器地址（设置页可改，无需重新编译）
+    /// 默认更新源：GitHub 下载仓库的 API 根（公开仓库匿名可读）
+    private static let defaultSource = "https://api.github.com/repos/SerendipityBro/jihe-drive-releases"
+
+    /// 更新源地址（长按更新页状态区可改，无需重新编译）。
+    /// 旧版曾存 8.141.3.227 自建服务器地址：服务器已退役，读到旧值直接迁移回默认。
     static var serverBaseURL: String {
         get {
-            let stored = UserDefaults.standard.string(forKey: "app.update.server")?
+            let defaults = UserDefaults.standard
+            let stored = defaults.string(forKey: "app.update.server")?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
-            return (stored?.isEmpty == false) ? stored! : "http://8.141.3.227/jihedrive"
+            if let stored, stored.isEmpty == false,
+               stored.lowercased().contains("github.com"),
+               stored.lowercased().hasPrefix("https://") {
+                return stored
+            }
+            if stored != nil, stored?.isEmpty == false {
+                // 旧服务器地址等历史脏数据：清掉，回归默认 GitHub 源
+                defaults.removeObject(forKey: "app.update.server")
+            }
+            return defaultSource
         }
         set { UserDefaults.standard.set(newValue, forKey: "app.update.server") }
     }
@@ -117,13 +169,20 @@ final class AppUpdateService: ObservableObject {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-"
     }
 
-    private static var manifestURL: URL {
-        URL(string: serverBaseURL.trimmingCharacters(in: .whitespaces)
-            .appending("/latest.json"))!
+    private static var releasesBase: String {
+        serverBaseURL.trimmingCharacters(in: .whitespaces)
     }
-    private static func ipaURL(_ name: String) -> URL {
-        URL(string: serverBaseURL.trimmingCharacters(in: .whitespaces)
-            .appending("/").appending(name))!
+    /// 最新 Release（GitHub API，无鉴权）
+    private static var latestReleaseURL: URL {
+        URL(string: releasesBase.appending("/releases/latest"))!
+    }
+    /// 历史版本（GitHub API，最近 15 条）
+    private static var historyReleaseURL: URL {
+        URL(string: releasesBase.appending("/releases?per_page=15"))!
+    }
+    /// 兜底下载地址：latest 附件固定名直链（302 到 release-assets）
+    private static var fallbackIPAURL: URL {
+        URL(string: "https://github.com/SerendipityBro/jihe-drive-releases/releases/latest/download/JiheDrive.ipa")!
     }
 
     // MARK: 检查
@@ -158,24 +217,22 @@ final class AppUpdateService: ObservableObject {
         if case .downloading = phase { return }
         phase = .checking
         do {
-            var request = URLRequest(url: Self.manifestURL,
+            var request = URLRequest(url: Self.latestReleaseURL,
                                      cachePolicy: .reloadIgnoringLocalCacheData,
                                      timeoutInterval: 15)
             request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
+            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse else {
                 throw AppUpdateError.invalid("响应异常")
             }
             guard http.statusCode == 200 else {
-                throw AppUpdateError.invalid("服务器返回 \(http.statusCode)")
+                throw AppUpdateError.invalid("GitHub 返回 \(http.statusCode)")
             }
-            guard data.count <= 128 * 1024 else {
-                throw AppUpdateError.invalid("清单文件异常")
+            guard data.count <= 512 * 1024 else {
+                throw AppUpdateError.invalid("版本信息异常")
             }
-            let manifest = try JSONDecoder().decode(AppUpdateManifest.self, from: data)
-            guard manifest.isValid else {
-                throw AppUpdateError.invalid("版本清单无效")
-            }
+            let manifest = try Self.manifest(fromReleaseJSON: data)
             policy.recordSuccess()
             if manifest.build > Self.installedBuild {
                 currentManifest = manifest
@@ -193,27 +250,83 @@ final class AppUpdateService: ObservableObject {
             phase = .failed(error.localizedDescription)
         } catch {
             policy.recordFailure()
-            phase = .failed("连接更新服务器失败：\(error.localizedDescription)")
+            phase = .failed("连接更新源失败：\(error.localizedDescription)")
         }
+    }
+
+    // MARK: Release → 清单
+
+    /// GitHub Release JSON → AppUpdateManifest
+    nonisolated private static func manifest(fromReleaseJSON data: Data) throws -> AppUpdateManifest {
+        try manifest(from: JSONDecoder().decode(GitHubReleasePayload.self, from: data))
+    }
+
+    /// GitHub Release → AppUpdateManifest。
+    /// tag 必须是 v<版本>-b<构建>；SHA 从 body 的元数据注释解析（缺失退化为全 0）。
+    nonisolated private static func manifest(from payload: GitHubReleasePayload) throws -> AppUpdateManifest {
+        let tag = payload.tagName.trimmingCharacters(in: .whitespaces)
+
+        guard tag.hasPrefix("v"), let bRange = tag.range(of: "-b") else {
+            throw AppUpdateError.invalid("Release tag 格式无法识别（\(tag)）")
+        }
+        let version = String(tag[tag.index(after: tag.startIndex)..<bRange.lowerBound])
+        guard let build = Int(tag[bRange.upperBound...]), build > 0 else {
+            throw AppUpdateError.invalid("Release tag 缺构建号（\(tag)）")
+        }
+        guard let asset = payload.assets.first(where: { $0.name.lowercased().hasSuffix(".ipa") }) else {
+            throw AppUpdateError.invalid("Release 缺 IPA 附件")
+        }
+
+        let body = payload.body ?? ""
+        // SHA256 元数据行（gh_release.py 写入）
+        var sha = String(repeating: "0", count: 64)
+        if let range = body.range(of: #"SHA256:\s*([0-9a-fA-F]{64})"#,
+                                  options: .regularExpression) {
+            let hex = body[range].replacingOccurrences(
+                of: #"(?i)sha256:\s*"#, with: "", options: .regularExpression)
+            let cleaned = hex.trimmingCharacters(in: .whitespaces).lowercased()
+            if cleaned.count == 64 { sha = cleaned }
+        }
+        // 展示用 notes：剥掉机器可读元数据注释
+        var notes = body
+        if let range = notes.range(of: #"<!--\s*JiheDrive build metadata[\s\S]*?-->"#,
+                                   options: .regularExpression) {
+            notes.removeSubrange(range)
+        }
+        notes = notes.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        let manifest = AppUpdateManifest(
+            schemaVersion: 1,
+            product: "JiheDrive",
+            version: version,
+            build: build,
+            minimumOSVersion: "-",
+            ipaName: asset.name,
+            size: asset.size,
+            sha256: sha,
+            notes: notes,
+            publishedAt: payload.publishedAt)
+        guard manifest.isValid else {
+            throw AppUpdateError.invalid("版本信息无效（\(tag)）")
+        }
+        return manifest
     }
 
     // MARK: 历史版本
 
-    /// 拉取历史版本清单（辅助内容，失败静默；每次进入更新页都刷新）
+    /// 拉取历史版本（GitHub Releases 最近 15 条；失败静默；每次进入更新页都刷新）
     func loadHistory() async {
-        let url = URL(string: Self.serverBaseURL.trimmingCharacters(in: .whitespaces)
-            .appending("/history.json"))
-        guard let url else { return }
+        var request = URLRequest(url: Self.historyReleaseURL,
+                                 cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: 12)
+        request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
         do {
-            var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
-                                     timeoutInterval: 12)
-            request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
                   data.count <= 512 * 1024 else { return }
-            let entries = try JSONDecoder().decode([AppUpdateManifest].self, from: data)
-            history = entries
-                .filter { $0.isValid }
+            let payloads = try JSONDecoder().decode([GitHubReleasePayload].self, from: data)
+            history = payloads.compactMap { try? Self.manifest(from: $0) }
                 .sorted { $0.build > $1.build }
         } catch {
             // 历史列表拉不到不影响检查/下载，静默即可
@@ -224,7 +337,8 @@ final class AppUpdateService: ObservableObject {
 
     func startDownload() {
         guard case .available(let manifest) = phase, downloadTask == nil else { return }
-        let url = Self.ipaURL(manifest.ipaName)
+        // 优先用 Release 附件直链；缺失时退到 latest 固定名地址
+        let url = latestAssetURL ?? Self.fallbackIPAURL
         pendingManifest = manifest
         phase = .downloading(progress: 0, received: 0, total: manifest.size)
         downloadTask = Task { [weak self] in
@@ -273,7 +387,8 @@ final class AppUpdateService: ObservableObject {
         }
     }
 
-    /// 三重校验：ZIP 头 / 字节数 / SHA-256，通过后才落到 Documents/updates
+    /// 校验：ZIP 头 / 字节数 / SHA-256（Release 无 SHA 元数据时跳过哈希比对），
+    /// 通过后落到 Documents/updates
     nonisolated private static func verifyAndStore(_ file: URL,
                                                    manifest: AppUpdateManifest) throws -> URL {
         defer { try? FileManager.default.removeItem(at: file) }
@@ -296,8 +411,10 @@ final class AppUpdateService: ObservableObject {
         }
         guard magicChecked else { throw AppUpdateError.invalid("下载内容为空") }
         guard total == manifest.size else { throw AppUpdateError.sizeMismatch }
-        let actual = digest.finalize().map { String(format: "%02x", $0) }.joined()
-        guard actual == manifest.sha256 else { throw AppUpdateError.checksum }
+        if manifest.hasDigest {
+            let actual = digest.finalize().map { String(format: "%02x", $0) }.joined()
+            guard actual == manifest.sha256 else { throw AppUpdateError.checksum }
+        }
         // 落到 Documents/updates，分享面板与「文件」App 都能取到
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("updates", isDirectory: true)

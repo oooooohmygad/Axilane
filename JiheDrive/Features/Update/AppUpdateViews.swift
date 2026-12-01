@@ -472,7 +472,7 @@ struct UpdateSheet: View {
                 serverURL = AppUpdateService.serverBaseURL
             } label: {
                 HStack {
-                    Text("更新服务器")
+                    Text("更新源（GitHub Releases API 根）")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.secondary)
                     Spacer()
@@ -484,7 +484,7 @@ struct UpdateSheet: View {
             }
             .buttonStyle(.plain)
             if showServerEditor {
-                TextField("http://服务器地址:端口/jihedrive", text: $serverURL)
+                TextField("https://api.github.com/repos/用户/仓库", text: $serverURL)
                     .textFieldStyle(.roundedBorder)
                     .keyboardType(.URL)
                     .autocorrectionDisabled()
