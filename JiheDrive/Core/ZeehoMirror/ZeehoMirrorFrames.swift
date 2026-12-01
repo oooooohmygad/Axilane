@@ -97,6 +97,50 @@ enum ZeehoMirrorFrame {
         return data
     }
 
+    // MARK: - 按键与屏幕事件
+
+    struct ButtonEvent: Equatable {
+        let code: Int
+        let type: Int
+    }
+
+    /// 控制通道 0x10350 按键帧载荷：JSON {"code": Int, "type": Int}。
+    /// type 0=松开 1/2=按下（参考实现 ZeehoProtocol.parseButtonEvent）。
+    static func parseButtonEvent(_ payload: Data) throws -> ButtonEvent {
+        let object = try ZeehoMirrorFrame.object(payload)
+        guard let code = intValue(in: object, key: "code"),
+              let type = intValue(in: object, key: "type") else {
+            throw FrameError.invalid("按键 JSON 缺少 code/type")
+        }
+        return ButtonEvent(code: code, type: type)
+    }
+
+    private static func intValue(in object: [String: Any], key: String) -> Int? {
+        guard let value = object[key] else { return nil }
+        if let number = value as? NSNumber {
+            // objCType "c" 是 Bool/Int8 混淆，按键字段不会是它，拒掉防脏数据
+            let type = String(cString: number.objCType)
+            guard type != "c" else { return nil }
+            return number.intValue
+        }
+        return value as? Int
+    }
+
+    struct ScreenEvent: Equatable {
+        let eventType: Int16
+        let keyValue: Int16
+    }
+
+    /// 媒体通道 0x20 屏幕事件载荷：eventType u16@0，keyValue u16@8（小端）。
+    /// eventType 4 = 物理按键，keyValue 0x0412 主页 / 0x0414 返回。
+    static func parseScreenEvent(_ payload: Data) -> ScreenEvent? {
+        guard payload.count >= 10 else { return nil }
+        return ScreenEvent(
+            eventType: Int16(bitPattern: payload.uint16LE(0)),
+            keyValue: Int16(bitPattern: payload.uint16LE(8))
+        )
+    }
+
     // MARK: - JSON
 
     static func json(_ object: [String: Any]) throws -> Data {

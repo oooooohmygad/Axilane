@@ -260,6 +260,37 @@ private struct LiquidTabBar: View {
     @Namespace private var pill
 
     var body: some View {
+        if #available(iOS 26.0, *) {
+            nativeBody
+        } else {
+            legacyBody
+        }
+    }
+
+    /// iOS 26+：系统原生 Liquid Glass。真玻璃由系统渲染（背景折射/高光/阴影全真），
+    /// 选中胶囊用 glassEffect(.tint) + glassEffectID，切 tab 时系统自动做液态形变。
+    @available(iOS 26.0, *)
+    private var nativeBody: some View {
+        GlassEffectContainer(spacing: 10) {
+            HStack(spacing: 0) {
+                ForEach(MainTab.allCases) { item in
+                    itemButton(item)
+                }
+            }
+            .padding(5)
+            .background {
+                Capsule(style: .continuous)
+                    .fill(Color.clear)
+                    .glassEffect(.regular, in: Capsule())
+            }
+            .frame(maxWidth: 340)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+        }
+    }
+
+    /// iOS 17–25：纯自绘玻璃（渐变高光 + 边缘描边模拟，无系统 glassEffect 可用）
+    private var legacyBody: some View {
         HStack(spacing: 0) {
             ForEach(MainTab.allCases) { item in
                 itemButton(item)
@@ -271,7 +302,6 @@ private struct LiquidTabBar: View {
         // 双层阴影：一层大而软的漂浮感 + 一层贴地的接触阴影
         .shadow(color: Theme.softShadow.opacity(0.5), radius: 18, x: 0, y: 8)
         .shadow(color: Theme.softShadow.opacity(0.30), radius: 5, x: 0, y: 2)
-        // 4 个 tab：选中项带文字，每格至少 ~80pt，避免「CarPlay」被压扁
         .frame(maxWidth: 340)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
@@ -284,11 +314,11 @@ private struct LiquidTabBar: View {
                 .fill(Theme.groupedBackground.opacity(0.72))
             Capsule(style: .continuous)
                 .fill(.ultraThinMaterial)
-            // 上缘反光带：玻璃顶面镜面反射，中间偏下淡出
+            // 上缘反光带：玻璃顶面镜面反射（强度压低，白高光过亮被用户否过）
             Capsule(style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.30), Color.white.opacity(0.06), .clear],
+                        colors: [Color.white.opacity(0.16), Color.white.opacity(0.04), .clear],
                         startPoint: .top,
                         endPoint: UnitPoint(x: 0.5, y: 0.62)
                     )
@@ -299,7 +329,7 @@ private struct LiquidTabBar: View {
             Capsule(style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [.clear, Color.white.opacity(0.09)],
+                        colors: [.clear, Color.white.opacity(0.05)],
                         startPoint: UnitPoint(x: 0.5, y: 0.45),
                         endPoint: .bottom
                     )
@@ -315,7 +345,7 @@ private struct LiquidTabBar: View {
             Capsule(style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.55), Color.white.opacity(0.06)],
+                        colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
@@ -324,7 +354,7 @@ private struct LiquidTabBar: View {
             Capsule(style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.35), Color.white.opacity(0.04)],
+                        colors: [Color.white.opacity(0.18), Color.white.opacity(0.03)],
                         startPoint: .top,
                         endPoint: .bottom
                     ),
@@ -354,21 +384,32 @@ private struct LiquidTabBar: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
-            // 选中态：白玻璃片上用品牌色着色（液态玻璃的 tint 画法）
-            .foregroundStyle(selected ? Theme.brand : Theme.secondary)
+            // 选中态白字：品牌实底胶囊上对比最清晰
+            .foregroundStyle(selected ? Color.white : Theme.secondary)
             .padding(.horizontal, 8)
             .frame(height: 44)
-            // 胶囊只在内容宽度内绘制，视觉保持紧凑
+            .frame(maxWidth: .infinity)
+            // 选中胶囊铺满整格：之前只在内容宽度内绘制，未占满的部分看起来像「内边距缝隙」。
+            // 四格常驻胶囊（未选中透明 + isSource 切换）：条件 if selected 渲染会导致
+            // matchedGeometry 滑动动画时灵时不灵，常驻 + opacity 是稳定做法。
             .background {
-                if selected {
-                    liquidLens
-                        .shadow(color: Theme.brand.opacity(0.30), radius: 10, x: 0, y: 4)
-                        .shadow(color: Theme.softShadow, radius: 6, x: 0, y: 3)
-                        .matchedGeometryEffect(id: "liquid-pill", in: pill)
+                if #available(iOS 26.0, *) {
+                    if selected {
+                        // 原生液态玻璃胶囊：品牌色 tint + interactive（触摸有反馈）；
+                        // 同一 glassEffectID 在不同格子间移动时系统自动做液态形变
+                        Capsule()
+                            .fill(Color.clear)
+                            .glassEffect(.regular.tint(Theme.brand).interactive())
+                            .glassEffectID("tab-pill", in: pill)
+                    }
+                } else {
+                    // 自绘兜底：四格常驻（未选中透明）+ isSource 切换，
+                    // 保证 matchedGeometry 滑动动画稳定触发
+                    brandPill
+                        .opacity(selected ? 1 : 0)
+                        .matchedGeometryEffect(id: "liquid-pill", in: pill, isSource: selected)
                 }
             }
-            // 但点击区域横向撑满整格，不再是图标周围那一小块
-            .frame(maxWidth: .infinity)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(scale: 0.93, brightness: 0))
@@ -376,46 +417,24 @@ private struct LiquidTabBar: View {
         .accessibilityLabel(item.title)
     }
 
-    /// 液态玻璃选中片：白玻璃渐变主体 + 品牌色薄染 + 顶面镜面点 + 双层折射描边
-    private var liquidLens: some View {
-        ZStack {
-            // 本体：白玻璃
-            Capsule(style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.42), Color.white.opacity(0.14)],
-                        startPoint: .top,
-                        endPoint: .bottom
+    /// 选中胶囊：品牌色实底 + 顶部极淡高光。
+    /// 上一版「白玻璃片 + 品牌色薄染」被用户否掉：白高光太亮、蓝玻璃片发灰。
+    /// 回归实底，只留一层淡光避免死板；滑动动画由四格常驻的 matchedGeometry 保证。
+    private var brandPill: some View {
+        Capsule(style: .continuous)
+            .fill(Theme.brand)
+            .overlay(
+                Capsule(style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.16), .clear],
+                            startPoint: .top,
+                            endPoint: UnitPoint(x: 0.5, y: 0.55)
+                        )
                     )
-                )
-            // 品牌色薄染（tint 层，让玻璃带颜色但仍是透明的）
-            Capsule(style: .continuous)
-                .fill(Theme.brand.opacity(0.22))
-            // 顶面镜面高光点
-            Capsule(style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.60), .clear],
-                        startPoint: .top,
-                        endPoint: UnitPoint(x: 0.5, y: 0.5)
-                    )
-                )
-                .blendMode(.plusLighter)
-            // 内缘亮折射（上亮下弱）
-            Capsule(style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.70), Color.white.opacity(0.15)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 1
-                )
-            // 下缘暗折射：玻璃底部把环境光压暗的一条
-            Capsule(style: .continuous)
-                .strokeBorder(Color.black.opacity(0.08), lineWidth: 1)
-                .blur(radius: 1)
-        }
+                    .allowsHitTesting(false)
+            )
+            .shadow(color: Theme.brand.opacity(0.30), radius: 10, x: 0, y: 4)
     }
 }
 

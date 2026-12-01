@@ -113,8 +113,19 @@ final class ZeehoMirrorLink {
     private var targetIP: String = ""
     private var localIP: String = ""
 
+    /// 仪表按键事件（PXC 投屏会话内，仪表经控制/媒体通道回传把手按键）。
+    enum KeyEvent {
+        /// 控制通道 0x10350：code=键码（0x1050 上 / 0x1051 下 / 0x1070 SET / 0x1030 `*` 等），type 0=松开 1/2=按下
+        case pxcButton(code: Int, type: Int)
+        /// 媒体通道 0x20 屏幕事件 eventType=4：keyValue 0x0412 主页 / 0x0414 返回
+        case systemKey(keyValue: Int16)
+        /// 控制通道 0x10490：仪表切回前台
+        case switchFront
+    }
+
     var onState: ((State) -> Void)?
     var onLog: ((String) -> Void)?
+    var onKeyEvent: ((KeyEvent) -> Void)?
 
     var isClosed: Bool {
         condition.lock()
@@ -527,6 +538,16 @@ final class ZeehoMirrorLink {
                 "currentTime": time + Int64(TimeZone.current.secondsFromGMT()) * 1_000,
                 "currentTimeZone": TimeZone.current.identifier,
             ])
+        case 0x10350:
+            // 把手按键帧：JSON {"code": Int, "type": Int}，解析失败不致断链
+            if let button = try? ZeehoMirrorFrame.parseButtonEvent(request.payload) {
+                log("极核把手按键 code=0x\(String(button.code, radix: 16)) type=\(button.type)")
+                onKeyEvent?(.pxcButton(code: button.code, type: button.type))
+            } else {
+                log("极核按键报文解析失败（\(request.payload.count) 字节）")
+            }
+        case 0x10490:
+            onKeyEvent?(.switchFront)
         case 0x80000010:
             return
         case 0x20021, 0x20031, 0x204c1, 0x20491, 0x20051, 0x20591, 0x205a1, 0x70000001:
@@ -697,6 +718,12 @@ final class ZeehoMirrorLink {
             payload = try ZeehoMirrorFrame.json(["supportFunction": 0])
             response = 0x61
         case 0x20:
+            // 屏幕事件：eventType=4 是物理按键（0x0412 主页 / 0x0414 返回）。
+            // 与参考实现一致：不回 ACK（避免往返循环），解析失败仅记日志。
+            if let event = ZeehoMirrorFrame.parseScreenEvent(request.payload), event.eventType == 4 {
+                log("极核屏幕按键 keyValue=0x\(String(UInt16(bitPattern: event.keyValue), radix: 16))")
+                onKeyEvent?(.systemKey(keyValue: event.keyValue))
+            }
             return
         default:
             response = 0x7f02

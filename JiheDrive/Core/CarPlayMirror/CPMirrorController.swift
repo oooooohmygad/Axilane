@@ -384,6 +384,8 @@ final class CPMirrorController: ObservableObject {
         zeehoLink?.stop()
         zeehoLink = nil
         dashboardActive = false
+        // 会话结束即清掉按键状态机的连发定时器与回声窗口
+        zeehoKeys.reset()
         videoBox.clear()
         frameHub.publish(.reset)
         transcoder.invalidate()
@@ -471,6 +473,7 @@ final class CPMirrorController: ObservableObject {
             zeehoLink?.stop()
             zeehoLink = nil
             dashboardActive = false
+            zeehoKeys.reset()
             zeehoStatus = "未启用"
             if case .streaming = phase { setPhase(.localStreaming) }
             appendLog("已关闭极核仪表投屏，本地 CarPlay 继续运行")
@@ -599,6 +602,10 @@ final class CPMirrorController: ObservableObject {
         let link = ZeehoMirrorLink()
         link.preferredProfile = Self.profile(for: zeehoModelID)
         link.onLog = { [weak self] in self?.appendLog($0) }
+        // 把手按键：事件转手势状态机，识别后经 performZeehoKeyAction 回注 CarPlay
+        link.onKeyEvent = { [weak self] event in
+            self?.zeehoKeys.handle(event)
+        }
         link.onState = { [weak self] state in
             guard let self else { return }
             switch state {
@@ -709,6 +716,7 @@ final class CPMirrorController: ObservableObject {
         dashboardActive = false
         zeehoLink?.stop()
         zeehoLink = nil
+        zeehoKeys.reset()
         scheduleDashboardReconnect()
     }
 
@@ -870,6 +878,16 @@ final class CPMirrorController: ObservableObject {
 
     // MARK: - 车把按键联动
 
+    /// 极核把手按键（PXC 0x10350 / 0x20 帧 → 手势状态机 → CarPlay）。
+    /// 与音量键方案（CPHandlebarProbe）并存：仪表链路在时 PXC 帧优先。
+    private lazy var zeehoKeys: ZeehoKeyTranslator = {
+        ZeehoKeyTranslator(keyMap: ZeehoKeyMapConfig.load(),
+                           onAction: { [weak self] action in
+                               self?.performZeehoKeyAction(action)
+                           },
+                           onLog: { [weak self] in self?.appendLog("[仪表按键] \($0)") })
+    }()
+
     /// 启动车把探测。开关由设置页控制，启动后热切换用 setHandlebarEnabled(_:)。
     private func configureHandlebar() {
         handlebar.onLog = { [weak self] in self?.appendLog("[车把] \($0)") }
@@ -931,6 +949,29 @@ final class CPMirrorController: ObservableObject {
         case .nextTrack: receiver.pressMedia(CPInfo.MediaKey.next.rawValue)
         case .previousTrack: receiver.pressMedia(CPInfo.MediaKey.previous.rawValue)
         case .siri: receiver.requestSiri()
+        }
+    }
+
+    /// 极核把手按键动作分发：旋钮上/下走滚轮 ±1，主页/返回/确认走旋钮报告，
+    /// 媒体键走 HID media，车辆页走 requestUI 同款 carUIRequestID。
+    private func performZeehoKeyAction(_ action: ZeehoKeyAction) {
+        guard let receiver else {
+            appendLog("[仪表按键] CarPlay 尚未连接，按键未发送")
+            return
+        }
+        switch action {
+        case .none: break
+        case .knobPrevious: receiver.pressWheel(-1)
+        case .knobNext: receiver.pressWheel(1)
+        case .select: receiver.pressKnob(select: true)
+        case .home: receiver.pressKnob(home: true)
+        case .back: receiver.pressKnob(back: true)
+        case .previous: receiver.pressMedia(CPInfo.MediaKey.previous.rawValue)
+        case .next: receiver.pressMedia(CPInfo.MediaKey.next.rawValue)
+        case .playPause: receiver.pressMedia(CPInfo.MediaKey.playPause.rawValue)
+        case .siri: receiver.requestSiri()
+        case .vehiclePage:
+            DispatchQueue.main.async { [weak self] in self?.carUIRequestID = UUID() }
         }
     }
 

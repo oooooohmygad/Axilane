@@ -240,13 +240,12 @@ struct UpdateSheet: View {
     private var statusHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
             statusLabel
-            // 版本身份统一用构建号：短版本串（1.1/1.2）与构建号（272+）两套数字
-            // 各说各话被用户吐槽「好乱」，界面只认构建号
-            Text("当前安装 构建号 \(AppUpdateService.installedBuild)")
+            // 对外版本号 v1.x 由 ship.py 每次发版自动递增，与构建号一一对应
+            Text("当前安装 v\(AppUpdateService.installedVersion)（构建号 \(AppUpdateService.installedBuild)）")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.secondary)
             if let manifest {
-                Text("最新版 构建号 \(manifest.build) · \(ByteCountFormatter.string(fromByteCount: manifest.size, countStyle: .file))")
+                Text("最新版本 v\(manifest.version)（构建号 \(manifest.build)）· \(ByteCountFormatter.string(fromByteCount: manifest.size, countStyle: .file))")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(hasNew ? Theme.green : Theme.secondary)
             }
@@ -429,9 +428,13 @@ struct UpdateSheet: View {
     private func historyRow(_ entry: AppUpdateManifest) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text("构建号 \(entry.build)")
+                Text("v\(entry.version)")
                     .font(.system(size: 15, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.label)
+                Text("构建号 \(entry.build)")
+                    .font(.system(size: 12, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(Theme.secondary)
                 if entry.build == AppUpdateService.installedBuild {
                     Text("当前")
                         .font(.system(size: 10, weight: .bold))
