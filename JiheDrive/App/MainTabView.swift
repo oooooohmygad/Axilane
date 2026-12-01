@@ -260,13 +260,20 @@ private struct LiquidTabBar: View {
     @Namespace private var pill
 
     var body: some View {
+        // compiler(>=6.2) ≈ Xcode 26+：glassEffect 等 iOS 26 符号只存在于新 SDK，
+        // 老 Xcode（16.4/Swift 6.1）连编译期都找不到符号，#available 挡不住，必须宏剔除。
+        #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             nativeBody
         } else {
             legacyBody
         }
+        #else
+        legacyBody
+        #endif
     }
 
+    #if compiler(>=6.2)
     /// iOS 26+：系统原生 Liquid Glass。真玻璃由系统渲染（背景折射/高光/阴影全真），
     /// 选中胶囊用 glassEffect(.tint) + glassEffectID，切 tab 时系统自动做液态形变。
     @available(iOS 26.0, *)
@@ -288,6 +295,7 @@ private struct LiquidTabBar: View {
             .padding(.bottom, 8)
         }
     }
+    #endif
 
     /// iOS 17–25：纯自绘玻璃（渐变高光 + 边缘描边模拟，无系统 glassEffect 可用）
     private var legacyBody: some View {
@@ -393,6 +401,7 @@ private struct LiquidTabBar: View {
             // 四格常驻胶囊（未选中透明 + isSource 切换）：条件 if selected 渲染会导致
             // matchedGeometry 滑动动画时灵时不灵，常驻 + opacity 是稳定做法。
             .background {
+                #if compiler(>=6.2)
                 if #available(iOS 26.0, *) {
                     if selected {
                         // 原生液态玻璃胶囊：品牌色 tint + interactive（触摸有反馈）；
@@ -409,6 +418,11 @@ private struct LiquidTabBar: View {
                         .opacity(selected ? 1 : 0)
                         .matchedGeometryEffect(id: "liquid-pill", in: pill, isSource: selected)
                 }
+                #else
+                brandPill
+                    .opacity(selected ? 1 : 0)
+                    .matchedGeometryEffect(id: "liquid-pill", in: pill, isSource: selected)
+                #endif
             }
             .contentShape(Rectangle())
         }
