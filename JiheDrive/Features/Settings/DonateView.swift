@@ -215,8 +215,9 @@ struct DonateView: View {
         RoundedRectangle(cornerRadius: 14, style: .continuous)
     }
 
-    // MARK: 合作 / 共创伙伴
+    // MARK: 合作 / 共创伙伴（抖音霓虹风卡片）
 
+    /// 点击 = 复制抖音号 + 跳转抖音；不再放 42pt 二维码缩略图（太小扫不出也看不清）。
     private var partnerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("合作 / 共创伙伴")
@@ -224,38 +225,71 @@ struct DonateView: View {
                 .foregroundStyle(Theme.secondary)
                 .padding(.horizontal, 4)
 
-            AppleCard(padding: 14) {
-                Button {
-                    openDouyin()
-                } label: {
-                    HStack(spacing: 12) {
-                        Image("DonateDouyinQR")
-                            .resizable()
-                            .interpolation(.none)
-                            .scaledToFit()
-                            .frame(width: 42, height: 42)
-                            .padding(3)
-                            .background(Color.white, in: Circle())
-                            .overlay(Circle().strokeBorder(Color.black.opacity(0.08), lineWidth: 0.8))
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("抖音 · @\(DonateConfig.douyinName)")
-                                .font(.system(size: 15, weight: .semibold))
-                                .foregroundStyle(Theme.label)
-                            Text(douyinReady
-                                 ? "合作共创内容 · 点按直达主页"
-                                 : "抖音号：\(DonateConfig.douyinID) · 点按复制去抖音搜索")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.secondary)
-                        }
-                        Spacer(minLength: 4)
-                        Image(systemName: douyinReady ? "arrow.up.right" : copied ? "checkmark" : "doc.on.doc")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(copied ? Theme.green : Theme.tertiary)
+            Button {
+                openDouyin()
+            } label: {
+                HStack(spacing: 14) {
+                    // 抖音霓虹徽标：音符 glyph 青/红错位（抖音品牌色），黑底圆
+                    ZStack {
+                        Circle()
+                            .fill(Color(hex: 0x16161A))
+                        Circle()
+                            .strokeBorder(Color.white.opacity(0.12), lineWidth: 1)
+                        Image(systemName: "music.note")
+                            .font(.system(size: 23, weight: .bold))
+                            .foregroundStyle(Color(hex: 0x25F4EE))
+                            .offset(x: -1.5, y: -1.5)
+                        Image(systemName: "music.note")
+                            .font(.system(size: 23, weight: .bold))
+                            .foregroundStyle(Color(hex: 0xFE2857))
+                            .offset(x: 1.5, y: 1.5)
+                        Image(systemName: "music.note")
+                            .font(.system(size: 23, weight: .bold))
+                            .foregroundStyle(.white)
                     }
-                    .contentShape(Rectangle())
+                    .frame(width: 56, height: 56)
+                    .shadow(color: Color(hex: 0x25F4EE).opacity(0.25), radius: 8)
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text("抖音 · @\(DonateConfig.douyinName)")
+                                .font(.system(size: 15, weight: .bold))
+                                .foregroundStyle(.white)
+                                .lineLimit(1)
+                            Text("关注")
+                                .font(.system(size: 10, weight: .bold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 7)
+                                .padding(.vertical, 2.5)
+                                .background(Capsule().fill(Color(hex: 0xFE2857)))
+                        }
+                        Text(douyinReady
+                             ? "合作共创内容 · 点按直达主页并复制抖音号"
+                             : "点按复制抖音号并跳转抖音搜索")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.6))
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.85)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: copied ? "checkmark.circle.fill" : "arrow.up.right")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(copied ? AnyShapeStyle(Theme.green) : AnyShapeStyle(Color.white.opacity(0.55)))
                 }
-                .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+                .padding(.horizontal, 14)
+                .padding(.vertical, 13)
+                .contentShape(Rectangle())
+                .background(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .fill(LinearGradient(colors: [Color(hex: 0x121216), Color(hex: 0x0A0A0D)],
+                                             startPoint: .topLeading, endPoint: .bottomTrailing))
+                )
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+                )
             }
+            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
         }
     }
 
@@ -268,7 +302,20 @@ struct DonateView: View {
         UIApplication.shared.open(link)
     }
 
+    /// 点击 = 复制抖音号 → 跳转抖音：
+    /// 1. 先复制抖音号（抖音启动会读剪贴板，弹出搜索提示即可一键搜到）；
+    /// 2. 配置了主页链接用链接直达；否则拉抖音 App 搜索页（snssdk1233://search）；
+    /// 3. 未装抖音回退网页搜索。
     private func openDouyin() {
+        UIPasteboard.general.string = DonateConfig.douyinID
+        copied = true
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            copied = false
+        }
+
+        let id = DonateConfig.douyinID
+        let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? id
         if douyinReady {
             let url = DonateConfig.douyinURL.trimmingCharacters(in: .whitespacesAndNewlines)
             if let link = URL(string: url) {
@@ -276,11 +323,17 @@ struct DonateView: View {
                 return
             }
         }
-        UIPasteboard.general.string = DonateConfig.douyinID
-        copied = true
-        Task {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            copied = false
+        let appURL = URL(string: "snssdk1233://search?keyword=\(encoded)")
+        let webURL = URL(string: "https://www.douyin.com/search/\(encoded)")
+        if let appURL {
+            // open() 对未注册 scheme 安全失败（completion ok=false），不需要 LSApplicationQueriesSchemes
+            UIApplication.shared.open(appURL) { ok in
+                if !ok, let webURL {
+                    UIApplication.shared.open(webURL)
+                }
+            }
+        } else if let webURL {
+            UIApplication.shared.open(webURL)
         }
     }
 

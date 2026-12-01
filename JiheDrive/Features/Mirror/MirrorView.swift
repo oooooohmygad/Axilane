@@ -11,6 +11,8 @@ struct MirrorView: View {
     /// 叠画数据源（保护板优先，未连保护板时用计量模块）；1Hz 去重发布，避免整页高频重算
     @ObservedObject private var overlaySource = BMSOverlayBurnIn.shared
     @ObservedObject private var ble = DeviceBLEManager.shared
+    /// 驾驶舱画面源 GPS 速度（选「驾驶舱画面」时实时刷新预览）
+    @ObservedObject private var cockpitLocation = CockpitLocationSource.shared
 
     @State private var checks: [CPMirrorDiagnostics.CheckResult] = []
     @State private var runningChecks = false
@@ -22,10 +24,10 @@ struct MirrorView: View {
     @State private var wifiSaveTask: Task<Void, Never>?
     @State private var wifiSaved = false
     @State private var showLogs = false
+    /// 日志调试模式：打开后才把日志写进文件（默认只留内存 200 条）
+    @State private var logDebug = MirrorLogStore.isDebugOn
     @State private var showSettings = false
     @State private var showQRScan = false
-    // 车把按键控制（音量键 → 手势 → CarPlay）。AE5 仪表不经投屏会话上报把手按键，
-    // 音量键是实测可用的唯一通道（车机把车把按键映射成 iPhone 音量键）。
     /// 分辨率/帧率/图标大小属「重启 CarPlay 生效」参数：改动后亮出提示，关弹窗复位
     @State private var displayNeedsRestart = false
     @State private var showStartupHint = false
@@ -43,6 +45,9 @@ struct MirrorView: View {
     @State private var bmsOverlaySize = BMSOverlayConfig.size
     @State private var bmsOverlayFields = BMSOverlayConfig.fields
     @State private var bmsOverlayOpacity = BMSOverlayConfig.overlayOpacity
+    /// 叠画是否处于「手动拖拽放置」状态：拖拽写入 customPoint 后四角预设不再高亮，
+    /// 避免「按钮亮着左上、卡片却停在中间」的视觉冲突；点四角任一即回到预设态。
+    @State private var bmsOverlayCustom = BMSOverlayConfig.customPoint != nil
 
     var body: some View {
         // 生命周期修饰链拆出 body（表达式过大导致编译器类型检查超时）
@@ -82,6 +87,7 @@ struct MirrorView: View {
                 // 只做本地检查；蓝牙/定位/本地网络权限一律延迟到真正需要时
                 store.recheckIdentity()
                 refreshBMSOverlayBurnIn()
+                bmsOverlayCustom = BMSOverlayConfig.customPoint != nil
             }
             // 叠画数据刷新不再挂 onChange：BLE 实时数据高频变化会把主线程
             // 轰炸出卡顿，且切页/锁屏后 onChange 停刷导致仪表数据冻结。
@@ -185,13 +191,61 @@ struct MirrorView: View {
         CGFloat(CPDisplayConfig.width) / CGFloat(CPDisplayConfig.height)
     }
 
+    /// 驾驶舱画面源是否激活（会话运行中且选了驾驶舱）
+    private var cockpitActive: Bool {
+        controller.phase.isRunning && controller.videoSource == .cockpit
+    }
+
+    /// 驾驶舱实时画面（本地 SwiftUI 直出，GPS 车速 + 电量双表）
+    @ViewBuilder
+    private func cockpitCanvas(fixed: Bool) -> some View {
+        let telemetry = overlaySource.previewRealtime
+        CockpitCanvas(
+            speed: cockpitLocation.speedKmh,
+            soc: Double(telemetry?.soc ?? 0),
+            power: Double(telemetry?.power ?? 0),
+            voltage: telemetry?.totalVoltage ?? 0,
+            current: telemetry?.current ?? 0,
+            telemetryConnected: overlaySource.previewConnected,
+            flowLabel: telemetry?.flowLabel ?? "—",
+            gpsFresh: cockpitLocation.gpsActive
+        )
+        .modifier(CockpitPreviewFrame(fixed: fixed, aspect: streamAspect))
+        .overlay {
+            GeometryReader { geo in
+                if bmsOverlayEnabled {
+                    BMSDraggableOverlay(
+                        size: bmsOverlaySize,
+                        fields: bmsOverlayFields,
+                        realtime: overlaySource.previewRealtime,
+                        connected: overlaySource.previewConnected,
+                        canvas: geo.size
+                    )
+                }
+            }.clipped()
+        }
+    }
+
     /// 出画前是同尺寸占位框；出画后卡片只作展示（点击不再误触全屏），
     /// 全屏 / 画中画入口在画面下方的操作行，全屏内才是直接触控的操作面。
     @ViewBuilder
     private var previewSection: some View {
         VStack(spacing: 10) {
         Group {
-        if controller.hasVideo {
+        if cockpitActive {
+            cockpitCanvas(fixed: false)
+
+            // 全屏 / 画中画操作行（驾驶舱源：画中画走转码器驾驶舱帧）
+            HStack(spacing: 10) {
+                previewActionButton(icon: "arrow.up.left.and.arrow.down.right",
+                                    title: "全屏操作", tint: Theme.brand) {
+                    showFullscreen = true
+                }
+                previewActionButton(icon: "pip.enter", title: "画中画", tint: Theme.teal) {
+                    _ = controller.startPictureInPicture()
+                }
+            }
+        } else if controller.hasVideo {
             // 全屏呈现期间卡片停喂数据：同一帧不再两路解码
             // 卡片触摸直接转发 CarPlay（点击不再误触全屏，全屏走下方按钮）
             CPPreviewView(controller: controller, paused: showFullscreen, interactive: true)
@@ -243,7 +297,9 @@ struct MirrorView: View {
                         Text(controller.phase.isRunning ? "正在连接，画面就绪后显示在这里" : "启动后画面显示在这里")
                             .font(Theme.footnote)
                             .foregroundStyle(Theme.secondary)
-                        Text("出画后点「全屏操作」即可直接触控")
+                        Text(controller.videoSource == .cockpit
+                             ? "驾驶舱画面源已就绪 · 速度走 GPS 定位"
+                             : "出画后点「全屏操作」即可直接触控")
                             .font(Theme.caption)
                             .foregroundStyle(Theme.tertiary)
                     }
@@ -252,7 +308,42 @@ struct MirrorView: View {
         }
         // 主页面 16pt 边距内再外扩 8pt：预览栏更宽更大
         .padding(.horizontal, -8)
+
+        // 画面源快捷切换：CarPlay 镜像 / 本地驾驶舱（GPS 速度 + 电量表）
+        if controller.phase.isRunning {
+            HStack(spacing: 8) {
+                sourceChip("CarPlay 画面", icon: "car.fill",
+                           source: .carplay, tint: Theme.brand)
+                sourceChip("驾驶舱画面", icon: "gauge.with.needle",
+                           source: .cockpit, tint: Theme.teal)
+            }
         }
+        }
+    }
+
+    /// 画面源切换 chip
+    private func sourceChip(_ title: String, icon: String,
+                            source: CPMirrorController.VideoSource, tint: Color) -> some View {
+        let selected = controller.videoSource == source
+        return Button {
+            controller.setVideoSource(source)
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: icon)
+                    .font(.system(size: 13, weight: .semibold))
+                Text(title)
+                    .font(.system(size: 13, weight: selected ? .bold : .semibold))
+                    .lineLimit(1)
+            }
+            .foregroundStyle(selected ? Color.white : Theme.label)
+            .frame(maxWidth: .infinity)
+            .frame(height: 40)
+            .background(
+                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .fill(selected ? AnyShapeStyle(tint) : AnyShapeStyle(Theme.surfaceAlt))
+            )
+        }
+        .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
     }
 
     /// 预览下方操作行的宽按钮
@@ -450,6 +541,21 @@ struct MirrorView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 10) {
+                    // 调试模式开关：默认关（不写盘、零磁盘 I/O）；排障导出前打开
+                    Toggle("调试模式（写日志文件）", isOn: $logDebug)
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.label)
+                        .tint(Theme.brand)
+                        .onChange(of: logDebug) { _, on in
+                            MirrorLogStore.isDebugOn = on
+                            MirrorLogStore.append(on ? "调试模式已开启，日志开始落盘"
+                                                    : "调试模式已关闭，日志停止落盘")
+                        }
+                    Text("关闭时不写日志文件，页面仍显示内存里的最近 200 条；需要导出排查问题时先打开。")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
+
                     HStack(spacing: 16) {
                         Button {
                             exportURL = MirrorLogStore.exportFile()
@@ -500,7 +606,7 @@ struct MirrorView: View {
         }
     }
 
-    /// 设置弹窗：无分区小标题，顺序 = Wi-Fi 预设 → 画面 → 输出 → 其他（锁屏/车把/叠画）。
+    /// 设置弹窗：无分区小标题，顺序 = Wi-Fi 预设 → 画面 → 输出 → 叠画。
     private var settingsSheet: some View {
         SheetShell(
             title: "CarPlay 设置",
@@ -525,11 +631,7 @@ struct MirrorView: View {
         .sheet(isPresented: $showQRScan) { qrScanSheet }
     }
 
-    // MARK: - 车把按键控制（音量键 → 手势 → CarPlay 页面操作）
-
-    /// 借鉴春风 150SCF 修改版：车机把车把按键映射成 iPhone 音量键后，
-    /// App 监听音量 ±1 判定单击/双击/长按，转发成 CarPlay 旋钮/媒体键。
-    /// AE5 实测可用（PXC 0x10350 按键帧不上报，音量键是唯一通道）。    /// 画面参数卡：分辨率 / 帧率 / 外观 / 图标大小（对齐 CarWithin 参数面）。
+    /// 画面参数卡：分辨率 / 帧率 / 外观 / 图标大小（对齐 CarWithin 参数面）。
     /// chip 点选式选择器（整行均分、选中高亮、即时生效项带小注），
     /// 不用 segmented（部分系统版本崩溃案例）。
     private var displayConfigCard: some View {
@@ -707,7 +809,8 @@ struct MirrorView: View {
                                 connected: overlaySource.previewConnected,
                                 canvas: geo.size,
                                 compactChrome: true,
-                                backgroundOpacity: bmsOverlayOpacity
+                                backgroundOpacity: bmsOverlayOpacity,
+                                onCustomPlace: { bmsOverlayCustom = true }
                             )
                         } else {
                             Text("未叠加 · 画面保持纯净 CarPlay")
@@ -725,14 +828,14 @@ struct MirrorView: View {
                 )
 
                 if bmsOverlayEnabled {
-                    // 位置：一行四个角标按钮
+                    // 位置：一行四个角标按钮（手动拖拽放置时全部不选中，显示自定义态）
                     HStack(spacing: 8) {
                         ForEach(BMSOverlayConfig.Position.allCases) { pos in
+                            let selected = !bmsOverlayCustom && bmsOverlayPosition == pos
                             Button {
                                 bmsOverlayPosition = pos
                                 BMSOverlayConfig.position = pos
-                                // 显式清一次拖拽位置：四角预设优先级最高
-                                BMSOverlayConfig.customPoint = nil
+                                bmsOverlayCustom = false
                             } label: {
                                 VStack(spacing: 4) {
                                     Image(systemName: pos.icon)
@@ -740,12 +843,12 @@ struct MirrorView: View {
                                     Text(pos.title)
                                         .font(.system(size: 11, weight: .semibold))
                                 }
-                                .foregroundStyle(bmsOverlayPosition == pos ? Color.white : Theme.label)
+                                .foregroundStyle(selected ? Color.white : Theme.label)
                                 .frame(maxWidth: .infinity)
                                 .frame(height: 46)
                                 .background(
                                     RoundedRectangle(cornerRadius: 10, style: .continuous)
-                                        .fill(bmsOverlayPosition == pos ? Theme.green : Theme.surfaceAlt)
+                                        .fill(selected ? Theme.green : Theme.surfaceAlt)
                                 )
                             }
                             .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
@@ -1403,11 +1506,18 @@ struct MirrorView: View {
     private var fullscreenView: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
-            // 等比缩放完整显示（不裁切上下/左右），翻转与否由用户点旋转按钮决定
-            CPPreviewView(controller: controller, fullscreen: true) {
-                reviveFullscreenExit()
+            // 驾驶舱源：全屏直接显示本地实时画面（不依赖视频解码）
+            if cockpitActive {
+                cockpitCanvas(fixed: true)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .onTapGesture { reviveFullscreenExit() }
+            } else {
+                // 等比缩放完整显示（不裁切上下/左右），翻转与否由用户点旋转按钮决定
+                CPPreviewView(controller: controller, fullscreen: true) {
+                    reviveFullscreenExit()
+                }
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 GeometryReader { geo in
                     if bmsOverlayEnabled {
@@ -1604,6 +1714,29 @@ private struct PhaseStepTracker: View {
             return failed ? accent : accent.opacity(pulsing ? 0.55 : 1)
         }
         return Theme.surfaceAlt
+    }
+}
+
+// MARK: - 驾驶舱画面容器（主页按流比例适配 / 全屏铺满）
+
+private struct CockpitPreviewFrame: ViewModifier {
+    /// false = 主页预览（按流宽高比适配 + 圆角）；true = 全屏（铺满）
+    let fixed: Bool
+    let aspect: CGFloat
+
+    func body(content: Content) -> some View {
+        if fixed {
+            content
+        } else {
+            content
+                .aspectRatio(aspect, contentMode: .fit)
+                .frame(maxWidth: .infinity)
+                .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 18, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.08), lineWidth: 1)
+                )
+        }
     }
 }
 

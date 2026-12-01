@@ -2,12 +2,16 @@ import SwiftUI
 import UIKit
 import CoreImage
 
-/// 预览 / 全屏上的 BMS 叠画卡片（玻璃 HUD，比参考 App 的纯文字条更清晰）。
+/// 预览 / 全屏上的 BMS 叠画卡片（玻璃 HUD）。
+///
+/// 2026-12-01 重做：所有字号/间距都按卡片实际宽度等比推导（cardWidth 驱动），
+/// 预览层与烧录渲染共用同一套比例 —— 预览里多大，投到仪表上就多大（所见即所得），
+/// 修复旧版「预览用固定字号、烧录用固定逻辑宽」导致的两边比例对不上的问题。
 struct BMSOverlayCard: View {
     let realtime: BMSRealtime?
     let connected: Bool
-    var size: BMSOverlayConfig.Size = BMSOverlayConfig.size
-    var fields: Set<BMSOverlayConfig.Field> = BMSOverlayConfig.fields
+    /// 卡片逻辑宽度：字号/间距全部按它等比推导（预览 = 画布宽×占比；烧录 = 渲染基准宽）
+    let cardWidth: CGFloat
     /// 设置页缩略预览时略收紧阴影
     var compactChrome: Bool = false
     /// 卡片背景透明度（烧录路径从配置读；预览保持默认 0.55 观感）
@@ -31,46 +35,61 @@ struct BMSOverlayCard: View {
         return Color(hex: 0x22C55E)
     }
 
+    // MARK: 等比字号（相对卡片宽度）
+
+    private var flowSize: CGFloat { cardWidth * 0.085 }
+    private var valueSize: CGFloat { cardWidth * 0.175 }
+    private var unitSize: CGFloat { cardWidth * 0.095 }
+    private var metricSize: CGFloat { cardWidth * 0.082 }
+    private var hPadding: CGFloat { cardWidth * 0.075 }
+    private var vPadding: CGFloat { cardWidth * 0.062 }
+    private var barHeight: CGFloat { max(3, cardWidth * 0.02) }
+
     var body: some View {
-        // 纵向紧凑徽章（2026-12-01 重排）：首行电量为主视觉，电量条次之，
-        // 电压/电流/功率/压差合并一行小字，串数/温度兜底——仪表上窄而高、一眼可读。
-        VStack(alignment: .center, spacing: size == .compact ? 3 : 5) {
-            HStack(spacing: 6) {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: size.titleSize, weight: .bold))
-                    .foregroundStyle(accent)
-                if fields.contains(.soc) {
-                    Text(connected ? "\(realtime?.soc ?? 0)" : "--")
-                        .font(.system(size: size.valueSize, weight: .heavy, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white)
-                    Text("%")
-                        .font(.system(size: size.metricSize, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.55))
-                        .offset(y: -size.valueSize * 0.16)
-                }
+        VStack(alignment: .center, spacing: cardWidth * 0.045) {
+            // 状态行：状态灯 + 充/放/均衡标签，一眼读出当前流向
+            HStack(spacing: cardWidth * 0.035) {
+                Circle()
+                    .fill(accent)
+                    .frame(width: flowSize * 0.55, height: flowSize * 0.55)
+                    .shadow(color: accent.opacity(0.8), radius: flowSize * 0.35)
+                Text(connected ? flow : "未连接")
+                    .font(.system(size: flowSize, weight: .bold, design: .rounded))
+                    .foregroundStyle(connected ? Color.white.opacity(0.9) : Color.white.opacity(0.45))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
 
-            // SOC 电量条：仪表上隔一米也要能读出余量，渐变随电量变色
-            if fields.contains(.soc), connected, let soc = realtime?.soc {
-                Capsule()
-                    .fill(Color.white.opacity(0.14))
-                    .overlay(alignment: .leading) {
-                        GeometryReader { geo in
-                            Capsule()
-                                .fill(LinearGradient(
-                                    colors: [socBarColor.opacity(0.95), socBarColor.opacity(0.55)],
-                                    startPoint: .leading, endPoint: .trailing))
-                                .frame(width: max(0, geo.size.width * min(max(Double(soc), 0), 100) / 100))
-                        }
-                    }
-                    .frame(height: 3)
-                    .padding(.horizontal, 4)
+            // 主视觉：SOC 大数字
+            HStack(alignment: .firstTextBaseline, spacing: cardWidth * 0.015) {
+                Text(connected ? "\(realtime?.soc ?? 0)" : "--")
+                    .font(.system(size: valueSize, weight: .heavy, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white)
+                Text("%")
+                    .font(.system(size: unitSize, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white.opacity(0.55))
             }
+
+            // SOC 电量条：渐变随电量变色，隔一米也能读出余量
+            Capsule()
+                .fill(Color.white.opacity(0.14))
+                .overlay(alignment: .leading) {
+                    GeometryReader { geo in
+                        Capsule()
+                            .fill(LinearGradient(
+                                colors: [socBarColor.opacity(0.95), socBarColor.opacity(0.55)],
+                                startPoint: .leading, endPoint: .trailing))
+                            .frame(width: max(0, geo.size.width * min(max(Double(connected ? (realtime?.soc ?? 0) : 0), 0), 100) / 100))
+                            .animation(.easeOut(duration: 0.3), value: connected ? (realtime?.soc ?? 0) : 0)
+                    }
+                }
+                .frame(height: barHeight)
+                .padding(.horizontal, hPadding * 0.35)
 
             if metricsLineVisible {
                 Text(metricsLine)
-                    .font(.system(size: size.metricSize, weight: .semibold, design: .rounded))
+                    .font(.system(size: metricSize, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.85))
@@ -79,7 +98,7 @@ struct BMSOverlayCard: View {
             }
             if footerVisible {
                 Text(footerLine)
-                    .font(.system(size: size.metricSize - 1, weight: .medium))
+                    .font(.system(size: metricSize * 0.88, weight: .medium))
                     .monospacedDigit()
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.55))
@@ -87,10 +106,8 @@ struct BMSOverlayCard: View {
                     .minimumScaleFactor(0.85)
             }
         }
-        // 固定宽度卡片内内容整体居中：不再出现「内容靠左、右侧空一大截」
-        .frame(maxWidth: .infinity)
-        .padding(.horizontal, size.padding)
-        .padding(.vertical, max(6, size.padding - 3))
+        .padding(.horizontal, hPadding)
+        .padding(.vertical, vPadding)
         .background {
             let radius: CGFloat = compactChrome ? 12 : 14
             RoundedRectangle(cornerRadius: radius, style: .continuous)
@@ -119,7 +136,7 @@ struct BMSOverlayCard: View {
         }
     }
 
-    /// 中排指标（总压/电流/功率/压差，按显示字段开关拼接；总压从首行挪入）
+    /// 中排指标（总压/电流/功率/压差，按显示字段开关拼接）
     private var metricsLineVisible: Bool {
         fields.contains(.voltage) || fields.contains(.current) || fields.contains(.power) || fields.contains(.diff)
     }
@@ -197,6 +214,11 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         /// 手动拖拽位置（画布比例，卡片中心）；nil 用四角预设
         var point: CGPoint?
     }
+
+    /// 烧录渲染基准宽：按这个逻辑宽度出图（scale 2 × 300 = 600px 源），
+    /// 合成时再缩到画布宽×占比的目标宽。字号随 cardWidth 等比推导，
+    /// 缩到目标宽后的相对字号与预览层完全一致（所见即所得）。
+    private static let renderBaseWidth: CGFloat = 300
 
     init() {
         startAutoRefresh()
@@ -292,12 +314,11 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         let card = BMSOverlayCard(
             realtime: realtime,
             connected: connected,
-            size: size,
-            fields: fields,
+            cardWidth: Self.renderBaseWidth,
             compactChrome: true,
             backgroundOpacity: opacity
         )
-        .frame(width: size == .compact ? 168 : (size == .regular ? 210 : 260))
+        .frame(width: Self.renderBaseWidth)
         .environment(\.colorScheme, .dark)
 
         let renderer = ImageRenderer(content: card)
@@ -309,7 +330,7 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
             image: cg,
             position: position,
             widthRatio: size.widthRatio,
-            // 贴边距离从 2.8% 加大到 5%：卡片不再顶着画面边框
+            // 贴边距离 5%：卡片不顶画面边框
             marginRatio: 0.05,
             point: point
         )
@@ -390,6 +411,8 @@ struct BMSDraggableOverlay: View {
     /// 设置页 mock 预览用：实色底（ImageRenderer 不支持 material）
     var compactChrome: Bool = false
     var backgroundOpacity: Double = BMSOverlayConfig.overlayOpacity
+    /// 松手写入自定义位置后回调（设置页据此把四角预设切成「自定义」态）
+    var onCustomPlace: (() -> Void)? = nil
 
     @State private var dragOffset: CGSize = .zero
     @State private var dragging = false
@@ -402,14 +425,13 @@ struct BMSDraggableOverlay: View {
         let rawX = center.x * canvas.width + dragOffset.width
         let rawY = center.y * canvas.height + dragOffset.height
         let x = min(max(rawX, halfW), canvas.width - halfW)
-        // 纵向徽章估高（含 padding，保守取宽的 0.62），避免拖拽时卡片越出黑框
-        let halfH = (cardWidth * 0.62) / 2
+        // 纵向徽章估高（含 padding，保守取宽的 0.72），避免拖拽时卡片越出黑框
+        let halfH = (cardWidth * 0.72) / 2
         let y = min(max(rawY, halfH), canvas.height - halfH)
         return BMSOverlayCard(
             realtime: realtime,
             connected: connected,
-            size: size,
-            fields: fields,
+            cardWidth: cardWidth,
             compactChrome: compactChrome,
             backgroundOpacity: backgroundOpacity
         )
@@ -418,7 +440,9 @@ struct BMSDraggableOverlay: View {
         .opacity(dragging ? 0.92 : 1)
         .position(x: x, y: y)
         .animation(.spring(response: 0.28, dampingFraction: 0.8), value: dragging)
-        .gesture(
+        // highPriorityGesture：设置弹窗里 mock 预览嵌在 ScrollView 内，
+        // 普通 gesture 会被滚动手势抢走（拖两下页面先滚），高优先级保证卡片拖拽优先。
+        .highPriorityGesture(
             DragGesture()
                 .onChanged { value in
                     dragging = true
@@ -430,6 +454,7 @@ struct BMSDraggableOverlay: View {
                     BMSOverlayConfig.customPoint = CGPoint(x: nx, y: ny)
                     dragOffset = .zero
                     dragging = false
+                    onCustomPlace?()
                 }
         )
     }

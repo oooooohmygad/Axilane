@@ -123,40 +123,12 @@ final class CPReceiver {
         DispatchQueue.main.async { [weak self] in self?.onSessionEnded?() }
     }
 
-    // MARK: - 预览触控/按键转发（到活跃媒体会话）
+    // MARK: - 预览触控转发（到活跃媒体会话）
 
     func touches(_ contacts: [CPInfo.TouchContact]) {
         queue.async { [weak self] in
             guard let media = self?.sessions.values.first(where: { $0.media != nil })?.media else { return }
             media.touch(contacts)
-        }
-    }
-
-    func pressKnob(select: Bool = false, home: Bool = false, back: Bool = false) {
-        queue.async { [weak self] in
-            guard let media = self?.sessions.values.first(where: { $0.media != nil })?.media else { return }
-            media.pressKnob(select: select, home: home, back: back)
-        }
-    }
-    /// 旋钮滚轮 ±1：CarPlay 焦点上移/下移一项（车把单击切菜单用）。
-    func pressWheel(_ wheel: Int8) {
-        queue.async { [weak self] in
-            guard let media = self?.sessions.values.first(where: { $0.media != nil })?.media else { return }
-            media.pressHID(CPInfo.HID.knob, CPInfo.knobReport(wheel: wheel), label: "滚轮")
-        }
-    }
-    /// CarPlay 媒体键转发（画中画窗按钮）
-    func pressMedia(_ key: UInt8) {
-        queue.async { [weak self] in
-            guard let self, let media = self.sessions.values.first(where: { $0.media != nil })?.media else { return }
-            media.pressMedia(key)
-        }
-    }
-
-    func requestSiri() {
-        queue.async { [weak self] in
-            guard let media = self?.sessions.values.first(where: { $0.media != nil })?.media else { return }
-            media.requestSiri()
         }
     }
 
@@ -688,37 +660,8 @@ final class CPMediaSession {
         sendHID(CPInfo.HID.touch, CPInfo.touchReport(contacts), label: "触控")
     }
 
-    /// 瞬时按键：按下报告后紧跟全抬起报告。
-    func pressHID(_ uuid: String, _ report: Data, label: String) {
-        guard sendHID(uuid, report, label: label) else {
-            log("按键未发送：事件通道尚未连接")
-            return
-        }
-        _ = sendHID(uuid, Data(repeating: 0, count: 4), label: label)
-    }
-
-    /// 媒体键（CarPlay 媒体控制：1=播放 2=暂停 3=播放/暂停切换）：1 字节使用数组按下 + 抬起
-    func pressMedia(_ key: UInt8) {
-        queue.async { [weak self] in
-            guard let self else { return }
-            guard self.sendHID(CPInfo.HID.media, Data([key]), label: "媒体键") else { return }
-            _ = self.sendHID(CPInfo.HID.media, Data([0]), label: "媒体键")
-        }
-    }
-
-    /// 旋钮类按键：select / home / back。
-    func pressKnob(select: Bool = false, home: Bool = false, back: Bool = false) {
-        pressHID(CPInfo.HID.knob, CPInfo.knobReport(select: select, home: home, back: back), label: "按键")
-    }
-
-    /// 请求 Siri（按下/抬起两个动作）。
-    func requestSiri() {
-        guard sendCommand(["type": "requestSiri", "params": ["siriAction": 2]], label: "Siri") else {
-            log("Siri 未发送：事件通道尚未连接")
-            return
-        }
-        _ = sendCommand(["type": "requestSiri", "params": ["siriAction": 3]], label: "Siri")
-    }
+    /// 媒体键/旋钮按键转发已删除：音量键与车把按键控制 CarPlay 的通道整体下线，
+    /// HID 只保留触控回传。
 
     private func sendHID(_ uuid: String, _ report: Data, label: String) -> Bool {
         sendCommand(["type": "hidSendReport", "uuid": uuid, "hidReport": report], label: label)

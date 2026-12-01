@@ -159,6 +159,11 @@ final class CPVideoTranscoder {
         }
     }
 
+    /// 输入：本地渲染的驾驶舱画面（BGRA 像素缓冲，直接入库，不经解码管线）。
+    func append(pixelBuffer: CVPixelBuffer) {
+        store(imageBuffer: pixelBuffer)
+    }
+
     /// 输入：广播扩展的系统编码帧（带格式描述的 CMSampleBuffer）。
     func append(sampleBuffer: CMSampleBuffer) {
         guard CMSampleBufferGetNumSamples(sampleBuffer) > 0 else { return }

@@ -54,40 +54,13 @@ enum BMSOverlayConfig {
             case .large: return "放大"
             }
         }
-        /// 叠画卡片相对预览宽度的比例（2026-12-01 纵向紧凑版式：整体做小）
+        /// 叠画卡片相对画布宽度的比例（2026-12-01 加大：仪表上不再小得看不清；
+        /// 字号随卡片宽度等比推导，预览/投屏两边比例一致）
         var widthRatio: CGFloat {
             switch self {
-            case .compact: return 0.17
-            case .regular: return 0.22
-            case .large: return 0.28
-            }
-        }
-        var padding: CGFloat {
-            switch self {
-            case .compact: return 10
-            case .regular: return 12
-            case .large: return 14
-            }
-        }
-        var titleSize: CGFloat {
-            switch self {
-            case .compact: return 11
-            case .regular: return 13
-            case .large: return 15
-            }
-        }
-        var valueSize: CGFloat {
-            switch self {
-            case .compact: return 16
-            case .regular: return 20
-            case .large: return 24
-            }
-        }
-        var metricSize: CGFloat {
-            switch self {
-            case .compact: return 10
-            case .regular: return 11
-            case .large: return 13
+            case .compact: return 0.20
+            case .regular: return 0.26
+            case .large: return 0.34
             }
         }
     }

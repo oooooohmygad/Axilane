@@ -86,6 +86,43 @@ final class CPMirrorController: ObservableObject {
     /// 页面层 onChange(of:) 响应后打开车辆信息页。
     @Published private(set) var carUIRequestID: UUID?
 
+    /// 投屏画面来源：CarPlay 镜像 / 本地渲染驾驶舱（GPS 速度 + 电量双表）。
+    /// 驾驶舱模式下 CarPlay 会话照常运行，但 CarPlay 解码帧不再进转码器，
+    /// 转码器改由 CockpitRenderer 按 ~15fps 喂本地渲染帧；预览层直接显示 SwiftUI 实时画面。
+    enum VideoSource: String {
+        case carplay
+        case cockpit
+    }
+    @Published private(set) var videoSource: VideoSource =
+        VideoSource(rawValue: UserDefaults.standard.string(forKey: "mirror.videoSource") ?? "") ?? .carplay
+
+    /// 切换画面来源（运行中热切换：驾驶舱渲染循环随启停，CarPlay 解码帧门控同步切换）
+    func setVideoSource(_ source: VideoSource) {
+        guard videoSource != source else { return }
+        videoSource = source
+        UserDefaults.standard.set(source.rawValue, forKey: "mirror.videoSource")
+        syncCockpitRenderer()
+        if phase.isRunning {
+            if source == .carplay { requestKeyFrame() }
+            appendLog(source == .cockpit
+                      ? "画面来源切换为驾驶舱（GPS 车速 + 电量表），CarPlay 预览仍在后台运行"
+                      : "画面来源切换为 CarPlay 镜像")
+        } else {
+            appendLog("画面来源已设为\(source == .cockpit ? "驾驶舱" : "CarPlay 镜像")（启动后生效）")
+        }
+    }
+
+    /// 按当前画面来源启停驾驶舱渲染循环 + GPS 车速源（start/stop/切换时调用）
+    private func syncCockpitRenderer() {
+        if phase.isRunning, videoSource == .cockpit {
+            CockpitLocationSource.shared.start()
+            CockpitRenderer.shared.start(transcoder: transcoder)
+        } else {
+            CockpitRenderer.shared.stop()
+            CockpitLocationSource.shared.stop()
+        }
+    }
+
     /// 极核仪表车型选项（与 ZeehoMirrorLink.DisplayProfile 对齐）
     static let zeehoModels: [(id: String, name: String)] = [
         ("auto", "自动适配"),
@@ -149,7 +186,6 @@ final class CPMirrorController: ObservableObject {
     let previewServer = CPBrowserServer()
     /// 系统画中画悬浮窗（可拖动/缩放/覆盖其他 App，离开 App 也能保持）。
     let pip = CPPictureInPicture()
-    /// 车把按键（经车机映射为 iPhone 音量键）探测：锁屏音量 ±1 → 手势 → CarPlay 按键。
 
     /// 投屏时保持屏幕常亮（默认开，历史行为）。关闭后投屏中允许自动锁屏——
     /// 锁屏期间靠静音音频保活 + 画中画维持会话（对齐 CarWithin，人家可以息屏）。
@@ -160,7 +196,6 @@ final class CPMirrorController: ObservableObject {
         }
         set { UserDefaults.standard.set(newValue, forKey: "mirror.keepScreenOn") }
     }
-    /// 车把控制是否已在本次启动中接管（设置开关在启动期间热切换用）。
     private var bootstrap: CPBootstrap?
     private var bootstrapWatchTask: Task<Void, Never>?
     /// 启动后画面未出的自救：10/18 秒各补发一次关键帧请求（停止/再启动偶发黑屏兜底）
@@ -244,6 +279,8 @@ final class CPMirrorController: ObservableObject {
         self.zeehoStatus = castToZeeho ? "等待连接" : "未启用"
         setCropMode(UserDefaults(suiteName: MirrorLogStore.appGroupID)?.string(forKey: "mirror.crop") ?? "crop")
         startPreviewServer()
+        // 驾驶舱画面源：拉起本地渲染循环 + GPS 车速源
+        syncCockpitRenderer()
 
         let identity: CPAccessoryIdentity
         do {
@@ -277,6 +314,8 @@ final class CPMirrorController: ObservableObject {
         // 别白解一路（整条 VT 解码管线跟预览抢 CPU/GPU，预览就发涩）
         receiver.onVideo = { [weak self] data, codec in
             guard let self else { return }
+            // 驾驶舱画面源时 CarPlay 解码帧不进转码器（驾驶舱渲染帧占用最新帧槽位）
+            guard self.videoSource == .carplay else { return }
             // H.264 / H.265 都进转码器：极核只要 H.264，HEVC 会在转码器里解码再重编码
             if self.castToZeeho || self.pip.isActive || self.pipWanted
                 || self.previewServer.hasActiveViewers() {
@@ -395,6 +434,8 @@ final class CPMirrorController: ObservableObject {
         videoBox.clear()
         frameHub.publish(.reset)
         transcoder.invalidate()
+        // 驾驶舱渲染循环与 GPS 随会话一起停
+        syncCockpitRenderer()
         stateLock.lock()
         firstFrameSent = false
         stateLock.unlock()
@@ -799,26 +840,12 @@ final class CPMirrorController: ObservableObject {
         // 新解码帧 → 画中画推帧（GCD 主队列后台仍执行，画中画回后台不冻结）
         transcoder.onFrameAvailable = { [weak self] in self?.pip.frameAvailable() }
         pip.onLog = { [weak self] in self?.appendLog($0) }
-        // 画中画窗内播放/暂停按钮 → CarPlay 媒体键（画面保持实时）
-        pip.onMediaCommand = { [weak self] play in
-            self?.receiver?.pressMedia(play ? CPInfo.MediaKey.play.rawValue
-                                           : CPInfo.MediaKey.pause.rawValue)
-        }
         pip.onStopped = { [weak self] in
             self?.pipWanted = false
             self?.appendLog("画中画已关闭")
         }
         previewServer.onTouch = { [weak self] id, x, y, down in
             self?.touches([(id: id, x: x, y: y, down: down)])
-        }
-        previewServer.onKey = { [weak self] key in
-            switch key {
-            case "home": self?.pressHome()
-            case "back": self?.pressBack()
-            case "select": self?.pressSelect()
-            case "siri": self?.requestSiri()
-            default: break
-            }
         }
         previewServer.onLog = { [weak self] in self?.appendLog($0) }
         previewServer.onViewerCountChanged = { [weak self] active in
@@ -897,14 +924,7 @@ final class CPMirrorController: ObservableObject {
         receiver?.touches(report)
     }
 
-    func pressHome() { receiver?.pressKnob(home: true) }
-    func pressBack() { receiver?.pressKnob(back: true) }
-    func pressSelect() { receiver?.pressKnob(select: true) }
-    /// CarPlay 媒体控制（画中画窗按钮转发）
-    func pressMediaKey(_ key: CPInfo.MediaKey) {
-        receiver?.pressMedia(key.rawValue)
-    }
-    func requestSiri() { receiver?.requestSiri() }    /// 设置变更（目标音量/双击窗口/锁屏策略）后立即刷新。    /// 单个动作的转发：旋钮 wheel ±1 切菜单，其余走已有 press 方法。    /// 启动系统画中画悬浮窗（需在用户手势里调用）。
+    /// 启动系统画中画悬浮窗（需在用户手势里调用）。
     func startPictureInPicture() -> Bool {
         // 先标记想要画中画：转码器解码门控放行，首次启动才拿得到画面
         pipWanted = true

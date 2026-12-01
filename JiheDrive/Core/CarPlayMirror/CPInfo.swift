@@ -156,16 +156,8 @@ enum CPInfo {
         return report
     }
 
-    /// [select | home<<1 | back<<2, x, y, wheel]。
-    static func knobReport(select: Bool = false, home: Bool = false,
-                           back: Bool = false, wheel: Int8 = 0) -> Data {
-        Data([(select ? 1 : 0) | (home ? 2 : 0) | (back ? 4 : 0), 0, 0,
-              UInt8(bitPattern: wheel)])
-    }
-
-    enum MediaKey: UInt8 {
-        case play = 1, pause = 2, playPause = 3, next = 4, previous = 5
-    }
+    // 旋钮/媒体键的 HID 报告构造已随「按键控制 CarPlay」功能整体删除；
+    // /info 的 HID 设备声明保留（会话协商按既有能力位工作，勿改动）。
 
     // MARK: HID 描述符
 

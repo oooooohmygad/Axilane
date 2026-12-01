@@ -10,6 +10,8 @@ struct SettingsView: View {
     @State private var showSigninDetail = false
     @State private var showDonate = false
     @State private var showUpdate = false
+    /// 调试模式：打开后全部模块的日志才写入文件（默认只留内存，零磁盘 I/O）
+    @State private var logDebug = MirrorLogStore.isDebugOn
     @StateObject private var signin = SigninStore()
     @StateObject private var profileStore = UserProfileStore()
 
@@ -32,9 +34,11 @@ struct SettingsView: View {
 
                 DonateEntryCard { showDonate = true }.staggerIn(5)
 
+                debugCard.staggerIn(6)
+
                 logoutButton
                     .padding(.top, 16)
-                    .staggerIn(6)
+                    .staggerIn(7)
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, 8)
@@ -145,6 +149,48 @@ struct SettingsView: View {
         seatLinkage.isLinked(vin: model.selectedVehicle?.vinNo)
             ? "真实坐垫开合时，主页与 3D 看车的模型坐垫同步跟动。"
             : "已关闭：模型坐垫不跟随真实坐垫，仅 3D 看车内手动开关时才会动。"
+    }
+
+    // MARK: - 调试与日志
+
+    /// 日志总开关：项目全部模块的日志都走 MirrorLogStore，
+    /// 这里关掉后不写任何日志文件（投屏页「运行日志」仍显示内存里的最近 200 条）。
+    private var debugCard: some View {
+        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 12) {
+                    Image(systemName: "antenna.radiowaves.left.and.right")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.teal)
+                        .frame(width: 28, height: 28)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("调试模式（写日志文件）")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Theme.label)
+                        Text("排障用 · 默认关闭")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.secondary)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    Toggle("", isOn: $logDebug)
+                        .labelsHidden()
+                        .tint(Theme.brand)
+                }
+
+                Text("关闭时全部模块不写日志文件（内存保留最近 200 条，投屏页「运行日志」照常显示）。需要导出日志排查问题时再打开。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .onChange(of: logDebug) { _, on in
+            MirrorLogStore.isDebugOn = on
+            MirrorLogStore.append(on ? "调试模式已开启：全部日志开始落盘"
+                                    : "调试模式已关闭：全部日志停止落盘")
+        }
     }
 
     // MARK: - 账号

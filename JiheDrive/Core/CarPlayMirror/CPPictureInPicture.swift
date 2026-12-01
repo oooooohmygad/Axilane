@@ -152,8 +152,6 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
 
     var onLog: ((String) -> Void)?
     var onStopped: (() -> Void)?
-    /// 画中画窗的播放/暂停按钮 → 控制 CarPlay 媒体（true=播放 false=暂停）
-    var onMediaCommand: ((_ play: Bool) -> Void)?
     /// 帧来源（推帧时在主队列调用）：返回最新解码帧与递增帧号。
     var frameProvider: (() -> (buffer: CVPixelBuffer, frame: Int)?)?
 
@@ -326,8 +324,8 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
 
     func pictureInPictureController(_ pictureInPictureController: AVPictureInPictureController,
                                     setPlaying playing: Bool) {
-        // 窗内按钮转发给 CarPlay（媒体播放/暂停），画面保持实时
-        onMediaCommand?(playing)
+        // 窗内播放/暂停按钮只控制本地画面展示状态，不再转发任何 CarPlay 按键
+        playbackPaused = !playing
     }
 
     func pictureInPictureControllerTimeRangeForPlayback(_ pictureInPictureController: AVPictureInPictureController) -> CMTimeRange {
