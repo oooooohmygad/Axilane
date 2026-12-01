@@ -12,6 +12,8 @@ struct BMSOverlayCard: View {
     let connected: Bool
     /// 卡片逻辑宽度：字号/间距全部按它等比推导（预览 = 画布宽×占比；烧录 = 渲染基准宽）
     let cardWidth: CGFloat
+    /// 显示字段开关（由配置驱动）
+    var fields: Set<BMSOverlayConfig.Field> = BMSOverlayConfig.fields
     /// 设置页缩略预览时略收紧阴影
     var compactChrome: Bool = false
     /// 卡片背景透明度（烧录路径从配置读；预览保持默认 0.55 观感）
@@ -432,6 +434,7 @@ struct BMSDraggableOverlay: View {
             realtime: realtime,
             connected: connected,
             cardWidth: cardWidth,
+            fields: fields,
             compactChrome: compactChrome,
             backgroundOpacity: backgroundOpacity
         )

@@ -1511,25 +1511,38 @@ struct MirrorView: View {
                 cockpitCanvas(fixed: true)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .onTapGesture { reviveFullscreenExit() }
+                    .overlay {
+                        GeometryReader { geo in
+                            if bmsOverlayEnabled {
+                                BMSDraggableOverlay(
+                                    size: bmsOverlaySize,
+                                    fields: bmsOverlayFields,
+                                    realtime: overlaySource.previewRealtime,
+                                    connected: overlaySource.previewConnected,
+                                    canvas: geo.size
+                                )
+                            }
+                        }.clipped()
+                    }
             } else {
                 // 等比缩放完整显示（不裁切上下/左右），翻转与否由用户点旋转按钮决定
                 CPPreviewView(controller: controller, fullscreen: true) {
                     reviveFullscreenExit()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-            }
-            .overlay {
-                GeometryReader { geo in
-                    if bmsOverlayEnabled {
-                        BMSDraggableOverlay(
-                            size: bmsOverlaySize,
-                            fields: bmsOverlayFields,
-                            realtime: overlaySource.previewRealtime,
-                            connected: overlaySource.previewConnected,
-                            canvas: geo.size
-                        )
-                    }
-                }.clipped()
+                .overlay {
+                    GeometryReader { geo in
+                        if bmsOverlayEnabled {
+                            BMSDraggableOverlay(
+                                size: bmsOverlaySize,
+                                fields: bmsOverlayFields,
+                                realtime: overlaySource.previewRealtime,
+                                connected: overlaySource.previewConnected,
+                                canvas: geo.size
+                            )
+                        }
+                    }.clipped()
+                }
             }
 
             if exitButtonVisible {
