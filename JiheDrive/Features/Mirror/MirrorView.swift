@@ -34,11 +34,6 @@ struct MirrorView: View {
     @State private var showVehicleInfo = false
     /// 全屏是否横屏（用户点旋转按钮自选，不自动翻转）
     @State private var fullscreenLandscape = false
-    /// 车把按键控制（音量键 → 手势 → CarPlay 页面操作）
-    @State private var handlebarEnabled = CPHandlebarSettings.enabled
-    @State private var handlebarLockOnly = CPHandlebarSettings.lockOnly
-    @State private var handlebarTargetVolume = CPHandlebarSettings.targetVolume
-    @State private var handlebarDoubleTapMs = Double(CPHandlebarSettings.doubleTapMs)
     /// 投屏时保持屏幕常亮（关闭 = 允许自动锁屏，靠保活/画中画维持会话）
     @State private var keepScreenOn = CPMirrorController.keepScreenOn
     /// 「后台保活自检」是否已跑过（跑过才提示去日志页看结果）
@@ -146,6 +141,8 @@ struct MirrorView: View {
             store.commitWiFi()
             wifiSaved = true
             controller.appendLog("已从二维码回填 Wi-Fi「\(ssid)」")
+            // 扫到即存即关：不再停留在相机页等手动关闭
+            showQRScan = false
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) {
                 wifiSaved = false
             }
@@ -209,16 +206,13 @@ struct MirrorView: View {
                 .overlay {
                     GeometryReader { geo in
                         if bmsOverlayEnabled {
-                            BMSOverlayCard(
+                            BMSDraggableOverlay(
+                                size: bmsOverlaySize,
+                                fields: bmsOverlayFields,
                                 realtime: overlaySource.previewRealtime,
                                 connected: overlaySource.previewConnected,
-                                size: bmsOverlaySize,
-                                fields: bmsOverlayFields
+                                canvas: geo.size
                             )
-                            .frame(width: geo.size.width * bmsOverlaySize.widthRatio)
-                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: bmsOverlayPosition.alignment)
-                            .padding(14)
-                            .allowsHitTesting(false)
                         }
                     }
                 }
@@ -519,7 +513,6 @@ struct MirrorView: View {
                     displayConfigCard
                     outputSettingsCard
                     lockBackgroundCard
-                    handlebarSettingsCard
                     zeehoKeyMapCard
                     bmsOverlaySettingsCard
                 }
@@ -543,6 +536,7 @@ struct MirrorView: View {
     // MARK: - 仪表 PXC 按键键位入口
 
     /// 仪表投屏开启时把手键经 0x10350/0x20 帧上报，键位映射在此配置（热更新，即时生效）。
+    /// 按实体车把布局的键位编辑器；音量键方案 UI 已移除（AE5 实测无音量映射）。
     private var zeehoKeyMapCard: some View {
         AppleCard(padding: 14) {
             Button {
@@ -554,10 +548,10 @@ struct MirrorView: View {
                         .foregroundStyle(Theme.teal)
                         .frame(width: 28, height: 28)
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("仪表按键键位")
+                        Text("车把按键")
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.label)
-                        Text("上/下/SET/BACK/*/键位映射，仪表投屏开启时生效")
+                        Text("按实体车把布局配置：▲/▼/SET/BACK/*/表盘；仪表投屏开启时生效")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.secondary)
                     }
@@ -737,25 +731,27 @@ struct MirrorView: View {
                         }
                 }
 
-                // 实时预览：深色"车机画面" mock，叠画按当前位置/尺寸/字段即时渲染
-                ZStack(alignment: bmsOverlayPosition.alignment) {
-                    RoundedRectangle(cornerRadius: 12, style: .continuous)
-                        .fill(Color(red: 0.07, green: 0.10, blue: 0.15))
-                    if bmsOverlayEnabled {
-                        BMSOverlayCard(
-                            realtime: overlaySource.previewRealtime,
-                            connected: overlaySource.previewConnected,
-                            size: bmsOverlaySize,
-                            fields: bmsOverlayFields,
-                            compactChrome: true,
-                            backgroundOpacity: bmsOverlayOpacity
-                        )
-                        .frame(width: 320 * bmsOverlaySize.widthRatio)
-                        .padding(14)
-                    } else {
-                        Text("未叠加 · 画面保持纯净 CarPlay")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.4))
+                // 实时预览：深色"车机画面" mock，叠画可拖拽放置（位置与投屏画面同步）
+                GeometryReader { geo in
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 12, style: .continuous)
+                            .fill(Color(red: 0.07, green: 0.10, blue: 0.15))
+                        if bmsOverlayEnabled {
+                            BMSDraggableOverlay(
+                                size: bmsOverlaySize,
+                                fields: bmsOverlayFields,
+                                realtime: overlaySource.previewRealtime,
+                                connected: overlaySource.previewConnected,
+                                canvas: geo.size,
+                                compactChrome: true,
+                                backgroundOpacity: bmsOverlayOpacity
+                            )
+                        } else {
+                            Text("未叠加 · 画面保持纯净 CarPlay")
+                                .font(.system(size: 12, weight: .medium))
+                                .foregroundStyle(.white.opacity(0.4))
+                                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                        }
                     }
                 }
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
@@ -1161,82 +1157,8 @@ struct MirrorView: View {
         }
     }
 
-    // MARK: - 车把按键控制（音量键 → 手势 → CarPlay 页面操作）
-
-    /// 借鉴春风 150SCF 修改版：车机把车把按键映射成 iPhone 音量键后，
-    /// App 监听音量 ±1 判定单击/双击/长按，转发成 CarPlay 旋钮/媒体键。
-    private var handlebarSettingsCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 12) {
-                settingsIconTitle("车把按键控制", icon: "hand.draw.fill", tint: Theme.indigo)
-
-                Toggle("启用车把按键控制", isOn: $handlebarEnabled)
-                    .font(Theme.footnote.weight(.semibold))
-                    .foregroundStyle(Theme.label)
-                    .tint(Theme.brand)
-                    .onChange(of: handlebarEnabled) { _, value in
-                        controller.setHandlebarEnabled(value)
-                    }
-
-                Text("前提：手机播放音乐后连接车机，按车把按键能改变 iPhone 系统音量。默认映射：▲▼单击切换菜单、▲双击确认、▼双击主页。")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                if handlebarEnabled {
-                    Toggle("仅在锁屏时接管音量键", isOn: $handlebarLockOnly)
-                        .font(Theme.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.label)
-                        .tint(Theme.brand)
-                        .onChange(of: handlebarLockOnly) { _, value in
-                            CPHandlebarSettings.lockOnly = value
-                            controller.handlebarSettingsChanged()
-                        }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("双击间隔")
-                                .font(Theme.footnote)
-                                .foregroundStyle(Theme.label)
-                            Spacer()
-                            Text("\(Int(handlebarDoubleTapMs)) ms")
-                                .font(Theme.caption.weight(.semibold))
-                                .foregroundStyle(Theme.brand)
-                        }
-                        Slider(value: $handlebarDoubleTapMs, in: 150...600, step: 25)
-                            .tint(Theme.brand)
-                            .onChange(of: handlebarDoubleTapMs) { _, value in
-                                CPHandlebarSettings.doubleTapMs = Int(value)
-                                controller.handlebarSettingsChanged()
-                            }
-                    }
-
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text("判定后目标音量")
-                                .font(Theme.footnote)
-                                .foregroundStyle(Theme.label)
-                            Spacer()
-                            Text("\(Int(handlebarTargetVolume * 100))%")
-                                .font(Theme.caption.weight(.semibold))
-                                .foregroundStyle(Theme.brand)
-                        }
-                        Slider(value: $handlebarTargetVolume, in: 0.1...1.0, step: 0.05)
-                            .tint(Theme.brand)
-                            .onChange(of: handlebarTargetVolume) { _, value in
-                                CPHandlebarSettings.targetVolume = value
-                                controller.handlebarSettingsChanged()
-                            }
-                    }
-
-                    Text("每次手势判定后音量拨回上方目标值。手机连车机、车机连耳机的接法不适用。")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
+    // MARK: - 车把按键（见 zeehoKeyMapCard：实体布局键位编辑器；音量键方案 UI 已移除，
+    // AE5 实测无音量映射，音量捕获逻辑保留后台静默运行以兼容其他车型）
 
     // MARK: - 输出设置（画面输出到哪：本机预览，可选投到极核仪表）
 
@@ -1575,16 +1497,13 @@ struct MirrorView: View {
             .overlay {
                 GeometryReader { geo in
                     if bmsOverlayEnabled {
-                        BMSOverlayCard(
+                        BMSDraggableOverlay(
+                            size: bmsOverlaySize,
+                            fields: bmsOverlayFields,
                             realtime: overlaySource.previewRealtime,
                             connected: overlaySource.previewConnected,
-                            size: bmsOverlaySize,
-                            fields: bmsOverlayFields
+                            canvas: geo.size
                         )
-                        .frame(width: geo.size.width * bmsOverlaySize.widthRatio)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: bmsOverlayPosition.alignment)
-                        .padding(16)
-                        .allowsHitTesting(false)
                     }
                 }
             }

@@ -1,12 +1,16 @@
 import SwiftUI
 import UIKit
 
-/// 捐赠配置：支付宝直跳链接（收款码二维码解码出来的 URL，形如 https://qr.alipay.com/...）。
-/// 填入后「支付宝」按钮直接拉起支付宝转账；留空则该入口显示待配置提示。
-/// 微信赞赏无公开跳转协议，只能展示赞赏码图片（保存/分享后在微信里长按识别）。
+/// 捐赠 / 合作配置。
+/// - alipayURL：支付宝收款码解码 URL，点击直跳转账页。
+/// - douyinURL：抖音主页分享链接（v.douyin.com/… 或 www.douyin.com/user/…），
+///   填入后「合作伙伴」点击直达主页；留空则复制抖音号并提示搜索。
+/// - 微信赞赏 / 抖音合作码均无公开跳转协议，页内展示二维码，保存后到对应 App 扫码识别。
 enum DonateConfig {
-    static let alipayURL = ""
-    static let alipayHint = "把你的支付宝收款码链接（qr.alipay.com/…）发给开发者填入即可直跳"
+    static let alipayURL = "https://qr.alipay.com/fkx11615ev4yznfkzz6fff4"
+    static let douyinURL = ""
+    static let douyinID = "JBTing_"
+    static let douyinName = "蒋不听_"
 }
 
 // MARK: - 我的页入口卡
@@ -28,7 +32,7 @@ struct DonateEntryCard: View {
                         Text("支持开发者")
                             .font(.system(size: 17))
                             .foregroundStyle(Theme.label)
-                        Text("请开发者喝杯咖啡 · 微信赞赏 / 支付宝")
+                        Text("请开发者喝杯咖啡 · 微信 / 抖音 / 支付宝")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.secondary)
                     }
@@ -51,9 +55,12 @@ struct DonateView: View {
     @State private var shareItem: UIImage?
     @State private var copied = false
 
-    /// 支付宝链接是否已配置（未配置则按钮不可用，给提示）
     private var alipayReady: Bool {
         let url = DonateConfig.alipayURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        return url.lowercased().hasPrefix("http")
+    }
+    private var douyinReady: Bool {
+        let url = DonateConfig.douyinURL.trimmingCharacters(in: .whitespacesAndNewlines)
         return url.lowercased().hasPrefix("http")
     }
 
@@ -62,7 +69,8 @@ struct DonateView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
                     header
-                    wechatCard
+                    qrRow
+                    partnerSection
                     alipayCard
                     thanks
                 }
@@ -91,9 +99,9 @@ struct DonateView: View {
     private var header: some View {
         VStack(spacing: 10) {
             Image(systemName: "cup.and.saucer.fill")
-                .font(.system(size: 34, weight: .semibold))
+                .font(.system(size: 32, weight: .semibold))
                 .foregroundStyle(Color(hex: 0xF97316))
-                .frame(width: 74, height: 74)
+                .frame(width: 70, height: 70)
                 .background(
                     Circle().fill(LinearGradient(
                         colors: [Color(hex: 0xF97316).opacity(0.18), Color(hex: 0xF97316).opacity(0.05)],
@@ -108,53 +116,131 @@ struct DonateView: View {
                 .multilineTextAlignment(.center)
         }
         .frame(maxWidth: .infinity)
-        .padding(.vertical, 6)
+        .padding(.vertical, 4)
     }
 
-    // MARK: 微信赞赏
+    // MARK: 两码一行（微信赞赏 + 抖音合作）
 
-    private var wechatCard: some View {
-        AppleCard(padding: 16) {
-            VStack(spacing: 12) {
-                HStack(spacing: 8) {
-                    Image(systemName: "weixin")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color(hex: 0x22C55E))
-                    Text("微信赞赏")
-                        .font(.system(size: 13, weight: .bold))
+    private var qrRow: some View {
+        HStack(spacing: 12) {
+            qrCard(
+                title: "微信赞赏",
+                tint: Color(hex: 0x22C55E),
+                icon: "weixin",
+                qrName: "DonateWechatQR",
+                caption: "微信扫一扫\n或长按图片赞赏",
+                circle: true
+            )
+            qrCard(
+                title: "抖音 · 蒋不听_",
+                tint: Color(hex: 0x111111),
+                icon: "play.square.fill",
+                qrName: "DonateDouyinQR",
+                caption: "抖音扫一扫\n直达主页",
+                circle: false
+            )
+        }
+    }
+
+    private func qrCard(title: String, tint: Color, icon: String,
+                        qrName: String, caption: String, circle: Bool) -> some View {
+        AppleCard(padding: 12) {
+            VStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: icon)
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(tint)
+                    Text(title)
+                        .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Theme.label)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
                     Spacer(minLength: 0)
                 }
-                Image("DonateWechatQR")
-                    .resizable()
-                    .interpolation(.none)
-                    .scaledToFit()
-                    .frame(width: 190, height: 190)
-                    .padding(8)
-                    .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
-                    )
-                Text("微信「扫一扫」识别二维码，或在微信里长按图片赞赏")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
                 Button {
-                    if let image = UIImage(named: "DonateWechatQR") {
+                    if let image = UIImage(named: qrName) {
                         shareItem = image
                     }
                 } label: {
-                    Label("保存 / 分享赞赏码", systemImage: "square.and.arrow.up")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 42)
+                    Image(qrName)
+                        .resizable()
+                        .interpolation(.none)
+                        .scaledToFit()
+                        .frame(width: 124, height: 124)
+                        .background(Theme.surface, in: qrShape(circle))
+                        .overlay(qrShape(circle).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
                 }
-                .buttonStyle(UpdateSecondaryStyle())
-                Text("保存后在微信聊天里发送并长按，即可识别赞赏")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.tertiary)
+                .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
+                .accessibilityLabel("\(title)二维码，点按保存或分享")
+                Text(caption)
+                    .font(.system(size: 10, weight: .medium))
+                    .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.center)
+                    .lineLimit(2)
             }
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    private func qrShape(_ circle: Bool) -> RoundedRectangle {
+        RoundedRectangle(cornerRadius: circle ? 66 : 14, style: .continuous)
+    }
+
+    // MARK: 合作 / 共创伙伴
+
+    private var partnerSection: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("合作 / 共创伙伴")
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(Theme.secondary)
+                .padding(.horizontal, 4)
+
+            AppleCard(padding: 14) {
+                Button {
+                    openDouyin()
+                } label: {
+                    HStack(spacing: 12) {
+                        Image(systemName: "play.square.fill")
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(.white)
+                            .frame(width: 28, height: 28)
+                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                                .fill(Color(hex: 0x111111)))
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("抖音 · @\(DonateConfig.douyinName)")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.label)
+                            Text(douyinReady
+                                 ? "合作共创内容 · 点按直达主页"
+                                 : "抖音号：\(DonateConfig.douyinID) · 点按复制去抖音搜索")
+                                .font(.system(size: 12))
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        Spacer(minLength: 4)
+                        Image(systemName: douyinReady ? "arrow.up.right" : "doc.on.doc")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.tertiary)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+            }
+        }
+    }
+
+    private func openDouyin() {
+        if douyinReady {
+            let url = DonateConfig.douyinURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let link = URL(string: url) {
+                UIApplication.shared.open(link)
+                return
+            }
+        }
+        UIPasteboard.general.string = DonateConfig.douyinID
+        copied = true
+        Task {
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            copied = false
         }
     }
 
@@ -171,33 +257,21 @@ struct DonateView: View {
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.label)
                     Spacer(minLength: 0)
-                    if copied {
-                        Label("已复制", systemImage: "checkmark.circle.fill")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.green)
-                    }
                 }
-                if alipayReady {
-                    Button {
-                        let url = DonateConfig.alipayURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                        guard let link = URL(string: url) else { return }
-                        // 收款码 universal link：装了支付宝直跳转账页，没装进浏览器
-                        UIApplication.shared.open(link)
-                    } label: {
-                        Label("打开支付宝转账", systemImage: "arrow.up.right")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white)
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 44)
-                    }
-                    .buttonStyle(UpdatePrimaryStyle())
-                } else {
-                    Text(DonateConfig.alipayHint)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+                Button {
+                    let url = DonateConfig.alipayURL.trimmingCharacters(in: .whitespacesAndNewlines)
+                    guard let link = URL(string: url) else { return }
+                    // 收款码 universal link：装了支付宝直跳转账页，没装进浏览器
+                    UIApplication.shared.open(link)
+                } label: {
+                    Label("打开支付宝转账", systemImage: "arrow.up.right")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 44)
                 }
-                Text("支付宝收款码支持直接跳转转账；链接由开发者在 DonateConfig.alipayURL 配置")
+                .buttonStyle(UpdatePrimaryStyle())
+                Text("收款码 universal link：已装支付宝直跳转账页，未装则进浏览器")
                     .font(.system(size: 11))
                     .foregroundStyle(Theme.tertiary)
                     .frame(maxWidth: .infinity, alignment: .leading)

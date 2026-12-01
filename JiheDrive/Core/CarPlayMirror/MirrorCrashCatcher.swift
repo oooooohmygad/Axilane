@@ -143,6 +143,7 @@ enum MirrorMemoryWatch {
             var tick = 0
             var peak = 0
             var lastLogAt = Date().timeIntervalSince1970
+            var lastHardGuardAt: TimeInterval = 0
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard !Task.isCancelled else { break }
@@ -150,6 +151,13 @@ enum MirrorMemoryWatch {
                 guard let mb = currentFootprintMB() else { continue }
                 if mb > peak { peak = mb }
                 let now = Date().timeIntervalSince1970
+                // 内存硬保护：系统内存警告不一定来得及发（实测 2.7GB 无警告直达回收线），
+                // ≥2200MB 时主动回收解码/转码缓存，不等 Jetsam 动手
+                if mb >= 2200, now - lastHardGuardAt >= 10 {
+                    lastHardGuardAt = now
+                    log("内存硬保护触发（\(mb)MB ≥ 2200MB）：强制回收解码/转码缓存并请求关键帧")
+                    onMemoryPressure()
+                }
                 if mb >= 1600 {
                     log("内存告警 \(mb)MB（峰值 \(peak)MB）：接近系统回收线，先关预览/画中画再观察")
                     lastLogAt = now

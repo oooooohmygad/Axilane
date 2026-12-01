@@ -54,12 +54,12 @@ enum BMSOverlayConfig {
             case .large: return "放大"
             }
         }
-        /// 叠画卡片相对预览宽度的比例（2026-11-30 再收窄：内容居中后更窄也放得下）
+        /// 叠画卡片相对预览宽度的比例（2026-12-01 纵向紧凑版式：整体做小）
         var widthRatio: CGFloat {
             switch self {
-            case .compact: return 0.26
-            case .regular: return 0.32
-            case .large: return 0.38
+            case .compact: return 0.17
+            case .regular: return 0.22
+            case .large: return 0.28
             }
         }
         var padding: CGFloat {
@@ -147,7 +147,45 @@ enum BMSOverlayConfig {
 
     static var position: Position {
         get { Position(rawValue: UserDefaults.standard.string(forKey: positionKey) ?? "") ?? .topLeading }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: positionKey) }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: positionKey)
+            // 角预设与手动拖拽互斥：选角 = 清除手动位置
+            customPoint = nil
+        }
+    }
+
+    private static let customPointKey = "mirror.bmsOverlay.customPoint"
+
+    /// 手动拖拽位置（画布比例，卡片中心）；nil 时用四角预设。
+    /// 预览层拖动卡片即写入；选回四角预设会清除。
+    static var customPoint: CGPoint? {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: customPointKey) else { return nil }
+            let parts = raw.split(separator: ",").compactMap { Double($0) }
+            guard parts.count == 2 else { return nil }
+            return CGPoint(x: parts[0], y: parts[1])
+        }
+        set {
+            if let newValue {
+                UserDefaults.standard.set("\(newValue.x),\(newValue.y)", forKey: customPointKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: customPointKey)
+            }
+        }
+    }
+
+    /// 叠画中心点（画布比例）：优先手动拖拽位置，否则四角预设的近似中心
+    static func overlayCenter(in canvas: CGSize) -> CGPoint {
+        if let point = customPoint { return point }
+        let x: CGFloat
+        let y: CGFloat
+        switch position {
+        case .topLeading: x = 0.14; y = 0.10
+        case .topTrailing: x = 0.86; y = 0.10
+        case .bottomLeading: x = 0.14; y = 0.90
+        case .bottomTrailing: x = 0.86; y = 0.90
+        }
+        return CGPoint(x: x, y: y)
     }
 
     static var size: Size {

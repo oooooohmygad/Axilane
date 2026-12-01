@@ -32,32 +32,22 @@ struct BMSOverlayCard: View {
     }
 
     var body: some View {
-        // 居中玻璃药丸：首行信息密度最高——电量百分比与总压并排（竖线分隔），
-        // 电量条第二行（一眼读余量），第三行放电流/功率/压差，第四行放串数/温度。
+        // 纵向紧凑徽章（2026-12-01 重排）：首行电量为主视觉，电量条次之，
+        // 电压/电流/功率/压差合并一行小字，串数/温度兜底——仪表上窄而高、一眼可读。
         VStack(alignment: .center, spacing: size == .compact ? 3 : 5) {
-            HStack(spacing: 7) {
+            HStack(spacing: 6) {
                 Image(systemName: "bolt.fill")
                     .font(.system(size: size.titleSize, weight: .bold))
                     .foregroundStyle(accent)
                 if fields.contains(.soc) {
                     Text(connected ? "\(realtime?.soc ?? 0)" : "--")
-                        .font(.system(size: size.valueSize, weight: .bold, design: .rounded))
+                        .font(.system(size: size.valueSize, weight: .heavy, design: .rounded))
                         .monospacedDigit()
                         .foregroundStyle(.white)
                     Text("%")
                         .font(.system(size: size.metricSize, weight: .semibold))
                         .foregroundStyle(.white.opacity(0.55))
                         .offset(y: -size.valueSize * 0.16)
-                }
-                if fields.contains(.voltage) {
-                    Rectangle()
-                        .fill(Color.white.opacity(0.2))
-                        .frame(width: 1, height: size.valueSize * 0.78)
-                        .padding(.horizontal, 1)
-                    Text(connected ? String(format: "%.1fV", realtime?.totalVoltage ?? 0) : "--V")
-                        .font(.system(size: size.metricSize + 3, weight: .bold, design: .rounded))
-                        .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.95))
                 }
             }
 
@@ -75,7 +65,7 @@ struct BMSOverlayCard: View {
                         }
                     }
                     .frame(height: 3)
-                    .padding(.horizontal, 6)
+                    .padding(.horizontal, 4)
             }
 
             if metricsLineVisible {
@@ -84,8 +74,8 @@ struct BMSOverlayCard: View {
                     .monospacedDigit()
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.75)
             }
             if footerVisible {
                 Text(footerLine)
@@ -129,13 +119,16 @@ struct BMSOverlayCard: View {
         }
     }
 
-    /// 中排指标（电流/功率/压差，按显示字段开关拼接；总压已并到首行）
+    /// 中排指标（总压/电流/功率/压差，按显示字段开关拼接；总压从首行挪入）
     private var metricsLineVisible: Bool {
-        fields.contains(.current) || fields.contains(.power) || fields.contains(.diff)
+        fields.contains(.voltage) || fields.contains(.current) || fields.contains(.power) || fields.contains(.diff)
     }
 
     private var metricsLine: String {
         var parts: [String] = []
+        if fields.contains(.voltage) {
+            parts.append(connected ? String(format: "%.1fV", realtime?.totalVoltage ?? 0) : "--V")
+        }
         if fields.contains(.current) {
             parts.append(connected ? String(format: "%.1fA", abs(realtime?.current ?? 0)) : "--A")
         }
@@ -201,6 +194,8 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         let position: BMSOverlayConfig.Position
         let widthRatio: CGFloat
         let marginRatio: CGFloat
+        /// 手动拖拽位置（画布比例，卡片中心）；nil 用四角预设
+        var point: CGPoint?
     }
 
     init() {
@@ -283,7 +278,8 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         let power = realtime?.power ?? 0
         let flow = realtime?.flowLabel ?? "-"
         let opacity = BMSOverlayConfig.overlayOpacity
-        let key = "\(connected)|\(soc)|\(voltage)|\(current)|\(power)|\(flow)|\(size.rawValue)|\(fields.map(\.rawValue).sorted().joined())|\(position.rawValue)|\(opacity)"
+        let point = BMSOverlayConfig.customPoint
+        let key = "\(connected)|\(soc)|\(voltage)|\(current)|\(power)|\(flow)|\(size.rawValue)|\(fields.map(\.rawValue).sorted().joined())|\(position.rawValue)|\(opacity)|\(point.map { "\($0.x),\($0.y)" } ?? "-")"
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
         let hasCache = lockedSnapshot != nil
@@ -314,7 +310,8 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
             position: position,
             widthRatio: size.widthRatio,
             // 贴边距离从 2.8% 加大到 5%：卡片不再顶着画面边框
-            marginRatio: 0.05
+            marginRatio: 0.05,
+            point: point
         )
         lock.lock()
         lockedSnapshot = snap
@@ -342,6 +339,19 @@ extension BMSOverlayBurnIn {
         let targetW = canvasWidth * snap.widthRatio
         let scale = targetW / max(overlay.extent.width, 1)
         let targetH = overlay.extent.height * scale
+
+        // 手动拖拽位置：卡片中心对齐用户放置的比例点（夹在画布内）
+        if let center = snap.point {
+            let halfW = targetW / 2
+            let halfH = targetH / 2
+            let cx = min(max(center.x * canvasWidth, halfW + 4), canvasWidth - halfW - 4)
+            let cy = min(max(center.y * canvasHeight, halfH + 4), canvasHeight - halfH - 4)
+            let placed = overlay
+                .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
+                .transformed(by: CGAffineTransform(translationX: cx - halfW, y: cy - halfH))
+            return placed.composited(over: base)
+        }
+
         let marginX = canvasWidth * snap.marginRatio
         let marginY = canvasHeight * snap.marginRatio
         let x: CGFloat
@@ -364,5 +374,60 @@ extension BMSOverlayBurnIn {
             .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             .transformed(by: CGAffineTransform(translationX: x, y: y))
         return placed.composited(over: base)
+    }
+}
+
+// MARK: - 可拖拽预览叠画（手动放置位置）
+
+/// 预览层叠画：位置 = 画布比例点（卡片中心），拖动实时跟手、松手持久化。
+/// 烧录合成按同一比例点放置（见 BMSOverlayBurnIn.composite 的 point 分支）。
+struct BMSDraggableOverlay: View {
+    let size: BMSOverlayConfig.Size
+    let fields: Set<BMSOverlayConfig.Field>
+    let realtime: BMSRealtime?
+    let connected: Bool
+    let canvas: CGSize
+    /// 设置页 mock 预览用：实色底（ImageRenderer 不支持 material）
+    var compactChrome: Bool = false
+    var backgroundOpacity: Double = BMSOverlayConfig.overlayOpacity
+
+    @State private var dragOffset: CGSize = .zero
+    @State private var dragging = false
+
+    var body: some View {
+        let center = BMSOverlayConfig.overlayCenter(in: canvas)
+        BMSOverlayCard(
+            realtime: realtime,
+            connected: connected,
+            size: size,
+            fields: fields,
+            compactChrome: compactChrome,
+            backgroundOpacity: backgroundOpacity
+        )
+        .frame(width: canvas.width * size.widthRatio)
+        .scaleEffect(dragging ? 1.04 : 1)
+        .opacity(dragging ? 0.92 : 1)
+        .position(
+            x: min(max(center.x * canvas.width + dragOffset.width,
+                       canvas.width * size.widthRatio / 2, 12),
+                   canvas.width - canvas.width * size.widthRatio / 2),
+            y: min(max(center.y * canvas.height + dragOffset.height, 20),
+                   canvas.height - 20)
+        )
+        .animation(.spring(response: 0.28, dampingFraction: 0.8), value: dragging)
+        .gesture(
+            DragGesture()
+                .onChanged { value in
+                    dragging = true
+                    dragOffset = value.translation
+                }
+                .onEnded { value in
+                    let nx = min(max((center.x * canvas.width + value.translation.width) / canvas.width, 0.05), 0.95)
+                    let ny = min(max((center.y * canvas.height + value.translation.height) / canvas.height, 0.05), 0.95)
+                    BMSOverlayConfig.setCustomPoint(CGPoint(x: nx, y: ny))
+                    dragOffset = .zero
+                    dragging = false
+                }
+        )
     }
 }
