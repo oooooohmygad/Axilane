@@ -395,8 +395,15 @@ struct BMSDraggableOverlay: View {
     @State private var dragging = false
 
     var body: some View {
+        // 拆分子表达式：嵌套 min/max 会把类型检查拖爆（compiler unable to type-check）
         let center = BMSOverlayConfig.overlayCenter(in: canvas)
-        BMSOverlayCard(
+        let cardWidth = canvas.width * size.widthRatio
+        let halfW = cardWidth / 2
+        let rawX = center.x * canvas.width + dragOffset.width
+        let rawY = center.y * canvas.height + dragOffset.height
+        let x = min(max(rawX, halfW), canvas.width - halfW)
+        let y = min(max(rawY, 20), canvas.height - 20)
+        return BMSOverlayCard(
             realtime: realtime,
             connected: connected,
             size: size,
@@ -404,16 +411,10 @@ struct BMSDraggableOverlay: View {
             compactChrome: compactChrome,
             backgroundOpacity: backgroundOpacity
         )
-        .frame(width: canvas.width * size.widthRatio)
+        .frame(width: cardWidth)
         .scaleEffect(dragging ? 1.04 : 1)
         .opacity(dragging ? 0.92 : 1)
-        .position(
-            x: min(max(center.x * canvas.width + dragOffset.width,
-                       canvas.width * size.widthRatio / 2, 12),
-                   canvas.width - canvas.width * size.widthRatio / 2),
-            y: min(max(center.y * canvas.height + dragOffset.height, 20),
-                   canvas.height - 20)
-        )
+        .position(x: x, y: y)
         .animation(.spring(response: 0.28, dampingFraction: 0.8), value: dragging)
         .gesture(
             DragGesture()

@@ -124,7 +124,7 @@ struct ZeehoKeyMapConfigSheet: View {
                 .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous)
                     .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.8))
         )
-        .modifier(ChipMenuWrapper(menu: menu))
+        .modifier(ChipMenuWrapper(menuItems: menu))
     }
 
     /// * 键三路菜单项：短按 / 双击 / 长按 各自独立选动作
