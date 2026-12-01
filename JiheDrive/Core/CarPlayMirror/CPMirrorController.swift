@@ -205,8 +205,16 @@ final class CPMirrorController: ObservableObject {
         // 保活日志进投屏日志：锁屏断连时能看到「会话类别被改/恢复失败」这类元凶
         CPKeepAlive.shared.onLog = { [weak self] in self?.appendLog("[保活] \($0)") }
         CPKeepAlive.shared.start()
+        // 会话收尾标记：先取旧值再置 false——下次启动若旧值为 false，
+        // 说明上次进程没走到正常停止就被系统击杀（SIGKILL/看门狗无崩溃报告），
+        // 把「无日志闪退」变成日志里可判定的证据
+        let previousCleanExit = UserDefaults.standard.object(forKey: "mirror.session.cleanExit") as? Bool
+        UserDefaults.standard.set(false, forKey: "mirror.session.cleanExit")
         DispatchQueue.main.async { [weak self] in
             self?.logs.removeAll(keepingCapacity: true)
+            if previousCleanExit == false {
+                self?.appendLog("[上次会话] 未正常收尾：进程被系统击杀（内存压力/看门狗）或被手动强杀；结合崩溃前内存曲线判定")
+            }
         }
         self.dashboardIP = dashboardIP
         self.localIP = localIP
@@ -606,6 +614,9 @@ final class CPMirrorController: ObservableObject {
         link.onKeyEvent = { [weak self] event in
             self?.zeehoKeys.handle(event)
         }
+        zeehoKeys.configure(
+            onAction: { [weak self] action in self?.performZeehoKeyAction(action) },
+            onLog: { [weak self] in self?.appendLog("[仪表按键] \($0)") })
         link.onState = { [weak self] state in
             guard let self else { return }
             switch state {
@@ -880,13 +891,9 @@ final class CPMirrorController: ObservableObject {
 
     /// 极核把手按键（PXC 0x10350 / 0x20 帧 → 手势状态机 → CarPlay）。
     /// 与音量键方案（CPHandlebarProbe）并存：仪表链路在时 PXC 帧优先。
-    private lazy var zeehoKeys: ZeehoKeyTranslator = {
-        ZeehoKeyTranslator(keyMap: ZeehoKeyMapConfig.load(),
-                           onAction: { [weak self] action in
-                               self?.performZeehoKeyAction(action)
-                           },
-                           onLog: { [weak self] in self?.appendLog("[仪表按键] \($0)") })
-    }()
+    /// let 立即构造（不允许 lazy）：onKeyEvent 来自控制/媒体两个连接线程，
+    /// lazy 首次访问的并发惰性初始化是按键闪退的根因；回调在 installZeehoLink 里 configure。
+    private let zeehoKeys = ZeehoKeyTranslator(keyMap: ZeehoKeyMapConfig.load())
 
     /// 启动车把探测。开关由设置页控制，启动后热切换用 setHandlebarEnabled(_:)。
     private func configureHandlebar() {
@@ -1085,6 +1092,14 @@ final class CPMirrorController: ObservableObject {
     private func setPhase(_ value: Phase) {
         DispatchQueue.main.async { [weak self] in
             self?.phase = value
+        }
+        // 会话收尾标记：正常停止/失败/缺身份 = 已收尾；其余（运行中）= 未收尾。
+        // 进程被击杀时标记停在 false，下次启动据此判定（见 start() 里的检查）
+        switch value {
+        case .stopped, .failed, .identityMissing:
+            UserDefaults.standard.set(true, forKey: "mirror.session.cleanExit")
+        default:
+            UserDefaults.standard.set(false, forKey: "mirror.session.cleanExit")
         }
     }
 

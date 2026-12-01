@@ -129,6 +129,9 @@ enum MirrorMemoryWatch {
     static func start(log: @escaping (String) -> Void,
                       onMemoryPressure: @escaping () -> Void) -> Task<Void, Never> {
         let center = NotificationCenter.default
+        // 基线先行：把「CarPlay 已起、仪表未投」的占用记下来，与投屏后的爬坡区分开
+        let baseline = currentFootprintMB().map { "\($0)MB" } ?? "未知"
+        log("内存看护启动，基线 \(baseline)")
         let token = center.addObserver(
             forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { _ in
             let mb = currentFootprintMB().map { "\($0)MB" } ?? "未知"
@@ -139,15 +142,25 @@ enum MirrorMemoryWatch {
             defer { center.removeObserver(token) }
             var tick = 0
             var peak = 0
+            var lastLogAt = Date().timeIntervalSince1970
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 5_000_000_000)
                 guard !Task.isCancelled else { break }
                 tick += 1
                 guard let mb = currentFootprintMB() else { continue }
                 if mb > peak { peak = mb }
+                let now = Date().timeIntervalSince1970
                 if mb >= 1600 {
                     log("内存告警 \(mb)MB（峰值 \(peak)MB）：接近系统回收线，先关预览/画中画再观察")
-                } else if mb >= 800 || tick % 6 == 0 {
+                    lastLogAt = now
+                } else if mb >= 400 {
+                    // 投屏主嫌疑是内存击杀（SIGKILL 无崩溃报告），加密采样把爬坡曲线记全
+                    if now - lastLogAt >= 10 {
+                        lastLogAt = now
+                        log("内存占用 \(mb)MB（峰值 \(peak)MB）")
+                    }
+                } else if tick % 6 == 0 {
+                    lastLogAt = now
                     log("内存占用 \(mb)MB（峰值 \(peak)MB）")
                 }
             }

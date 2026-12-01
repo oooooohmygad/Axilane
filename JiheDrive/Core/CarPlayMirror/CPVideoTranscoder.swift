@@ -78,6 +78,9 @@ final class CPVideoTranscoder {
     private func discardEncoder(_ session: VTCompressionSession?) {
         guard let session else { return }
         DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) { [self] in
+            // 先排空在途编码帧再失效：Invalidate 与 in-flight EncodeFrame 并发
+            // 属 VideoToolbox 未定义行为（直接闪退且无 Swift 日志）
+            VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: nil)
             VTCompressionSessionInvalidate(session)
         }
     }
@@ -334,6 +337,9 @@ final class CPVideoTranscoder {
             self.latestBuffer = nil
             self.bufferFresh = false
             self.bufferLock.unlock()
+            self.scaledBufferLock.lock()
+            self.scaledSlots = (nil, nil)
+            self.scaledBufferLock.unlock()
         }
         invalidateEncoder()
     }
@@ -540,13 +546,23 @@ final class CPVideoTranscoder {
 
     // MARK: - 缩放
 
-    private func fittedBuffer(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
-        let sourceWidth = CVPixelBufferGetWidth(image)
-        let sourceHeight = CVPixelBufferGetHeight(image)
-        let snap = BMSOverlayBurnIn.shared.currentSnapshot()
-        // 尺寸已匹配且无叠画：直接复用原缓冲，避免多余 GPU 拷贝
-        if sourceWidth == width, sourceHeight == height, snap == nil {
-            return image
+    /// 缩放缓冲双缓冲轮换池：每帧新建 IOSurface（1024×488 约 2MB/帧，25fps ≈ 50MB/s 分配churn）
+    /// 是长时投屏内存压力的主嫌疑。编码非严格同步（输出短轮询最长 200ms），
+    /// 单缓冲有 in-flight 被覆写的风险，双缓冲轮换保证安全。
+    private var scaledSlots: (a: CVPixelBuffer?, b: CVPixelBuffer?) = (nil, nil)
+    private var scaledToggle = false
+    private let scaledBufferLock = NSLock()
+
+    private func scaledSlot() throws -> CVPixelBuffer {
+        scaledBufferLock.lock()
+        defer { scaledBufferLock.unlock() }
+        let useA = !scaledToggle
+        scaledToggle.toggle()
+        let current = useA ? scaledSlots.a : scaledSlots.b
+        if let buffer = current,
+           CVPixelBufferGetWidth(buffer) == width,
+           CVPixelBufferGetHeight(buffer) == height {
+            return buffer
         }
         var buffer: CVPixelBuffer?
         let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height,
@@ -556,6 +572,19 @@ final class CPVideoTranscoder {
         guard status == kCVReturnSuccess, let buffer else {
             throw CPError.malformed("分配缩放画面失败（\(status)）")
         }
+        if useA { scaledSlots.a = buffer } else { scaledSlots.b = buffer }
+        return buffer
+    }
+
+    private func fittedBuffer(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
+        let sourceWidth = CVPixelBufferGetWidth(image)
+        let sourceHeight = CVPixelBufferGetHeight(image)
+        let snap = BMSOverlayBurnIn.shared.currentSnapshot()
+        // 尺寸已匹配且无叠画：直接复用原缓冲，避免多余 GPU 拷贝
+        if sourceWidth == width, sourceHeight == height, snap == nil {
+            return image
+        }
+        let buffer = try scaledSlot()
         let source = CIImage(cvPixelBuffer: image)
         let transformed: CIImage
         if sourceWidth == width, sourceHeight == height {

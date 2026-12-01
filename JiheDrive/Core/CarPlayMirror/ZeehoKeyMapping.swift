@@ -103,8 +103,10 @@ final class ZeehoKeyTranslator: @unchecked Sendable {
     private let queue = DispatchQueue(label: "jihedrive.zeeho.key-translator")
     private var keyMap: ZeehoKeyMapConfig
     private let echoWindow: TimeInterval
-    private let onAction: ((ZeehoKeyAction) -> Void)?
-    private let onLog: ((String) -> Void)?
+    /// 回调存 var 以支持构造后配置：consumer 侧必须用 let 持有 translator
+    /// （lazy var 首次访问的惰性初始化线程不安全，两个按键通道并发首触会崩）
+    private var onAction: ((ZeehoKeyAction) -> Void)?
+    private var onLog: ((String) -> Void)?
     private var pendingSystemKeyEcho: (key: Int16, at: TimeInterval)?
     private var pendingSwitchFrontEcho: TimeInterval?
     // 上/下键长按连发定时器
@@ -133,6 +135,14 @@ final class ZeehoKeyTranslator: @unchecked Sendable {
 
     func updateKeyMap(_ newMap: ZeehoKeyMapConfig) {
         queue.async { [weak self] in self?.keyMap = newMap }
+    }
+
+    /// 构造后配置回调（线程安全）；动作/日志经 translator 串行队列生效
+    func configure(onAction: ((ZeehoKeyAction) -> Void)?, onLog: ((String) -> Void)?) {
+        queue.async { [weak self] in
+            self?.onAction = onAction
+            self?.onLog = onLog
+        }
     }
 
     func handle(_ event: ZeehoMirrorLink.KeyEvent, now: TimeInterval = ProcessInfo.processInfo.systemUptime) {
