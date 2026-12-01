@@ -15,7 +15,7 @@ struct BMSOverlayCard: View {
 
     private var flow: String { realtime?.flowLabel ?? "—" }
     private var accent: Color {
-        guard connected, let realtime else { return Theme.secondary }
+        guard connected, let realtime else return Theme.secondary
         switch realtime.flowLabel {
         case "充电中": return Theme.green
         case "放电中": return Color(hex: 0x38BDF8)
@@ -23,10 +23,17 @@ struct BMSOverlayCard: View {
         default: return Theme.brand
         }
     }
+    /// 电量条颜色：电池语义（<20% 红、<45% 橙、其余绿），与充放状态色解耦
+    private var socBarColor: Color {
+        let soc = connected ? (realtime?.soc ?? 0) : 0
+        if soc <= 20 { return Color(hex: 0xEF4444) }
+        if soc <= 45 { return Color(hex: 0xF59E0B) }
+        return Color(hex: 0x22C55E)
+    }
 
     var body: some View {
         // 居中玻璃药丸：首行信息密度最高——电量百分比与总压并排（竖线分隔），
-        // 第二行放电流/功率/压差，第三行放串数/温度。
+        // 电量条第二行（一眼读余量），第三行放电流/功率/压差，第四行放串数/温度。
         VStack(alignment: .center, spacing: size == .compact ? 3 : 5) {
             HStack(spacing: 7) {
                 Image(systemName: "bolt.fill")
@@ -50,8 +57,25 @@ struct BMSOverlayCard: View {
                     Text(connected ? String(format: "%.1fV", realtime?.totalVoltage ?? 0) : "--V")
                         .font(.system(size: size.metricSize + 3, weight: .bold, design: .rounded))
                         .monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.9))
+                        .foregroundStyle(.white.opacity(0.95))
                 }
+            }
+
+            // SOC 电量条：仪表上隔一米也要能读出余量，渐变随电量变色
+            if fields.contains(.soc), connected, let soc = realtime?.soc {
+                Capsule()
+                    .fill(Color.white.opacity(0.14))
+                    .overlay(alignment: .leading) {
+                        GeometryReader { geo in
+                            Capsule()
+                                .fill(LinearGradient(
+                                    colors: [socBarColor.opacity(0.95), socBarColor.opacity(0.55)],
+                                    startPoint: .leading, endPoint: .trailing))
+                                .frame(width: max(0, geo.size.width * min(max(Double(soc), 0), 100) / 100))
+                        }
+                    }
+                    .frame(height: 3)
+                    .padding(.horizontal, 6)
             }
 
             if metricsLineVisible {
@@ -59,7 +83,7 @@ struct BMSOverlayCard: View {
                     .font(.system(size: size.metricSize, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.82))
+                    .foregroundStyle(.white.opacity(0.85))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -68,7 +92,7 @@ struct BMSOverlayCard: View {
                     .font(.system(size: size.metricSize - 1, weight: .medium))
                     .monospacedDigit()
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(.white.opacity(0.55))
                     .lineLimit(1)
                     .minimumScaleFactor(0.85)
             }
@@ -76,18 +100,32 @@ struct BMSOverlayCard: View {
         // 固定宽度卡片内内容整体居中：不再出现「内容靠左、右侧空一大截」
         .frame(maxWidth: .infinity)
         .padding(.horizontal, size.padding)
-        .padding(.vertical, max(6, size.padding - 4))
+        .padding(.vertical, max(6, size.padding - 3))
         .background {
-            RoundedRectangle(cornerRadius: compactChrome ? 10 : 14, style: .continuous)
-                // 投屏烧录用实色（ImageRenderer 对 material 常渲成灰块），透明度可调少遮挡
+            let radius: CGFloat = compactChrome ? 12 : 14
+            RoundedRectangle(cornerRadius: radius, style: .continuous)
+                // 投屏烧录用实色渐变（ImageRenderer 对 material 常渲成灰块），透明度可调少遮挡；
+                // 预览路径保留 ultraThinMaterial 玻璃观感
                 .fill(compactChrome
-                      ? AnyShapeStyle(Color(red: 0.05, green: 0.08, blue: 0.12).opacity(backgroundOpacity))
+                      ? AnyShapeStyle(LinearGradient(
+                          colors: [Color(red: 0.05, green: 0.09, blue: 0.14).opacity(backgroundOpacity),
+                                   Color(red: 0.02, green: 0.04, blue: 0.08).opacity(backgroundOpacity * 0.82)],
+                          startPoint: .top, endPoint: .bottom))
                       : AnyShapeStyle(.ultraThinMaterial.opacity(0.72)))
                 .overlay(
-                    RoundedRectangle(cornerRadius: compactChrome ? 10 : 14, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.16), lineWidth: 0.8)
+                    RoundedRectangle(cornerRadius: radius, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
                 )
-                .shadow(color: .black.opacity(compactChrome ? 0.14 : 0.25), radius: compactChrome ? 5 : 9, y: 2)
+                .overlay(alignment: .top) {
+                    // 顶部状态色细线：充/放/均衡一眼可辨，也让卡片不再死板
+                    LinearGradient(
+                        colors: [accent.opacity(0), accent.opacity(0.6), accent.opacity(0)],
+                        startPoint: .leading, endPoint: .trailing)
+                        .frame(height: 1.4)
+                        .padding(.horizontal, 16)
+                }
+                .shadow(color: accent.opacity(compactChrome ? 0.20 : 0.25),
+                        radius: compactChrome ? 6 : 9, y: 2)
         }
     }
 
