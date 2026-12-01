@@ -93,6 +93,8 @@ final class AppUpdateService: ObservableObject {
     private var downloadTask: Task<Void, Never>?
     private var pendingManifest: AppUpdateManifest?
     private let policy = AppUpdatePolicy()
+    /// 「我的」页入口卡自动检查的节流时间戳（内存即可，进程重启归零多查一次无妨）
+    private var lastCardCheckAt: TimeInterval = 0
 
     private init() {}
 
@@ -135,6 +137,20 @@ final class AppUpdateService: ObservableObject {
     /// 手动检查（无条件，结果在更新页里展示，不弹全局页）
     func manualCheck() async {
         await performCheck(manual: true)
+    }
+
+    /// 「我的」页入口卡出现时的自动检查：5 分钟节流；
+    /// 只在空闲/已最新/失败状态触发，发现新版本与下载中不打断。
+    func cardAutoCheckIfNeeded() async {
+        switch phase {
+        case .idle, .upToDate, .failed:
+            let now = Date().timeIntervalSince1970
+            guard now - lastCardCheckAt >= 300 else { return }
+            lastCardCheckAt = now
+            await manualCheck()
+        default:
+            break
+        }
     }
 
     private func performCheck(manual: Bool) async {

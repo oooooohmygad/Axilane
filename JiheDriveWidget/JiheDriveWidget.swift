@@ -442,8 +442,9 @@ struct JiheDriveWidgetEntryView: View {
         return Color(uiColor: .systemBlue)
     }
 
-    /// 充电状态行：「⚡充电中」徽标 + 电流/功率数据胶囊，单行紧凑不挤占版面。
-    /// （替代旧版两行装饰折线：那是没有采样数据的假曲线，还把 medium 高度撑爆）
+    /// 充电状态行：「⚡充电中」徽标 + 「电流 · 功率」单行文本。
+    /// 旧版两个胶囊（彩色圆点+标签+数值）在 medium 左列宽度不够，
+    /// 标签和数值全被截成省略号——用户看到的字就没了。单行文本 + 自动缩字解决。
     /// - showBadge: medium 用 true（行内带充电中徽标）；large 头部已有充电中胶囊，传 false
     private func chargingStatusRow(showBadge: Bool) -> some View {
         HStack(spacing: 5) {
@@ -455,31 +456,22 @@ struct JiheDriveWidgetEntryView: View {
                     .padding(.vertical, 3)
                     .background(Capsule().fill(Color(hex: 0xDCFCE7)))
             }
-            statChip(label: "电流", value: snap.chargeCurrentText, color: Color(hex: 0x3B82F6))
-            statChip(label: "功率", value: snap.chargePowerText, color: Color(hex: 0xF59E0B))
-        }
-        .padding(.top, 2)
-    }
-
-    /// 实时数据胶囊：彩色小圆点 + 标签 + 数值
-    private func statChip(label: String, value: String, color: Color) -> some View {
-        HStack(spacing: 3) {
-            Circle()
-                .fill(color)
-                .frame(width: 5, height: 5)
-            Text(label)
-                .font(.system(size: 8, weight: .medium))
-                .foregroundStyle(Color(hex: 0x9AA4B2))
-            Text(value.isEmpty ? "--" : value)
+            Text(chargingMetricsText)
                 .font(.system(size: 10, weight: .semibold))
                 .foregroundStyle(Color(hex: 0x334155))
                 .monospacedDigit()
                 .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .minimumScaleFactor(0.7)
         }
-        .padding(.horizontal, 6)
-        .padding(.vertical, 3)
-        .background(Capsule().fill(Color(hex: 0xF1F5F9)))
+        .padding(.top, 2)
+    }
+
+    /// 「12.3A · 487W」样式；两个都空时只显示占位
+    private var chargingMetricsText: String {
+        let parts = [snap.chargeCurrentText, snap.chargePowerText]
+            .map { $0.trimmingCharacters(in: .whitespaces) }
+            .filter { !$0.isEmpty }
+        return parts.isEmpty ? "--" : parts.joined(separator: " · ")
     }
 
     private var controlBar: some View {

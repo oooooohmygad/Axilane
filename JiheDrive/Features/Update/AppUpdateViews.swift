@@ -66,8 +66,10 @@ struct UpdateEntryCard: View {
                 }
                 .contentShape(Rectangle())
             }
-            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+                .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
         }
+        // 进入「我的」页自动检查一次（5 分钟节流；发现新版本/下载中不打断）
+        .task { await updater.cardAutoCheckIfNeeded() }
     }
 }
 
@@ -238,11 +240,13 @@ struct UpdateSheet: View {
     private var statusHeader: some View {
         VStack(alignment: .leading, spacing: 8) {
             statusLabel
-            Text("当前安装 v\(AppUpdateService.installedVersion)（构建号 \(AppUpdateService.installedBuild)）")
+            // 版本身份统一用构建号：短版本串（1.1/1.2）与构建号（272+）两套数字
+            // 各说各话被用户吐槽「好乱」，界面只认构建号
+            Text("当前安装 构建号 \(AppUpdateService.installedBuild)")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.secondary)
             if let manifest {
-                Text("最新版本 v\(manifest.version)（构建号 \(manifest.build)）· \(ByteCountFormatter.string(fromByteCount: manifest.size, countStyle: .file))")
+                Text("最新版 构建号 \(manifest.build) · \(ByteCountFormatter.string(fromByteCount: manifest.size, countStyle: .file))")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(hasNew ? Theme.green : Theme.secondary)
             }
@@ -327,6 +331,11 @@ struct UpdateSheet: View {
                         .frame(height: 48)
                 }
                 .buttonStyle(UpdatePrimaryStyle())
+                // 服务器随时可能再发新版：发现新版本状态下也要能重新检测
+                Button { Task { await updater.manualCheck() } } label: {
+                    Label("重新检测", systemImage: "arrow.triangle.2.circlepath")
+                }
+                .buttonStyle(UpdateSecondaryStyle())
             case .downloading(let progress, _, _):
                 VStack(spacing: 8) {
                     ProgressView(value: progress)
@@ -349,6 +358,11 @@ struct UpdateSheet: View {
                     Label("保存到文件", systemImage: "folder")
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
+                }
+                .buttonStyle(UpdateSecondaryStyle())
+                // 已下载状态下服务器又发了新版：重新检测后按新构建号重新下载
+                Button { Task { await updater.manualCheck() } } label: {
+                    Label("重新检测", systemImage: "arrow.triangle.2.circlepath")
                 }
                 .buttonStyle(UpdateSecondaryStyle())
                 Text("IPA 未签名，请分享给签名工具（爱思助手/SideStore 等）签名安装。")
@@ -415,13 +429,9 @@ struct UpdateSheet: View {
     private func historyRow(_ entry: AppUpdateManifest) -> some View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 8) {
-                Text("v\(entry.version)")
+                Text("构建号 \(entry.build)")
                     .font(.system(size: 15, weight: .bold, design: .rounded))
                     .foregroundStyle(Theme.label)
-                Text("构建号 \(entry.build)")
-                    .font(.system(size: 12, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(Theme.secondary)
                 if entry.build == AppUpdateService.installedBuild {
                     Text("当前")
                         .font(.system(size: 10, weight: .bold))
