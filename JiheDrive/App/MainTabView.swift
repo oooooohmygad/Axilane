@@ -252,7 +252,9 @@ struct DeviceDetailActiveKey: PreferenceKey {
     }
 }
 
-/// 液态悬浮导航：胶囊玻璃底 + 选中项胶囊随动，选中项展开文字
+/// Liquid Glass 悬浮导航：玻璃胶囊底（镜面高光 + 内缘折射）+ 液态玻璃选中片。
+/// 部署目标 iOS 17，系统 glassEffect（iOS 26+）不可用，质感全部自绘：
+/// 高光用 plusLighter 白渐变模拟镜面反射，内外两层描边模拟玻璃厚度的边缘折射。
 private struct LiquidTabBar: View {
     @Binding var tab: MainTab
     @Namespace private var pill
@@ -264,43 +266,75 @@ private struct LiquidTabBar: View {
             }
         }
         .padding(5)
-        .background(
-            ZStack {
-                // 材质兜底底色：快速滚动列表时 .ultraThinMaterial 的采样可能
-                // 失效变全透明，导航栏会"隐形"。下面垫一层 85% 不透明的页面底色，
-                // 材质正常时它被盖住不影响观感，材质失效时保住可见性。
-                Capsule(style: .continuous)
-                    .fill(Theme.groupedBackground.opacity(0.85))
-                Capsule(style: .continuous)
-                    .fill(.ultraThinMaterial)
-                Capsule(style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.22), Color.white.opacity(0.02)],
-                            startPoint: .top,
-                            endPoint: .bottom
-                        )
+        .background { glassBase }
+        .overlay { rimLight }
+        // 双层阴影：一层大而软的漂浮感 + 一层贴地的接触阴影
+        .shadow(color: Theme.softShadow.opacity(0.5), radius: 18, x: 0, y: 8)
+        .shadow(color: Theme.softShadow.opacity(0.30), radius: 5, x: 0, y: 2)
+        // 4 个 tab：选中项带文字，每格至少 ~80pt，避免「CarPlay」被压扁
+        .frame(maxWidth: 340)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 8)
+    }
+
+    /// 玻璃底：兜底色（材质失效保可见）→ 材质 → 顶部镜面反光带 → 底部内透光
+    private var glassBase: some View {
+        ZStack {
+            Capsule(style: .continuous)
+                .fill(Theme.groupedBackground.opacity(0.72))
+            Capsule(style: .continuous)
+                .fill(.ultraThinMaterial)
+            // 上缘反光带：玻璃顶面镜面反射，中间偏下淡出
+            Capsule(style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.30), Color.white.opacity(0.06), .clear],
+                        startPoint: .top,
+                        endPoint: UnitPoint(x: 0.5, y: 0.62)
                     )
-                    .blendMode(.plusLighter)
-                    .allowsHitTesting(false)
-            }
-        )
-        .overlay(
+                )
+                .blendMode(.plusLighter)
+                .allowsHitTesting(false)
+            // 底面内透光：光在玻璃下缘的漫反射
+            Capsule(style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [.clear, Color.white.opacity(0.09)],
+                        startPoint: UnitPoint(x: 0.5, y: 0.45),
+                        endPoint: .bottom
+                    )
+                )
+                .blendMode(.plusLighter)
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// 边缘折射：外圈细亮线（左上强）+ 内收一圈粗描边晕开，模拟光线在玻璃厚度处的聚焦
+    private var rimLight: some View {
+        ZStack {
             Capsule(style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.45), Color.white.opacity(0.08)],
+                        colors: [Color.white.opacity(0.55), Color.white.opacity(0.06)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
                     lineWidth: 0.8
                 )
-        )
-        .shadow(color: Theme.softShadow, radius: 24, x: 0, y: 10)
-        // 4 个 tab：选中项带文字，每格至少 ~80pt，避免「CarPlay」被压扁
-        .frame(maxWidth: 340)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
+            Capsule(style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.35), Color.white.opacity(0.04)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 2.5
+                )
+                .blur(radius: 1.6)
+                .padding(1.2)
+                .blendMode(.plusLighter)
+        }
+        .allowsHitTesting(false)
     }
 
     private func itemButton(_ item: MainTab) -> some View {
@@ -320,16 +354,17 @@ private struct LiquidTabBar: View {
                         .transition(.opacity.combined(with: .scale(scale: 0.9)))
                 }
             }
-            .foregroundStyle(selected ? Color.white : Theme.secondary)
+            // 选中态：白玻璃片上用品牌色着色（液态玻璃的 tint 画法）
+            .foregroundStyle(selected ? Theme.brand : Theme.secondary)
             .padding(.horizontal, 8)
             .frame(height: 44)
             // 胶囊只在内容宽度内绘制，视觉保持紧凑
             .background {
                 if selected {
-                    Capsule(style: .continuous)
-                        .fill(Theme.brand)
+                    liquidLens
                         .shadow(color: Theme.brand.opacity(0.30), radius: 10, x: 0, y: 4)
-                        .matchedGeometryEffect(id: "liqid-pill", in: pill)
+                        .shadow(color: Theme.softShadow, radius: 6, x: 0, y: 3)
+                        .matchedGeometryEffect(id: "liquid-pill", in: pill)
                 }
             }
             // 但点击区域横向撑满整格，不再是图标周围那一小块
@@ -339,6 +374,48 @@ private struct LiquidTabBar: View {
         .buttonStyle(PressableStyle(scale: 0.93, brightness: 0))
         .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
         .accessibilityLabel(item.title)
+    }
+
+    /// 液态玻璃选中片：白玻璃渐变主体 + 品牌色薄染 + 顶面镜面点 + 双层折射描边
+    private var liquidLens: some View {
+        ZStack {
+            // 本体：白玻璃
+            Capsule(style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.42), Color.white.opacity(0.14)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                )
+            // 品牌色薄染（tint 层，让玻璃带颜色但仍是透明的）
+            Capsule(style: .continuous)
+                .fill(Theme.brand.opacity(0.22))
+            // 顶面镜面高光点
+            Capsule(style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.60), .clear],
+                        startPoint: .top,
+                        endPoint: UnitPoint(x: 0.5, y: 0.5)
+                    )
+                )
+                .blendMode(.plusLighter)
+            // 内缘亮折射（上亮下弱）
+            Capsule(style: .continuous)
+                .strokeBorder(
+                    LinearGradient(
+                        colors: [Color.white.opacity(0.70), Color.white.opacity(0.15)],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    ),
+                    lineWidth: 1
+                )
+            // 下缘暗折射：玻璃底部把环境光压暗的一条
+            Capsule(style: .continuous)
+                .strokeBorder(Color.black.opacity(0.08), lineWidth: 1)
+                .blur(radius: 1)
+        }
     }
 }
 

@@ -72,9 +72,12 @@ final class CPVideoTranscoder {
     /// 可能正用旧 session 做 EncodeFrame——立即 Invalidate 会与 EncodeFrame
     /// 并发命中同一 VideoToolbox 会话（不保证线程安全），偶发闪退。
     /// 延迟 0.5s 后喂帧线程早已换用新 session，旧的一定无人使用。
+    /// 强持有 self 到 Invalidate 结束：Invalidate 可能触发收尾输出回调，
+    /// 回调 refCon 是 passUnretained(self)，若此刻转码器已随投屏页销毁
+    /// （CPMirrorController 是 @StateObject）就是野指针闪退。
     private func discardEncoder(_ session: VTCompressionSession?) {
         guard let session else { return }
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) {
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) { [self] in
             VTCompressionSessionInvalidate(session)
         }
     }
@@ -111,10 +114,44 @@ final class CPVideoTranscoder {
 
     // MARK: - 输入：CarPlay Annex-B 访问单元
 
+    // 解码背压（对齐 CarWithin FrameQueue 的 gateClosed/dropUntilKey）：
+    // 串行解码队列积压超阈值后只放行关键帧作重新同步锚点，其余丢弃。
+    // 没有这道闸，解码跟不上时（硬解被锁屏回收/软解偏慢）队列每秒堆积
+    // 数 MB 压缩帧，几分钟内内存超限被系统直接杀——正是「投屏一会闪退且
+    // 无崩溃日志」的元凶（Jetsam 不进崩溃报告）。正常追得上时零丢帧。
+    private let backlogLock = NSLock()
+    private var backlogCount = 0
+    private var dropUntilKey = false
+    private static let maxDecodeBacklog = 45 // ≈1.5 秒 @30fps 余量
+
+    /// 背压闸门：返回 true 表示放行入队。关闸后只放关键帧。
+    private func admitToDecode(_ accessUnit: Data, codec: CPVideoCodec) -> Bool {
+        backlogLock.lock()
+        if backlogCount >= Self.maxDecodeBacklog {
+            dropUntilKey = true
+        }
+        if dropUntilKey {
+            let units = (try? CPAnnexB.units(in: accessUnit)) ?? []
+            let hasKeyframe = units.contains { codec.isRandomAccess($0) }
+            guard hasKeyframe else {
+                backlogLock.unlock()
+                return false
+            }
+            dropUntilKey = false
+        }
+        backlogCount += 1
+        backlogLock.unlock()
+        return true
+    }
+
     func appendAnnexB(_ accessUnit: Data, codec: CPVideoCodec = .h264) {
+        guard admitToDecode(accessUnit, codec: codec) else { return }
         decodeQueue.async { [weak self] in
             guard let self else { return }
             self.decodeAnnexB(accessUnit, codec: codec)
+            self.backlogLock.lock()
+            self.backlogCount -= 1
+            self.backlogLock.unlock()
         }
     }
 
@@ -279,6 +316,10 @@ final class CPVideoTranscoder {
     }
 
     func invalidate() {
+        backlogLock.lock()
+        backlogCount = 0
+        dropUntilKey = false
+        backlogLock.unlock()
         decodeQueue.async { [weak self] in
             guard let self else { return }
             if let decoder = self.decoder { VTDecompressionSessionInvalidate(decoder) }

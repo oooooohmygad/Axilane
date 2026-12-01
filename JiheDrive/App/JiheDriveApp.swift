@@ -11,6 +11,8 @@ struct JiheDriveApp: App {
         UNUserNotificationCenter.current().delegate = NotificationGate.shared
         // 主线程卡死监测：卡死时自动把时长+事件环写入 Documents/hang_report.log
         MainThreadHangMonitor.shared.start()
+        // 崩溃留痕：异常退出写 crash-report.txt，下次启动并入投屏日志
+        MirrorCrashCatcher.install()
     }
 
     var body: some Scene {

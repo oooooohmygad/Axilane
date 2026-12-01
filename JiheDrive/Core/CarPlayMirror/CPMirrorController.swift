@@ -216,6 +216,15 @@ final class CPMirrorController: ObservableObject {
         self.dashboardActive = false
         self.pendingControlConnected = false
         self.startFirstFrameWatch(token: token)
+        // 内存看护：定期把 phys_footprint 写进投屏日志（Jetsam 杀进程没有
+        // 崩溃报告，下次「无日志闪退」时能从日志直接看到内存爬坡曲线）
+        memoryWatchTask?.cancel()
+        memoryWatchTask = MirrorMemoryWatch.start(log: { [weak self] in self?.appendLog($0) },
+                                                  onMemoryPressure: { [weak self] in
+            guard let self else { return }
+            self.transcoder.invalidate()
+            self.requestKeyFrame()
+        })
         self.transcoder.onKeyframeNeeded = { [weak self] in self?.requestKeyFrame() }
         // 每次启动前应用最新画面/投屏参数（分辨率/帧率/外观/极核帧率码率编码档）
         self.transcoder.configureCastSettings()
@@ -362,6 +371,8 @@ final class CPMirrorController: ObservableObject {
         feederTask = nil
         previewPumpTask?.cancel()
         previewPumpTask = nil
+        memoryWatchTask?.cancel()
+        memoryWatchTask = nil
         previewServer.stop()
         pip.stop()
         pipWanted = false
@@ -742,6 +753,8 @@ final class CPMirrorController: ObservableObject {
 
     /// 有观看者连接时按 ~15fps 出 JPEG（没有观看者时完全不消耗 CPU）。
     private var previewPumpTask: Task<Void, Never>?
+    /// 投屏期间内存占用采样任务（stop 时取消）
+    private var memoryWatchTask: Task<Void, Never>?
 
     private func startPreviewServer() {
         pip.frameProvider = { [weak self] in self?.transcoder.snapshotForDisplay() }

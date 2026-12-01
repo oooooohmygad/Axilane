@@ -385,7 +385,11 @@ struct MirrorView: View {
                     AppleCard(padding: 16) {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 10) {
-                                Image(systemName: "carplay")
+                                // "carplay" 符号在当前系统不存在（carplay.fill 同理，
+                                // 之前已验证无效），Image(systemName:) 找不到符号会
+                                // 静默渲染成空白 → 图标看着是「透明」的。
+                                // 换成确认存在的 airplayvideo（Tab 栏同款，SF Symbols 1 起）。
+                                Image(systemName: "airplayvideo")
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(Theme.brand)
                                     .frame(width: 28)

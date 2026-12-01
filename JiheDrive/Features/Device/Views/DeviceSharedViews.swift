@@ -289,6 +289,7 @@ struct DeviceScanSheet: View {
                     filterChips
 
                     if visibleDevices.isEmpty {
+                        rememberedHint
                         emptyState
                     } else {
                         VStack(spacing: 10) {
@@ -298,6 +299,8 @@ struct DeviceScanSheet: View {
                             }
                         }
                     }
+
+                    unknownDevicesSection
                 }
                 .padding(.horizontal, Theme.page)
                 .padding(.top, 6)
@@ -354,7 +357,7 @@ struct DeviceScanSheet: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(ble.isScanning ? Theme.brand : Theme.secondary)
                 Text(ble.isScanning
-                     ? "约 10 秒后自动停止，可随时手动重扫"
+                     ? "约 15 秒后自动停止，可随时手动重扫"
                      : "点右上角重新扫描")
                     .font(Theme.caption)
                     .foregroundStyle(Theme.tertiary)
@@ -536,6 +539,80 @@ struct DeviceScanSheet: View {
     }
 
     // MARK: 空态
+
+    // MARK: 记忆提示
+
+    /// 扫描不到设备 ≠ 没记忆：设备没上电/不在信号范围时，
+    /// 把连接记忆亮出来，明确告诉用户「记忆还在，设备到了就能自动连」。
+    private var rememberedHint: some View {
+        let saved = DeviceBLEManager.savedConnections()
+        let names = DeviceKind.scannableKinds.compactMap { kind -> String? in
+            guard let entry = saved[kind], !entry.name.isEmpty else { return nil }
+            if let allowedKinds, !allowedKinds.contains(kind) { return nil }
+            return entry.name
+        }
+        return Group {
+            if !names.isEmpty {
+                HStack(spacing: 8) {
+                    Image(systemName: "clock.arrow.circlepath")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("上次连接：\(names.joined(separator: "、"))")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.label)
+                        Text("记忆已保留，设备上电进入范围后扫到即连")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(12)
+                .background(Theme.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            }
+        }
+    }
+
+    // MARK: 其他蓝牙设备（未识别）
+
+    /// 改过名 / 白名单外的广播设备：只在「全部」筛选下展示。
+    /// 只展示不提供连接——识别规则没收录时连上也跑不了协议，
+    /// 用户把广播名反馈进来即可加白名单。
+    @ViewBuilder
+    private var unknownDevicesSection: some View {
+        if activeFilter == .all && !ble.unrecognizedDevices.isEmpty {
+            let items = ble.unrecognizedDevices.sorted { $0.rssi > $1.rssi }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("其他蓝牙设备（\(items.count)）")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.secondary)
+                VStack(spacing: 8) {
+                    ForEach(items) { item in
+                        HStack(spacing: 10) {
+                            Image(systemName: "questionmark.circle")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.tertiary)
+                                .frame(width: 22)
+                            Text(item.name)
+                                .font(.system(size: 14, weight: .medium))
+                                .foregroundStyle(Theme.label)
+                                .lineLimit(1)
+                            Spacer(minLength: 0)
+                            Text("\(item.rssi) dBm")
+                                .font(.system(size: 12, weight: .semibold, design: .rounded))
+                                .foregroundStyle(Theme.tertiary)
+                        }
+                    }
+                }
+                Text("这些设备不在识别规则里（可能改过名），暂不可连接。把名字反馈给开发者即可加入识别。")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.tertiary)
+            }
+            .padding(14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        }
+    }
 
     private var emptyState: some View {
         VStack(spacing: 14) {

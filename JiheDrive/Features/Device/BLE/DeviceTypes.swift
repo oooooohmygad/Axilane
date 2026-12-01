@@ -158,6 +158,13 @@ extension Array where Element == UInt8 {
     var hexString: String { map { String(format: "%02X", $0) }.joined() }
 }
 
+/// 白名单外的广播设备（多为改过名的设备）：只展示，不参与连接
+struct UnrecognizedDevice: Identifiable {
+    let id: UUID
+    var name: String
+    var rssi: Int
+}
+
 struct BLEDevice: Identifiable, Hashable {
     let id: UUID
     var name: String

@@ -87,6 +87,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     /// 自动连接防重入：一次开机只尝试一次存档
     private var autoConnectAttempted = false
     private var scanKinds: Set<DeviceKind> = Set(DeviceKind.primaryKinds)
+    /// 白名单外、有名字且非手机类杂设备的广播（设备改过名就会落在这里）：
+    /// 不进扫描主列表，但保留给扫描页「其他蓝牙设备」区展示 + 蓝牙日志
+    @Published private(set) var unrecognizedDevices: [UnrecognizedDevice] = []
     /// 收包诊断日志限速：每 kind 最近一次落日志时间
     private var lastRXLogAt: [DeviceKind: Date] = [:]
 
@@ -242,9 +245,14 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         // 只有显式「忘记」/「清除缓存」/同类换机才清对应档案。
         var all = UserDefaults.standard.dictionary(forKey: Self.archiveKey) as? [String: [String: String]] ?? [:]
         for (kind, device) in connectedDevices {
+            // 广播名偶尔晚到/为空（按 UUID 直连的回连路径尤其常见）：
+            // 空名落档会让设备卡的「上次连接」永远显示不出来，这里用 CB 缓存的系统名兜底
+            let name = device.name.trimmingCharacters(in: .whitespaces).isEmpty
+                ? (cbPeripherals[device.id]?.name ?? "")
+                : device.name
             all[kind.rawValue] = [
                 "id": device.id.uuidString,
-                "name": device.name,
+                "name": name,
                 "kind": device.kind.rawValue,
                 "brand": device.bmsBrand?.rawValue ?? "",
                 "lampTransport": device.lampTransport?.rawValue ?? "",
@@ -376,7 +384,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     // MARK: - 扫描
 
-    func startScan(kinds: Set<DeviceKind>? = nil, timeout: TimeInterval = 10) {
+    func startScan(kinds: Set<DeviceKind>? = nil, timeout: TimeInterval = 15) {
         ensureCentral()
         guard central.state == .poweredOn else {
             let reason = DeviceBLEError.bluetoothOff.localizedDescription
@@ -386,6 +394,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         }
         stopScan()
         discovered = []
+        unrecognizedDevices = []
         setLastError(nil)
         scanKinds = kinds ?? Set(DeviceKind.primaryKinds)
         isScanning = true
@@ -591,6 +600,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             return
         }
         session.activeNotify = notify
+        // 连接记忆提前落档：只要服务发现完成（连接已成立）就记下设备名，
+        // 不再等订阅成功（订阅回调里那次保留为兜底）。
+        // 订阅超时/失败时之前完全不落档，是「连过一次却不记忆名称」的根因。
+        publishState()
+        saveConnectionArchive()
         session.notifyTimeout?.cancel()
         let timer = DispatchWorkItem { [weak self, weak session] in
             guard let self, let session else { return }
@@ -887,8 +901,35 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         } else {
             mfrData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
         }
-        guard let kind = DeviceKind.classify(name: name, serviceUUIDs: services, manufacturerData: mfrData) else { return }
-        guard scanKinds.contains(kind) else { return }
+        // 白名单外设备静默丢弃会让人误以为「扫描不到/被信号挡了」：
+        // 有广播名且不是手机手表类杂设备的，落蓝牙日志 + 进「其他蓝牙设备」区展示。
+        // 设备改过名时，用户能在这里直接看到真实广播名。
+        guard let kind = DeviceKind.classify(name: name, serviceUUIDs: services, manufacturerData: mfrData) else {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                let lower = trimmed.lowercased()
+                let junk = ["iphone", "ipad", "macbook", "imac", "airpod", "android", "galaxy",
+                            "xiaomi", "redmi", "honor", "huawei", "oppo", "vivo", "oneplus",
+                            "realme", "pixel", "sm-g", "sm-a", "watch", "buds", "band",
+                            "手环", "手机", "耳机", "平板", "电视", "音箱"]
+                if !junk.contains(where: { lower.contains($0) }) {
+                    log("广播未识别（已过滤）：\(trimmed)（\(RSSI.intValue) dBm）")
+                    if let idx = unrecognizedDevices.firstIndex(where: { $0.id == peripheral.identifier }) {
+                        unrecognizedDevices[idx].rssi = RSSI.intValue
+                        if unrecognizedDevices[idx].name.isEmpty { unrecognizedDevices[idx].name = trimmed }
+                    } else {
+                        unrecognizedDevices.append(
+                            UnrecognizedDevice(id: peripheral.identifier, name: trimmed, rssi: RSSI.intValue)
+                        )
+                    }
+                }
+            }
+            return
+        }
+        guard scanKinds.contains(kind) else {
+            log("\(kind.shortTitle) 不在当前筛选范围，已隐藏：\(name)")
+            return
+        }
 
         cbPeripherals[peripheral.identifier] = peripheral
         let device = BLEDevice(
