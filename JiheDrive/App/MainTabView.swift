@@ -274,8 +274,11 @@ private struct LiquidTabBar: View {
     }
 
     #if compiler(>=6.2)
-    /// iOS 26+：系统原生 Liquid Glass。真玻璃由系统渲染（背景折射/高光/阴影全真），
-    /// 选中胶囊用 glassEffect(.tint) + glassEffectID，切 tab 时系统自动做液态形变。
+    /// iOS 26+：系统原生 Liquid Glass。
+    /// 关键写法：glassEffect 必须挂在「带内容的视图本体」上——内容永远渲染在玻璃之上。
+    /// 之前挂在空形状的 background 里，GlassEffectContainer 会把玻璃层合成到
+    /// 兄弟内容之上，图标文字全被玻璃盖住（v1.4.1-v1.4.3 图标文字不可见的根因）。
+    /// 选中胶囊同样直接挂在按钮内容本体上，glassEffectID 跨按钮移动时系统做液态形变。
     @available(iOS 26.0, *)
     private var nativeBody: some View {
         GlassEffectContainer(spacing: 10) {
@@ -285,11 +288,7 @@ private struct LiquidTabBar: View {
                 }
             }
             .padding(5)
-            .background {
-                Capsule(style: .continuous)
-                    .fill(Color.clear)
-                    .glassEffect(.regular, in: Capsule())
-            }
+            .glassEffect(.regular.interactive(), in: Capsule())
             .frame(maxWidth: 340)
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
@@ -380,55 +379,75 @@ private struct LiquidTabBar: View {
         return Button {
             withAnimation(Motion.page) { tab = item }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: selected ? item.activeIcon : item.icon)
-                    .font(.system(size: 15, weight: .semibold))
-
-                if selected {
-                    Text(item.title)
-                        .font(.system(size: 13, weight: .semibold))
-                        .lineLimit(1)
-                        .fixedSize()
-                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
-                }
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                nativeItemLabel(item, selected: selected)
+            } else {
+                legacyItemLabel(item, selected: selected)
             }
-            // 选中态白字：品牌实底胶囊上对比最清晰
-            .foregroundStyle(selected ? Color.white : Theme.secondary)
-            .padding(.horizontal, 8)
-            .frame(height: 44)
-            .frame(maxWidth: .infinity)
-            // 选中胶囊铺满整格：之前只在内容宽度内绘制，未占满的部分看起来像「内边距缝隙」。
-            // 四格常驻胶囊（未选中透明 + isSource 切换）：条件 if selected 渲染会导致
-            // matchedGeometry 滑动动画时灵时不灵，常驻 + opacity 是稳定做法。
-            .background {
-                #if compiler(>=6.2)
-                if #available(iOS 26.0, *) {
-                    if selected {
-                        // 原生液态玻璃胶囊：品牌色 tint + interactive（触摸有反馈）；
-                        // 同一 glassEffectID 在不同格子间移动时系统自动做液态形变
-                        Capsule()
-                            .fill(Color.clear)
-                            .glassEffect(.regular.tint(Theme.brand).interactive())
-                            .glassEffectID("tab-pill", in: pill)
-                    }
-                } else {
-                    // 自绘兜底：四格常驻（未选中透明）+ isSource 切换，
-                    // 保证 matchedGeometry 滑动动画稳定触发
-                    brandPill
-                        .opacity(selected ? 1 : 0)
-                        .matchedGeometryEffect(id: "liquid-pill", in: pill, isSource: selected)
-                }
-                #else
-                brandPill
-                    .opacity(selected ? 1 : 0)
-                    .matchedGeometryEffect(id: "liquid-pill", in: pill, isSource: selected)
-                #endif
-            }
-            .contentShape(Rectangle())
+            #else
+            legacyItemLabel(item, selected: selected)
+            #endif
         }
         .buttonStyle(PressableStyle(scale: 0.93, brightness: 0))
         .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
         .accessibilityLabel(item.title)
+    }
+
+    /// iOS 26+ 按钮标签：glassEffect 直接挂在「带内容」的视图本体上，
+    /// 内容渲染在玻璃之上（挂 background 空形状会被容器合成到内容之上 → 图标文字不可见）。
+    /// 未选中 = 玻璃条上的裸图标（主标签色，浅玻璃上深色可读，对齐 Music 样式）；
+    /// 选中 = 品牌 tint 玻璃胶囊铺满整格，白字；glassEffectID 跨格子移动时系统做液态形变。
+    #if compiler(>=6.2)
+    @available(iOS 26.0, *)
+    private func nativeItemLabel(_ item: MainTab, selected: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: selected ? item.activeIcon : item.icon)
+                .font(.system(size: 15, weight: .semibold))
+            if selected {
+                Text(item.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+        }
+        .foregroundStyle(selected ? Color.white : Theme.label)
+        .padding(.horizontal, 8)
+        .frame(height: 44)
+        .frame(maxWidth: .infinity)
+        .modifier(NativePillGlass(active: selected, namespace: pill))
+        .contentShape(Rectangle())
+    }
+    #endif
+
+    /// iOS 17–25 按钮标签：自绘玻璃底 + 常驻胶囊 matchedGeometry 滑动
+    private func legacyItemLabel(_ item: MainTab, selected: Bool) -> some View {
+        HStack(spacing: 5) {
+            Image(systemName: selected ? item.activeIcon : item.icon)
+                .font(.system(size: 15, weight: .semibold))
+            if selected {
+                Text(item.title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .lineLimit(1)
+                    .fixedSize()
+                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+            }
+        }
+        // 选中态白字：品牌实底胶囊上对比最清晰
+        .foregroundStyle(selected ? Color.white : Theme.secondary)
+        .padding(.horizontal, 8)
+        .frame(height: 44)
+        .frame(maxWidth: .infinity)
+        // 选中胶囊铺满整格：之前只在内容宽度内绘制，未占满的部分看起来像「内边距缝隙」。
+        // 四格常驻胶囊（未选中透明 + isSource 切换）：条件 if selected 渲染会导致
+        // matchedGeometry 滑动动画时灵时不灵，常驻 + opacity 是稳定做法。
+        .background {
+            brandPill
+                .opacity(selected ? 1 : 0)
+                .matchedGeometryEffect(id: "liquid-pill", in: pill, isSource: selected)
+        }
+        .contentShape(Rectangle())
     }
 
     /// 选中胶囊：品牌色实底 + 顶部极淡高光。
@@ -470,3 +489,23 @@ extension Motion {
     /// 保留旧名给别处，避免编译炸
     static let liqid: Animation = page
 }
+
+#if compiler(>=6.2)
+/// iOS 26+ 选中胶囊：glassEffect 直接挂在「带内容的标签本体」上（内容在玻璃之上）。
+/// 品牌 tint + interactive；glassEffectID 令胶囊跨格子移动时由系统做液态形变。
+@available(iOS 26.0, *)
+private struct NativePillGlass: ViewModifier {
+    let active: Bool
+    let namespace: Namespace.ID
+
+    func body(content: Content) -> some View {
+        if active {
+            content
+                .glassEffect(.regular.tint(Theme.brand).interactive(), in: Capsule())
+                .glassEffectID("tab-pill", in: namespace)
+        } else {
+            content
+        }
+    }
+}
+#endif
