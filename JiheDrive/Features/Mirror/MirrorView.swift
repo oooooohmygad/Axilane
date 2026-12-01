@@ -24,7 +24,12 @@ struct MirrorView: View {
     @State private var showLogs = false
     @State private var showSettings = false
     @State private var showQRScan = false
-    @State private var showZeehoKeyMap = false
+    // 车把按键控制（音量键 → 手势 → CarPlay）。AE5 仪表不经投屏会话上报把手按键，
+    // 音量键是实测可用的唯一通道（车机把车把按键映射成 iPhone 音量键）。
+    @State private var handlebarEnabled = CPHandlebarSettings.enabled
+    @State private var handlebarLockOnly = CPHandlebarSettings.lockOnly
+    @State private var handlebarDoubleTapMs = Double(CPHandlebarSettings.doubleTapMs)
+    @State private var handlebarTargetVolume = CPHandlebarSettings.targetVolume
     /// 分辨率/帧率/图标大小属「重启 CarPlay 生效」参数：改动后亮出提示，关弹窗复位
     @State private var displayNeedsRestart = false
     @State private var showStartupHint = false
@@ -510,7 +515,7 @@ struct MirrorView: View {
                     wifiSetupCard
                     displayConfigCard
                     outputSettingsCard
-                    zeehoKeyMapCard
+                    handlebarSettingsCard
                     bmsOverlaySettingsCard
                 }
                 .padding(.horizontal, Theme.page)
@@ -523,43 +528,83 @@ struct MirrorView: View {
         // 扫码弹窗挂在内层 Wi-Fi 卡上：从设置弹窗内部弹出（叠加呈现），
         // 挂在外层会与设置弹窗抢同一呈现通道，表现为「关掉设置才弹扫码」
         .sheet(isPresented: $showQRScan) { qrScanSheet }
-        .sheet(isPresented: $showZeehoKeyMap) {
-            ZeehoKeyMapConfigSheet { map in
-                controller.updateZeehoKeyMap(map)
-            }
-        }
     }
 
-    // MARK: - 仪表 PXC 按键键位入口
+    // MARK: - 车把按键控制（音量键 → 手势 → CarPlay 页面操作）
 
-    /// 仪表投屏开启时把手键经 0x10350/0x20 帧上报，键位映射在此配置（热更新，即时生效）。
-    /// 按实体车把布局的键位编辑器；音量键方案 UI 已移除（AE5 实测无音量映射）。
-    private var zeehoKeyMapCard: some View {
+    /// 借鉴春风 150SCF 修改版：车机把车把按键映射成 iPhone 音量键后，
+    /// App 监听音量 ±1 判定单击/双击/长按，转发成 CarPlay 旋钮/媒体键。
+    /// AE5 实测可用（PXC 0x10350 按键帧不上报，音量键是唯一通道）。
+    private var handlebarSettingsCard: some View {
         AppleCard(padding: 14) {
-            Button {
-                showZeehoKeyMap = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "sliders.horizontal.square.fill")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.teal)
-                        .frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("车把按键")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.label)
-                        Text("按实体车把布局配置：▲/▼/SET/BACK/*/表盘；仪表投屏开启时生效")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondary)
+            VStack(alignment: .leading, spacing: 12) {
+                settingsIconTitle("车把按键控制", icon: "hand.draw.fill", tint: Theme.indigo)
+
+                Toggle("启用车把按键控制", isOn: $handlebarEnabled)
+                    .font(Theme.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.label)
+                    .tint(Theme.brand)
+                    .onChange(of: handlebarEnabled) { _, value in
+                        controller.setHandlebarEnabled(value)
                     }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
+
+                Text("前提：手机播放音乐后连接车机，按车把按键能改变 iPhone 系统音量。默认映射：▲▼单击切换菜单、▲双击确认、▼双击主页。")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if handlebarEnabled {
+                    Toggle("仅在锁屏时接管音量键", isOn: $handlebarLockOnly)
+                        .font(Theme.footnote.weight(.semibold))
+                        .foregroundStyle(Theme.label)
+                        .tint(Theme.brand)
+                        .onChange(of: handlebarLockOnly) { _, value in
+                            CPHandlebarSettings.lockOnly = value
+                            controller.handlebarSettingsChanged()
+                        }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("双击间隔")
+                                .font(Theme.footnote)
+                                .foregroundStyle(Theme.label)
+                            Spacer()
+                            Text("\(Int(handlebarDoubleTapMs)) ms")
+                                .font(Theme.caption.weight(.semibold))
+                                .foregroundStyle(Theme.brand)
+                        }
+                        Slider(value: $handlebarDoubleTapMs, in: 150...600, step: 25)
+                            .tint(Theme.brand)
+                            .onChange(of: handlebarDoubleTapMs) { _, value in
+                                CPHandlebarSettings.doubleTapMs = Int(value)
+                                controller.handlebarSettingsChanged()
+                            }
+                    }
+
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("判定后目标音量")
+                                .font(Theme.footnote)
+                                .foregroundStyle(Theme.label)
+                            Spacer()
+                            Text("\(Int(handlebarTargetVolume * 100))%")
+                                .font(Theme.caption.weight(.semibold))
+                                .foregroundStyle(Theme.brand)
+                        }
+                        Slider(value: $handlebarTargetVolume, in: 0.1...1.0, step: 0.05)
+                            .tint(Theme.brand)
+                            .onChange(of: handlebarTargetVolume) { _, value in
+                                CPHandlebarSettings.targetVolume = value
+                                controller.handlebarSettingsChanged()
+                            }
+                    }
+
+                    Text("每次手势判定后音量拨回上方目标值。手机连车机、车机连耳机的接法不适用。")
+                        .font(Theme.caption)
                         .foregroundStyle(Theme.tertiary)
+                        .fixedSize(horizontal: false, vertical: true)
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
         }
     }
 
@@ -1108,9 +1153,6 @@ struct MirrorView: View {
     /// 锁屏后投屏被结束只有两种可能：① 系统「锁定时允许 CarPlay」没开（按 App 记，
     /// 锁屏瞬间系统就收回会话，保活与画中画都救不回来）；② 进程被挂起（靠静音音频
     /// 保活持有音频会话）。系统开关无法深链，这里给准确路径 + 一键自检写日志。
-    // MARK: - 车把按键（见 zeehoKeyMapCard：实体布局键位编辑器；音量键方案 UI 已移除，
-    // AE5 实测无音量映射，音量捕获逻辑保留后台静默运行以兼容其他车型）
-
     // MARK: - 输出设置（画面输出到哪：本机预览，可选投到极核仪表）
 
     private var outputSettingsCard: some View {

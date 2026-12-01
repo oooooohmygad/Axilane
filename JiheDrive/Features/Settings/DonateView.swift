@@ -137,7 +137,7 @@ struct DonateView: View {
         .shadow(color: Color(hex: 0xF97316).opacity(0.30), radius: 14, y: 6)
     }
 
-    // MARK: 两码一排
+    // MARK: 两码一排（点按弹保存/分享；支付宝另带直跳按钮）
 
     private var qrGrid: some View {
         HStack(spacing: 12) {
@@ -146,27 +146,37 @@ struct DonateView: View {
                 tint: Color(hex: 0x22C55E),
                 icon: "weixin",
                 qrName: "DonateWechatQR",
-                hint: "保存 · 长按识别",
-                action: {
-                    if let image = UIImage(named: "DonateWechatQR") {
-                        shareItem = image
-                    }
-                }
+                foot: AnyView(
+                    Text("点按保存 / 分享")
+                        .font(.system(size: 10, weight: .semibold))
+                        .foregroundStyle(Color(hex: 0x22C55E))
+                )
             )
             qrCard(
                 title: "支付宝",
                 tint: Color(hex: 0x1677FF),
                 icon: "b.circle.fill",
                 qrName: "DonateAlipayQR",
-                hint: "点按直跳转账",
-                action: { openAlipay() }
+                foot: AnyView(
+                    Button {
+                        openAlipay()
+                    } label: {
+                        Label("点按直跳转账", systemImage: "arrow.up.right")
+                            .font(.system(size: 10, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Capsule().fill(Color(hex: 0x1677FF)))
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
+                    .accessibilityLabel("打开支付宝转账")
+                )
             )
         }
     }
 
     private func qrCard(title: String, tint: Color, icon: String,
-                        qrName: String, hint: String,
-                        action: @escaping () -> Void) -> some View {
+                        qrName: String, foot: AnyView) -> some View {
         AppleCard(padding: 12) {
             VStack(spacing: 9) {
                 HStack(spacing: 6) {
@@ -179,28 +189,23 @@ struct DonateView: View {
                     Spacer(minLength: 0)
                 }
                 Button {
-                    action()
+                    if let image = UIImage(named: qrName) {
+                        shareItem = image
+                    }
                 } label: {
                     Image(qrName)
                         .resizable()
                         .interpolation(.none)
                         .scaledToFit()
-                        .frame(width: 112, height: 112)
+                        .frame(width: 132, height: 132)
                         .padding(7)
                         .background(Color.white, in: qrTile)
                         .overlay(qrTile.strokeBorder(Color.black.opacity(0.07), lineWidth: 0.8))
                 }
                 .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
-                .accessibilityLabel("\(title)二维码，点按\(title == "支付宝" ? "直接转账" : "保存或分享")")
-                HStack(spacing: 4) {
-                    Image(systemName: title == "支付宝" ? "arrow.up.right" : "square.and.arrow.down")
-                        .font(.system(size: 9, weight: .bold))
-                    Text(hint)
-                        .font(.system(size: 10, weight: .semibold))
-                }
-                .foregroundStyle(tint)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
+                .accessibilityLabel("\(title)二维码，点按保存或分享")
+                foot
+                    .frame(height: 22)
             }
             .frame(maxWidth: .infinity)
         }
