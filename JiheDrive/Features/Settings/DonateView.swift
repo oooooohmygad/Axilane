@@ -118,11 +118,11 @@ struct DonateView: View {
         .padding(.vertical, 4)
     }
 
-    // MARK: 一行两入口：微信赞赏码（圆） + 支付宝（圆按钮，点击直跳）
+    // MARK: 一行两码：微信赞赏 + 支付宝（白底圆角卡，保证可扫）
 
     private var payRow: some View {
         HStack(spacing: 12) {
-            // 微信赞赏：星芒赞赏码圆形展示，点按保存/分享
+            // 微信赞赏：星芒赞赏码，点按保存/分享后在微信里长按识别
             AppleCard(padding: 12) {
                 VStack(spacing: 8) {
                     HStack(spacing: 6) {
@@ -143,9 +143,10 @@ struct DonateView: View {
                             .resizable()
                             .interpolation(.none)
                             .scaledToFit()
-                            .frame(width: 120, height: 120)
-                            .background(Color(hex: 0x111111), in: Circle())
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+                            .frame(width: 116, height: 116)
+                            .padding(6)
+                            .background(Color.white, in: qrShape)
+                            .overlay(qrShape.strokeBorder(Color.black.opacity(0.08), lineWidth: 0.8))
                     }
                     .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
                     .accessibilityLabel("微信赞赏码，点按保存或分享")
@@ -158,7 +159,7 @@ struct DonateView: View {
                 .frame(maxWidth: .infinity)
             }
 
-            // 支付宝：圆形入口按钮，收款码 universal link 点击直跳转账页
+            // 支付宝：收款码展示，点按直接拉起支付宝转账（未装则进浏览器）
             AppleCard(padding: 12) {
                 VStack(spacing: 8) {
                     HStack(spacing: 6) {
@@ -173,25 +174,18 @@ struct DonateView: View {
                     Button {
                         openAlipay()
                     } label: {
-                        ZStack {
-                            Circle().fill(LinearGradient(
-                                colors: [Color(hex: 0x1677FF), Color(hex: 0x0F5FD6)],
-                                startPoint: .topLeading, endPoint: .bottomTrailing))
-                            VStack(spacing: 3) {
-                                Image(systemName: "b.circle")
-                                    .font(.system(size: 34, weight: .semibold))
-                                    .foregroundStyle(.white)
-                                Text("点击直跳")
-                                    .font(.system(size: 10, weight: .bold))
-                                    .foregroundStyle(.white.opacity(0.9))
-                            }
-                        }
-                        .frame(width: 120, height: 120)
-                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+                        Image("DonateAlipayQR")
+                            .resizable()
+                            .interpolation(.none)
+                            .scaledToFit()
+                            .frame(width: 116, height: 116)
+                            .padding(6)
+                            .background(Color.white, in: qrShape)
+                            .overlay(qrShape.strokeBorder(Color.black.opacity(0.08), lineWidth: 0.8))
                     }
                     .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
-                    .accessibilityLabel("打开支付宝转账")
-                    Text("装了支付宝直达转账页")
+                    .accessibilityLabel("支付宝收款码，点按直接转账")
+                    Text("点按直跳转账 · 也可扫码")
                         .font(.system(size: 10, weight: .medium))
                         .foregroundStyle(Theme.secondary)
                         .lineLimit(1)
@@ -200,6 +194,11 @@ struct DonateView: View {
                 .frame(maxWidth: .infinity)
             }
         }
+    }
+
+    /// 二维码统一白底圆角容器（码不裁角，保证可扫）
+    private var qrShape: RoundedRectangle {
+        RoundedRectangle(cornerRadius: 14, style: .continuous)
     }
 
     private func openAlipay() {
@@ -228,8 +227,9 @@ struct DonateView: View {
                             .interpolation(.none)
                             .scaledToFit()
                             .frame(width: 40, height: 40)
-                            .background(Color(hex: 0x111111), in: Circle())
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+                            .padding(3)
+                            .background(Color.white, in: Circle())
+                            .overlay(Circle().strokeBorder(Color.black.opacity(0.08), lineWidth: 0.8))
                         VStack(alignment: .leading, spacing: 2) {
                             Text("抖音 · @\(DonateConfig.douyinName)")
                                 .font(.system(size: 15, weight: .semibold))
