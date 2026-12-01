@@ -36,8 +36,6 @@ struct MirrorView: View {
     @State private var fullscreenLandscape = false
     /// 投屏时保持屏幕常亮（关闭 = 允许自动锁屏，靠保活/画中画维持会话）
     @State private var keepScreenOn = CPMirrorController.keepScreenOn
-    /// 「后台保活自检」是否已跑过（跑过才提示去日志页看结果）
-    @State private var keepAliveChecked = false
     // BMS 叠画（本地状态驱动 UI；写入 UserDefaults 持久化）
     @State private var bmsOverlayEnabled = BMSOverlayConfig.enabled
     @State private var bmsOverlayPosition = BMSOverlayConfig.position
@@ -214,7 +212,7 @@ struct MirrorView: View {
                                 canvas: geo.size
                             )
                         }
-                    }
+                    }.clipped()
                 }
 
             // 全屏 / 画中画操作行（入口不放在画面上，避免误触）
@@ -512,7 +510,6 @@ struct MirrorView: View {
                     wifiSetupCard
                     displayConfigCard
                     outputSettingsCard
-                    lockBackgroundCard
                     zeehoKeyMapCard
                     bmsOverlaySettingsCard
                 }
@@ -753,7 +750,7 @@ struct MirrorView: View {
                                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                         }
                     }
-                }
+                }.clipped()
                 .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .overlay(
@@ -768,6 +765,8 @@ struct MirrorView: View {
                             Button {
                                 bmsOverlayPosition = pos
                                 BMSOverlayConfig.position = pos
+                                // 显式清一次拖拽位置：四角预设优先级最高
+                                BMSOverlayConfig.customPoint = nil
                             } label: {
                                 VStack(spacing: 4) {
                                     Image(systemName: pos.icon)
@@ -1109,54 +1108,6 @@ struct MirrorView: View {
     /// 锁屏后投屏被结束只有两种可能：① 系统「锁定时允许 CarPlay」没开（按 App 记，
     /// 锁屏瞬间系统就收回会话，保活与画中画都救不回来）；② 进程被挂起（靠静音音频
     /// 保活持有音频会话）。系统开关无法深链，这里给准确路径 + 一键自检写日志。
-    private var lockBackgroundCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 12) {
-                settingsIconTitle("锁屏与后台", icon: "lock.shield.fill", tint: Theme.green)
-
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("锁屏后要继续投屏，先打开系统开关：")
-                        .font(Theme.footnote.weight(.semibold))
-                        .foregroundStyle(Theme.label)
-                    Text("设置 › 通用 › CarPlay › 极核智行 › 锁定时允许 CarPlay")
-                        .font(Theme.caption.weight(.semibold))
-                        .foregroundStyle(Theme.brand)
-                        .fixedSize(horizontal: false, vertical: true)
-                    Text("这个开关按 App 单独记，别的 CarPlay 应用开了不代表我们也开了。没开的话锁屏瞬间系统就收回 CarPlay 会话，音频保活和画中画都救不回来。")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-
-                Text("投屏中切后台/锁屏时：本机预览与画中画自动暂停，静音音频继续持有会话，仪表照常出画面；回前台自动恢复并补关键帧。画中画不出现在锁屏上，锁屏只靠静音音频。")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-
-                Button {
-                    controller.runKeepAliveCheck()
-                    keepAliveChecked = true
-                } label: {
-                    Label("后台保活自检", systemImage: "waveform.path.ecg")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.green)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 38)
-                        .background(Theme.green.opacity(0.10),
-                                    in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
-                }
-                .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
-
-                if keepAliveChecked {
-                    Text("已写入投屏日志：打开「运行日志」看 [保活] 开头的几行（类别 / 路由 / 静音播放 / 画中画）。")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.secondary)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-            }
-        }
-    }
-
     // MARK: - 车把按键（见 zeehoKeyMapCard：实体布局键位编辑器；音量键方案 UI 已移除，
     // AE5 实测无音量映射，音量捕获逻辑保留后台静默运行以兼容其他车型）
 
@@ -1505,7 +1456,7 @@ struct MirrorView: View {
                             canvas: geo.size
                         )
                     }
-                }
+                }.clipped()
             }
 
             if exitButtonVisible {

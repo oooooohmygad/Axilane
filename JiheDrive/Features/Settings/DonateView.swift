@@ -69,9 +69,8 @@ struct DonateView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 14) {
                     header
-                    qrRow
+                    payRow
                     partnerSection
-                    alipayCard
                     thanks
                 }
                 .padding(.horizontal, Theme.page)
@@ -119,74 +118,98 @@ struct DonateView: View {
         .padding(.vertical, 4)
     }
 
-    // MARK: 两码一行（微信赞赏 + 抖音合作）
+    // MARK: 一行两入口：微信赞赏码（圆） + 支付宝（圆按钮，点击直跳）
 
-    private var qrRow: some View {
+    private var payRow: some View {
         HStack(spacing: 12) {
-            qrCard(
-                title: "微信赞赏",
-                tint: Color(hex: 0x22C55E),
-                icon: "weixin",
-                qrName: "DonateWechatQR",
-                caption: "微信扫一扫\n或长按图片赞赏",
-                circle: true
-            )
-            qrCard(
-                title: "抖音 · 蒋不听_",
-                tint: Color(hex: 0x111111),
-                icon: "play.square.fill",
-                qrName: "DonateDouyinQR",
-                caption: "抖音扫一扫\n直达主页",
-                circle: false
-            )
-        }
-    }
-
-    private func qrCard(title: String, tint: Color, icon: String,
-                        qrName: String, caption: String, circle: Bool) -> some View {
-        AppleCard(padding: 12) {
-            VStack(spacing: 8) {
-                HStack(spacing: 6) {
-                    Image(systemName: icon)
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(tint)
-                    Text(title)
-                        .font(.system(size: 12, weight: .bold))
-                        .foregroundStyle(Theme.label)
+            // 微信赞赏：星芒赞赏码圆形展示，点按保存/分享
+            AppleCard(padding: 12) {
+                VStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "weixin")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color(hex: 0x22C55E))
+                        Text("微信赞赏")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Theme.label)
+                        Spacer(minLength: 0)
+                    }
+                    Button {
+                        if let image = UIImage(named: "DonateWechatQR") {
+                            shareItem = image
+                        }
+                    } label: {
+                        Image("DonateWechatQR")
+                            .resizable()
+                            .interpolation(.none)
+                            .scaledToFit()
+                            .frame(width: 120, height: 120)
+                            .background(Color(hex: 0x111111), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
+                    .accessibilityLabel("微信赞赏码，点按保存或分享")
+                    Text("微信扫一扫 · 长按识别")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Theme.secondary)
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
-                    Spacer(minLength: 0)
                 }
-                Button {
-                    if let image = UIImage(named: qrName) {
-                        shareItem = image
-                    }
-                } label: {
-                    Image(qrName)
-                        .resizable()
-                        .interpolation(.none)
-                        .scaledToFit()
-                        .frame(width: 124, height: 124)
-                        .background(Theme.surface, in: qrShape(circle))
-                        .overlay(qrShape(circle).strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
-                }
-                .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
-                .accessibilityLabel("\(title)二维码，点按保存或分享")
-                Text(caption)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-                    .lineLimit(2)
+                .frame(maxWidth: .infinity)
             }
-            .frame(maxWidth: .infinity)
+
+            // 支付宝：圆形入口按钮，收款码 universal link 点击直跳转账页
+            AppleCard(padding: 12) {
+                VStack(spacing: 8) {
+                    HStack(spacing: 6) {
+                        Image(systemName: "b.circle.fill")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color(hex: 0x1677FF))
+                        Text("支付宝")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Theme.label)
+                        Spacer(minLength: 0)
+                    }
+                    Button {
+                        openAlipay()
+                    } label: {
+                        ZStack {
+                            Circle().fill(LinearGradient(
+                                colors: [Color(hex: 0x1677FF), Color(hex: 0x0F5FD6)],
+                                startPoint: .topLeading, endPoint: .bottomTrailing))
+                            VStack(spacing: 3) {
+                                Image(systemName: "b.circle")
+                                    .font(.system(size: 34, weight: .semibold))
+                                    .foregroundStyle(.white)
+                                Text("点击直跳")
+                                    .font(.system(size: 10, weight: .bold))
+                                    .foregroundStyle(.white.opacity(0.9))
+                            }
+                        }
+                        .frame(width: 120, height: 120)
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
+                    .accessibilityLabel("打开支付宝转账")
+                    Text("装了支付宝直达转账页")
+                        .font(.system(size: 10, weight: .medium))
+                        .foregroundStyle(Theme.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                .frame(maxWidth: .infinity)
+            }
         }
     }
 
-    private func qrShape(_ circle: Bool) -> RoundedRectangle {
-        RoundedRectangle(cornerRadius: circle ? 66 : 14, style: .continuous)
+    private func openAlipay() {
+        let url = DonateConfig.alipayURL.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard alipayReady, let link = URL(string: url) else { return }
+        // 收款码 universal link：装了支付宝直跳转账页，没装进浏览器
+        UIApplication.shared.open(link)
     }
 
-    // MARK: 合作 / 共创伙伴
+    // MARK: 合作 / 共创伙伴（抖音小圆图标）
 
     private var partnerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -200,12 +223,13 @@ struct DonateView: View {
                     openDouyin()
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: "play.square.fill")
-                            .font(.system(size: 15, weight: .medium))
-                            .foregroundStyle(.white)
-                            .frame(width: 28, height: 28)
-                            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color(hex: 0x111111)))
+                        Image("DonateDouyinQR")
+                            .resizable()
+                            .interpolation(.none)
+                            .scaledToFit()
+                            .frame(width: 40, height: 40)
+                            .background(Color(hex: 0x111111), in: Circle())
+                            .overlay(Circle().strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8))
                         VStack(alignment: .leading, spacing: 2) {
                             Text("抖音 · @\(DonateConfig.douyinName)")
                                 .font(.system(size: 15, weight: .semibold))
@@ -219,7 +243,7 @@ struct DonateView: View {
                         Spacer(minLength: 4)
                         Image(systemName: douyinReady ? "arrow.up.right" : "doc.on.doc")
                             .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.tertiary)
+                            .foregroundStyle(copied ? Theme.green : Theme.tertiary)
                     }
                     .contentShape(Rectangle())
                 }
@@ -241,41 +265,6 @@ struct DonateView: View {
         Task {
             try? await Task.sleep(nanoseconds: 2_000_000_000)
             copied = false
-        }
-    }
-
-    // MARK: 支付宝
-
-    private var alipayCard: some View {
-        AppleCard(padding: 16) {
-            VStack(spacing: 10) {
-                HStack(spacing: 8) {
-                    Image(systemName: "b.circle.fill")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Color(hex: 0x1677FF))
-                    Text("支付宝")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.label)
-                    Spacer(minLength: 0)
-                }
-                Button {
-                    let url = DonateConfig.alipayURL.trimmingCharacters(in: .whitespacesAndNewlines)
-                    guard let link = URL(string: url) else { return }
-                    // 收款码 universal link：装了支付宝直跳转账页，没装进浏览器
-                    UIApplication.shared.open(link)
-                } label: {
-                    Label("打开支付宝转账", systemImage: "arrow.up.right")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 44)
-                }
-                .buttonStyle(UpdatePrimaryStyle())
-                Text("收款码 universal link：已装支付宝直跳转账页，未装则进浏览器")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
         }
     }
 

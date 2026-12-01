@@ -402,7 +402,9 @@ struct BMSDraggableOverlay: View {
         let rawX = center.x * canvas.width + dragOffset.width
         let rawY = center.y * canvas.height + dragOffset.height
         let x = min(max(rawX, halfW), canvas.width - halfW)
-        let y = min(max(rawY, 20), canvas.height - 20)
+        // 纵向徽章估高（含 padding，保守取宽的 0.62），避免拖拽时卡片越出黑框
+        let halfH = (cardWidth * 0.62) / 2
+        let y = min(max(rawY, halfH), canvas.height - halfH)
         return BMSOverlayCard(
             realtime: realtime,
             connected: connected,

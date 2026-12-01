@@ -47,7 +47,8 @@ struct ZeehoKeyMapConfigSheet: View {
             HStack(alignment: .top, spacing: 10) {
                 // 左上：表盘键（仪表原生切屏，不回注 CarPlay）
                 VStack(spacing: 4) {
-                    keyChip(label: "◎", sub: "表盘", tint: Color(white: 0.55), action: nil, menu: nil)
+                    keyChip(label: "表盘", sub: "原生切屏", tint: Color(white: 0.55), icon: "gauge",
+                            action: nil, menu: nil)
                     Text("仪表原生切屏")
                         .font(.system(size: 9))
                         .foregroundStyle(Theme.tertiary)
@@ -56,7 +57,7 @@ struct ZeehoKeyMapConfigSheet: View {
                 // 右上：* 键（短按/双击/长按三路，入口菜单）
                 VStack(spacing: 4) {
                     let starAction: ZeehoKeyAction = config.customShort == .none ? config.customLong : config.customShort
-                    keyChip(label: "✱", sub: "* 键", tint: Theme.brand,
+                    keyChip(label: "✱", sub: "* 键", tint: Theme.brand, icon: "star.fill",
                             action: starAction, menu: starMenu)
                     Text("短按 · 双击 · 长按")
                         .font(.system(size: 9))
@@ -65,20 +66,20 @@ struct ZeehoKeyMapConfigSheet: View {
             }
 
             VStack(spacing: 10) {
-                keyChip(label: "▲", sub: "上移", tint: Theme.brand,
+                keyChip(label: "▲", sub: "上移", tint: Theme.brand, icon: "arrow.up",
                         action: config.upAction, menu: simpleMenu($config.upAction))
                 HStack(spacing: 10) {
-                    keyChip(label: "BACK", sub: "返回", tint: Theme.brand,
+                    keyChip(label: "BACK", sub: "返回", tint: Theme.brand, icon: "arrow.uturn.backward",
                             action: config.backAction, menu: simpleMenu($config.backAction))
                     Capsule()
                         .fill(LinearGradient(colors: [Color(white: 0.35), Color(white: 0.55), Color(white: 0.35)],
                                              startPoint: .top, endPoint: .bottom))
                         .frame(width: 18, height: 46)
                         .overlay(Capsule().strokeBorder(Color.white.opacity(0.15), lineWidth: 0.8))
-                    keyChip(label: "SET", sub: "确认", tint: Theme.brand,
+                    keyChip(label: "SET", sub: "确认", tint: Theme.brand, icon: "checkmark",
                             action: config.setAction, menu: simpleMenu($config.setAction))
                 }
-                keyChip(label: "▼", sub: "下移", tint: Theme.brand,
+                keyChip(label: "▼", sub: "下移", tint: Theme.brand, icon: "arrow.down",
                         action: config.downAction, menu: simpleMenu($config.downAction))
             }
 
@@ -100,16 +101,19 @@ struct ZeehoKeyMapConfigSheet: View {
 
     // MARK: 按键块
 
-    private func keyChip(label: String, sub: String, tint: Color,
+    private func keyChip(label: String, sub: String, tint: Color, icon: String,
                          action: ZeehoKeyAction?,
                          menu: (() -> AnyView)? = nil) -> some View {
         VStack(spacing: 3) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(.white.opacity(0.9))
             Text(label)
-                .font(.system(size: label.count > 2 ? 12 : 15, weight: .heavy, design: .rounded))
+                .font(.system(size: label.count > 2 ? 11 : 14, weight: .heavy, design: .rounded))
                 .foregroundStyle(.white)
             Text(sub)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(.white.opacity(0.75))
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(.white.opacity(0.7))
             if let action {
                 Text(action.shortLabel)
                     .font(.system(size: 9, weight: .bold))
@@ -117,7 +121,7 @@ struct ZeehoKeyMapConfigSheet: View {
                     .lineLimit(1)
             }
         }
-        .frame(width: 88, height: 62)
+        .frame(width: 92, height: 78)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
                 .fill(Color(white: 0.14))
