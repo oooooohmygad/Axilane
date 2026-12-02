@@ -75,6 +75,19 @@ struct UpdateEntryCard: View {
 
 // MARK: - 更新页（设置页/全局弹窗共用）
 
+/// GitHub 发布时间是 ISO8601（如 2026-12-01T13:37:59Z），裸显很难看；
+/// 转本地时区「yyyy-MM-dd HH:mm」，解析不了就原样返回（兼容旧格式）。
+func prettyReleaseDate(_ raw: String) -> String {
+    let parser = ISO8601DateFormatter()
+    parser.formatOptions = [.withInternetDateTime]
+    if let date = parser.date(from: raw) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "yyyy-MM-dd HH:mm"
+        return formatter.string(from: date)
+    }
+    return raw
+}
+
 /// 更新说明排版：把服务器清单里的纯文本渲染成「标题 / 圆点列表 / 提示块」，
 /// 而不是一整团带换行的正文。服务器 notes 约定：
 /// `·` 或 `-` 开头 = 条目；`提示`/`注意` 开头 = 提示块；`…：` 结尾 = 小标题。
@@ -250,7 +263,7 @@ struct UpdateSheet: View {
                     .foregroundStyle(hasNew ? Theme.green : Theme.secondary)
             }
             if let date = manifest?.publishedAt, !date.isEmpty {
-                Text("发布时间：\(date)")
+                Text("发布时间：\(prettyReleaseDate(date))")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.tertiary)
             }
@@ -453,7 +466,7 @@ struct UpdateSheet: View {
                 }
                 Spacer(minLength: 0)
                 if let date = entry.publishedAt, !date.isEmpty {
-                    Text(date)
+                    Text(prettyReleaseDate(date))
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.tertiary)
                 }

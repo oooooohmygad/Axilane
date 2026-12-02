@@ -1,17 +1,179 @@
 import Foundation
 
-/// 蚂蚁充电机数据源：新协议引擎帧（ChargerProtocol）。
-/// 实时读（0x11）+ 历史监控数据（FUNC=86，页号+起始序号）+ 自定义帧调试。
-/// 充电机专属寄存器表在服务端协议 JSON 下发，本地以 ChargerCommandConfig 收口，
-/// 联调时可通过自定义帧面板补齐。
+// MARK: - 充电机实时快照（协议 3.0.2：func 01 读 148 字节，ack 0x11）
+
+/// 实时快照：全部寄存器解码进字典 + 位标志原样保存。
+/// 兼容字段（voltage/chargerCurrent/power/soc…）供 DeviceTabView 摘要磁贴复用。
+struct ChargerRealtime {
+    /// key → 已缩放数值（raw ÷ range）
+    var values: [String: Double] = [:]
+    /// 保护表示位（uint64，offset 0x04）
+    var protectFlags: UInt64 = 0
+    /// 提示标识位（uint64，offset 0x0C）
+    var promptFlags: UInt64 = 0
+    /// 推送标识位（uint64，offset 0x14）
+    var pushFlags: UInt64 = 0
+    var parsed = false
+    var rawHex = ""
+    var updatedAt = Date()
+
+    func value(_ key: String) -> Double? { values[key] }
+
+    // MARK: 便捷访问器（key 与 ChargerRealtimeTable.realtime 的 fieldName 一致）
+
+    var currentAuth: Int { Int(values["currentAuthRead"] ?? 0) }
+    var workingStatus: Int { Int(values["workingStatusRead"] ?? 0) }
+    var inputVoltage: Double { values["inputVoltageRead"] ?? 0 }
+    var inputCurrent: Double { values["inputCurrentRead"] ?? 0 }
+    var inputPower: Double { values["inputPowerRead"] ?? 0 }
+    var busVoltage: Double { values["busVoltageRead"] ?? 0 }
+    var outputVoltage: Double { values["outputVoltageRead"] ?? 0 }
+    var outputCurrent: Double { values["outputCurrentRead"] ?? 0 }
+    var outputPower: Double { values["outputPowerRead"] ?? 0 }
+    var portVoltage: Double { values["portVoltageRead"] ?? 0 }
+    var chargingMode: Int { Int(values["chargingModeRead"] ?? 0) }
+    var workStage: Int { Int(values["workStageRead"] ?? 0) }
+    var setPower: Double { values["setPowerRead"] ?? 0 }
+    var requestVoltage: Double { values["requestVoltageRead"] ?? 0 }
+    var requestCurrent: Double { values["requestCurrentRead"] ?? 0 }
+    var controlStatus: Int { Int(values["controlStatusRead"] ?? 0) }
+    var setMode: Int { Int(values["setMode"] ?? 0) }
+    var checkSelfFlag: Int { Int(values["checkSelfFlag"] ?? 0) }
+
+    // MARK: 兼容旧 UI（DeviceTabView 摘要磁贴 / 旧字段）
+
+    /// 电池电压（兼容旧字段名）
+    var voltage: Double { values["batteryVoltageRead"] ?? 0 }
+    /// 电池电流
+    var current: Double { values["batteryCurrentRead"] ?? 0 }
+    /// 实时输出功率（W）
+    var power: Int { Int(values["outputPowerRead"] ?? 0) }
+    var soc: Int { Int(values["batterySOCRead"] ?? 0) }
+    /// 兼容旧字段：MOS 温度 → LLC MOS
+    var mosTemperature: Int { Int(values["llcmosTemperatureRead"] ?? 0) }
+    /// 兼容旧字段：电芯温度 → 电池温度
+    var cellTemperature: Int { Int(values["batteryTemperatureRead"] ?? 0) }
+    /// 兼容旧字段：充电机输出电压
+    var chargerVoltage: Double { outputVoltage }
+    /// 兼容旧字段：充电机输出电流
+    var chargerCurrent: Double { outputCurrent }
+
+    /// 是否在充电（输出电流 > 0.1A）
+    var isCharging: Bool { outputCurrent > 0.1 }
+
+    /// 从 ack 0x11 的 148 字节 payload 解码全部寄存器
+    static func parse(_ data: [UInt8]) -> ChargerRealtime {
+        var snapshot = ChargerRealtime()
+        snapshot.rawHex = data.map { String(format: "%02X", $0) }.joined()
+        for def in ChargerRealtimeTable.realtime {
+            // uint64 位标志位单独保存
+            if def.key == "protectionFlagRead" || def.key == "promptFlagRead" || def.key == "pushFlagRead" {
+                guard def.offset + def.length <= data.count else { continue }
+                var raw: UInt64 = 0
+                for i in 0..<def.length { raw |= UInt64(data[def.offset + i]) << (8 * UInt64(i)) }
+                switch def.key {
+                case "protectionFlagRead": snapshot.protectFlags = raw
+                case "promptFlagRead": snapshot.promptFlags = raw
+                case "pushFlagRead": snapshot.pushFlags = raw
+                default: break
+                }
+                continue
+            }
+            if let value = ChargerProtocol.decodeField(def, in: data) {
+                snapshot.values[def.key] = value
+            }
+        }
+        snapshot.parsed = !snapshot.values.isEmpty
+        snapshot.updatedAt = Date()
+        return snapshot
+    }
+
+    /// 旧兼容入口：与 parse(_:) 等价
+    static func from(data: [UInt8]) -> ChargerRealtime? { parse(data) }
+}
+
+// MARK: - 设置参数快照（func 02 批量读，ack 0x12）
+
+/// 电源参数（相对块起点偏移解码）
+struct ChargerPowerSettings {
+    var values: [String: Double] = [:]
+    var rawHex = ""
+    var updatedAt = Date()
+
+    func value(_ key: String) -> Double? { values[key] }
+
+    static func parse(_ data: [UInt8]) -> ChargerPowerSettings {
+        var result = ChargerPowerSettings()
+        result.rawHex = data.map { String(format: "%02X", $0) }.joined()
+        for def in ChargerRealtimeTable.powerParams {
+            if let value = ChargerProtocol.decodeField(def, in: data) {
+                result.values[def.key] = value
+            }
+        }
+        result.updatedAt = Date()
+        return result
+    }
+}
+
+/// 盲充参数组快照（组 1/2/3 + 单体组）
+struct ChargerStageSettings {
+    /// groupId → [key: value]
+    var groups: [Int: [String: Double]] = [:]
+    var updatedAt = Date()
+
+    func value(_ group: Int, _ key: String) -> Double? { groups[group]?[key] }
+
+    static func parse(_ data: [UInt8], blockStart: UInt16) -> ChargerStageSettings {
+        var result = ChargerStageSettings()
+        // 块起点（0x1A）相对寄存器 0 的偏移：解码时 baseOffset = -(blockStart)
+        let base = -Int(blockStart)
+        for group in ChargerStageParamGroup.all {
+            var values: [String: Double] = [:]
+            for def in group.defs {
+                if let value = ChargerProtocol.decodeField(def, in: data, baseOffset: base) {
+                    values[def.key] = value
+                }
+            }
+            result.groups[group.index] = values
+        }
+        // 模式/设置/关机电流也在 charge 块里
+        result.groups[-1] = [
+            "chargingMode": ChargerProtocol.decodeField(ChargerRealtimeTable.chargingModeDef, in: data, baseOffset: base) ?? 0,
+            "chargingSetting": ChargerProtocol.decodeField(ChargerRealtimeTable.chargingSettingDef, in: data, baseOffset: base) ?? 0,
+            "closeCurrent": ChargerProtocol.decodeField(ChargerRealtimeTable.closeCurrentDef, in: data, baseOffset: base) ?? 0,
+        ]
+        result.updatedAt = Date()
+        return result
+    }
+}
+
+// MARK: - 数据源
+
+/// 蚂蚁充电机数据源（协议 3.0.2，APK 内嵌协议表实锤）：
+/// - 轮询 func 01（148B 实时块，ack 11）
+/// - 设置块 func 02（电源/充电/校准/系统，ack 12）
+/// - 写参数 func 22（ack 42）· 密码 func 23（ack 43）· 控制 func 51（ack 61）
+/// - 历史日志 func 03（ack 13）· 保护次数 func 05（ack 15）· 错误应答 FF
 @MainActor
 final class ChargerStore: ObservableObject {
     @Published private(set) var realtime: ChargerRealtime?
+    @Published private(set) var powerSettings: ChargerPowerSettings?
+    @Published private(set) var stageSettings: ChargerStageSettings?
+    @Published private(set) var protectCounts: [String: Double] = [:]
     @Published private(set) var historyRecords: [ChargerHistoryRecord] = []
     @Published private(set) var historyStatus = "尚未读取"
     @Published private(set) var lastAck = ""
     @Published private(set) var isPolling = false
     @Published private(set) var logs: [String] = []
+    /// 控制指令执行结果提示（成功/失败都更新）
+    @Published private(set) var controlToast: String?
+    /// 密码校验结果
+    @Published private(set) var authError: String?
+    /// 当前权限等级（实时帧 reg 0x00，0~9）
+    var currentAuth: Int { realtime?.currentAuth ?? 0 }
+    /// 设置块读取中
+    @Published private(set) var isReadingSettings = false
+
     /// 轮询间隔（秒）
     @Published var pollInterval: TimeInterval = {
         let stored = UserDefaults.standard.double(forKey: "device.charger.pollInterval")
@@ -23,15 +185,23 @@ final class ChargerStore: ObservableObject {
             UserDefaults.standard.set(pollInterval, forKey: "device.charger.pollInterval")
         }
     }
-    /// 自定义通讯地址（帧头第二字节），空串 = 默认 0xA1
+    /// 自定义通讯地址（帧头第二字节），空串 = 默认 0xC1
     @Published var customAddressHex = ""
-    @Published var customFuncHex = "11"
+    @Published var customFuncHex = "01"
     @Published var customRegisterHex = "0000"
     @Published var customDataHex = ""
 
     private let decoder = ChargerFrameDecoder()
     private weak var ble: DeviceBLEManager?
     private var pollTask: Task<Void, Never>?
+    /// 待接收的设置块（发送顺序对应，ack 0x12 时按 key 归位）
+    private var pendingSettingsBlocks: [ChargerSettingsBlock] = []
+    /// 待写入的参数（ack 0x42 时提示结果）
+    private var pendingWriteName: String?
+    /// 待执行的控制动作（ack 0x61 时提示结果）
+    private var pendingControl: ChargerControlAction?
+    /// 待校验的密码等级（ack 0x43 时提示结果）
+    private var pendingAuthLevel: Int?
 
     /// 当前通讯地址：自定义优先，回落默认
     var address: UInt8 {
@@ -43,7 +213,7 @@ final class ChargerStore: ObservableObject {
         ble.registerDataHandler("charger") { [weak self] data in
             Task { @MainActor in self?.feed(data) }
         }
-        appendLog("充电机协议：蚂蚁新协议引擎（CRC 小端 / 寄存器小端）")
+        appendLog("充电机协议：蚂蚁 3.0.2（APK 内嵌协议表 / 帧头 7E\(String(format: "%02X", address)) / CRC 小端）")
     }
 
     func deactivate() {
@@ -71,9 +241,12 @@ final class ChargerStore: ObservableObject {
         isPolling = false
     }
 
-    /// 清空缓存数据（实时帧/历史记录/日志），不动轮询间隔等用户设置
+    /// 清空缓存数据（实时帧/设置/历史记录/日志），不动轮询间隔等用户设置
     func clearCache() {
         realtime = nil
+        powerSettings = nil
+        stageSettings = nil
+        protectCounts = [:]
         historyRecords = []
         historyStatus = "尚未读取"
         lastAck = ""
@@ -89,18 +262,16 @@ final class ChargerStore: ObservableObject {
         }
     }
 
+    // MARK: - 帧分发
+
     private func feed(_ data: Data) {
         for frame in decoder.feed(data) {
             switch frame.funcCode {
-            case ChargerCommandConfig.realtimeFunc:
-                if let parsed = ChargerRealtime.from(data: frame.data) {
-                    realtime = parsed
-                } else {
-                    appendLog("0x11 响应 \(frame.data.count) 字节（布局不兼容，见诊断）")
-                    realtime = realtime ?? ChargerRealtime()
-                    realtime?.rawHex = frame.data.hexString
-                }
-            case ChargerCommandConfig.historyFunc:
+            case ChargerCommandConfig.realtimeAckFunc:
+                realtime = ChargerRealtime.parse(frame.data)
+            case ChargerCommandConfig.settingsAckFunc:
+                handleSettingsAck(frame)
+            case ChargerCommandConfig.logAckFunc:
                 let records = ChargerProtocol.parseHistoryRecords(frame.data)
                 if records.isEmpty {
                     historyStatus = historyRecords.isEmpty ? "无更多记录" : "读取完成 · \(historyRecords.count) 条"
@@ -108,15 +279,265 @@ final class ChargerStore: ObservableObject {
                     historyRecords.append(contentsOf: records)
                     historyStatus = "已读取 \(historyRecords.count) 条"
                 }
+            case ChargerCommandConfig.protectNumAckFunc:
+                handleProtectNumAck(frame)
+            case ChargerCommandConfig.writeAckFunc:
+                handleWriteAck(frame)
+            case ChargerCommandConfig.authAckFunc:
+                handleAuthAck(frame)
+            case ChargerCommandConfig.controlAckFunc:
+                handleControlAck(frame)
+            case ChargerCommandConfig.errorFunc:
+                handleErrorAck(frame)
+            case 0x86:
+                // 旧版历史命令（mini 程序 ChargerHistoryTools 路径），保留兼容
+                let records = ChargerProtocol.parseHistoryRecords(frame.data)
+                if !records.isEmpty {
+                    historyRecords.append(contentsOf: records)
+                    historyStatus = "已读取 \(historyRecords.count) 条"
+                }
             default:
                 appendLog("收到功能码 0x\(String(format: "%02X", frame.funcCode))，寄存器 \(frame.register)，\(frame.data.count) 字节")
             }
+            lastAck = String(format: "0x%02X · %d 字节", frame.funcCode, frame.data.count)
+        }
+    }
+
+    /// ack 0x12：按发送顺序归位设置块
+    private func handleSettingsAck(_ frame: ChargerFrame) {
+        guard let block = pendingSettingsBlocks.first else {
+            appendLog("收到设置应答但无待归位块（\(frame.data.count) 字节）")
+            return
+        }
+        pendingSettingsBlocks.removeFirst()
+        switch block.key {
+        case ChargerSettingsBlock.power.key:
+            powerSettings = ChargerPowerSettings.parse(frame.data)
+        case ChargerSettingsBlock.charge.key:
+            stageSettings = ChargerStageSettings.parse(frame.data, blockStart: block.start)
+        default:
+            appendLog("设置块 \(block.title)：\(frame.data.count) 字节（仅诊断）")
+        }
+        appendLog("设置块 \(block.title) 已更新（\(frame.data.count) 字节）")
+    }
+
+    /// ack 0x15：保护次数（10 × uint16）
+    private func handleProtectNumAck(_ frame: ChargerFrame) {
+        let defs: [(Int, String, String)] = [
+            (0, "powerOnTimes", "上电次数"),
+            (2, "loadMutationTimes", "负载突变次数"),
+            (4, "chargingTimes", "充电次数"),
+            (6, "overTemperatureProtectionTimes", "过温保护次数"),
+            (8, "resonantChamberOvercurrentTimes", "谐振腔过流次数"),
+            (10, "internalCommunicationErrorTimes", "内部通信错误次数"),
+            (12, "shortCircuitProtectionTimes", "短路保护次数"),
+            (14, "manualRestartTimes", "手动重启次数"),
+            (16, "watchdogResetTimes", "看门狗复位次数"),
+            (18, "abnormalRestartTimes", "异常重启次数"),
+        ]
+        var result: [String: Double] = [:]
+        for (offset, key, _) in defs {
+            if let value = ChargerProtocol.decodeValue(frame.data, offset: offset, length: 2, signed: false) {
+                result[key] = value
+            }
+        }
+        protectCounts = result
+        appendLog("保护次数已更新（\(result.count) 项）")
+    }
+
+    /// ack 0x42：写参数结果（首字节 00=成功，其余见 ChargerErrorCode）
+    private func handleWriteAck(_ frame: ChargerFrame) {
+        let name = pendingWriteName ?? "参数"
+        pendingWriteName = nil
+        if let first = frame.data.first {
+            if first == 0 {
+                controlToast = "\(name) 写入成功"
+                appendLog("写参数成功：\(name)")
+                // 写成功后回读刷新
+                Task { await readSettings(blocks: [.power, .charge]) }
+            } else {
+                let reason = ChargerErrorCode.table[first] ?? String(format: "错误码 0x%02X", first)
+                controlToast = "\(name) 写入失败：\(reason)"
+                appendLog("写参数失败：\(name) → \(reason)")
+            }
+        }
+    }
+
+    /// ack 0x43：密码校验结果
+    private func handleAuthAck(_ frame: ChargerFrame) {
+        let level = pendingAuthLevel ?? 0
+        pendingAuthLevel = nil
+        if let first = frame.data.first, first == 0 {
+            authError = nil
+            controlToast = "权限校验通过（\(level) 级）"
+            appendLog("密码校验通过（\(level) 级）")
+        } else {
+            let reason = frame.data.first.flatMap { ChargerErrorCode.table[$0] } ?? "密码错误"
+            authError = reason
+            appendLog("密码校验失败：\(reason)")
+        }
+    }
+
+    /// ack 0x61：控制结果（数据按动作序号归位，首字节 00=成功）
+    private func handleControlAck(_ frame: ChargerFrame) {
+        guard let action = pendingControl else {
+            appendLog("控制应答：\(frame.data.map { String(format: "%02X", $0) }.joined())")
+            return
+        }
+        pendingControl = nil
+        // 协议表 reportDefine[61]：offset 0=保存应用 2=关闭充电 3=打开充电 4=打开输出 5=关闭输出…
+        // 本命令只回一个结果，取首字节
+        if let first = frame.data.first, frame.data.count > 0 {
+            if first == 0 {
+                controlToast = "\(action.title) 已执行"
+                appendLog("控制成功：\(action.title)")
+            } else {
+                let reason = ChargerErrorCode.table[first] ?? String(format: "错误码 0x%02X", first)
+                controlToast = "\(action.title) 失败：\(reason)"
+                appendLog("控制失败：\(action.title) → \(reason)")
+            }
+        } else {
+            controlToast = "\(action.title) 已发送"
+        }
+    }
+
+    /// ack 0xFF：错误应答
+    private func handleErrorAck(_ frame: ChargerFrame) {
+        guard let first = frame.data.first else { return }
+        let reason = ChargerErrorCode.table[first] ?? String(format: "错误码 0x%02X", first)
+        controlToast = "设备拒绝：\(reason)"
+        appendLog("错误应答：\(reason)")
+    }
+
+    // MARK: - 设置参数读取
+
+    /// 顺序读取设置块（块间留间隔等应答归位）
+    func readSettings(blocks: [ChargerSettingsBlock] = [.power, .charge]) async {
+        guard let ble, ble.isConnected(.charger) else {
+            controlToast = "请先连接设备"
+            return
+        }
+        isReadingSettings = true
+        defer { isReadingSettings = false }
+        pendingSettingsBlocks = []
+        for block in blocks {
+            pendingSettingsBlocks.append(block)
+            do {
+                try await ble.write(ChargerProtocol.settingsFrame(block: block, address: address), kind: .charger)
+                try? await Task.sleep(nanoseconds: 350_000_000)
+            } catch {
+                appendLog("读取设置块失败：\(error.localizedDescription)")
+                pendingSettingsBlocks.removeAll { $0.key == block.key }
+                return
+            }
+        }
+    }
+
+    // MARK: - 写参数（func 22）
+
+    /// 写单个寄存器。value 为已缩放显示值（内部 × range 转回 raw）。
+    /// - Parameters:
+    ///   - def: 寄存器定义（offset 即寄存器地址）
+    ///   - value: 用户输入的显示值
+    ///   - name: 提示用名称
+    func writeParameter(_ def: ChargerRegDef, value: Double, name: String) async {
+        guard let ble, ble.isConnected(.charger) else {
+            controlToast = "请先连接设备"
+            return
+        }
+        guard currentAuth >= 1 else {
+            controlToast = "权限不足：请先在权限卡通过密码校验"
+            return
+        }
+        let scaled = value * (def.range > 0 ? def.range : 1)
+        guard scaled >= 0, scaled < 65536, def.length <= 4 else {
+            controlToast = "\(name)：数值超范围"
+            return
+        }
+        pendingWriteName = name
+        let frame = ChargerProtocol.writeFrame(register: UInt16(def.offset), rawValue: UInt64(scaled), length: def.length, address: address)
+        do {
+            try await ble.write(frame, kind: .charger)
+            appendLog("写参数 \(name)：\(frame.hexString)")
+        } catch {
+            pendingWriteName = nil
+            appendLog("写参数失败：\(error.localizedDescription)")
+        }
+    }
+
+    // MARK: - 密码权限（func 23）
+
+    /// 校验密码（1~4 级 8 字节，5/9 级 12 字节）
+    func authenticate(level: Int, password: String) async {
+        guard let ble, ble.isConnected(.charger) else {
+            authError = "请先连接设备"
+            return
+        }
+        let trimmed = password.trimmingCharacters(in: .whitespaces)
+        let required = level >= 5 ? 12 : 8
+        guard trimmed.count <= required, !trimmed.isEmpty else {
+            authError = "密码长度需 1~\(required) 字符"
+            return
+        }
+        pendingAuthLevel = level
+        authError = nil
+        let frame = ChargerProtocol.authFrame(level: level, password: trimmed, address: address)
+        do {
+            try await ble.write(frame, kind: .charger)
+            appendLog("密码校验（\(level) 级）：\(frame.hexString)")
+        } catch {
+            pendingAuthLevel = nil
+            authError = error.localizedDescription
+        }
+    }
+
+    // MARK: - 控制（func 51）
+
+    /// 执行控制动作。setVoltage/setCurrent 需带数值（已缩放 raw）。
+    func performControl(_ action: ChargerControlAction, rawValue: UInt64? = nil) async {
+        guard let ble, ble.isConnected(.charger) else {
+            controlToast = "请先连接设备"
+            return
+        }
+        guard currentAuth >= action.requiredLevel else {
+            controlToast = "\(action.title) 需要 \(action.requiredLevel) 级权限（当前 \(currentAuth) 级），请先校验密码"
+            return
+        }
+        var extra: [UInt8] = []
+        if action == .setVoltage || action == .setCurrent {
+            guard let rawValue else {
+                controlToast = "缺少数值"
+                return
+            }
+            extra = [UInt8(truncatingIfNeeded: rawValue), UInt8(truncatingIfNeeded: rawValue >> 8)]
+        }
+        guard let frame = ChargerProtocol.controlFrame(template: action.template, extra: extra, address: address) else {
+            controlToast = "指令模板错误"
+            return
+        }
+        pendingControl = action
+        do {
+            try await ble.write(frame, kind: .charger)
+            appendLog("控制 \(action.title)：\(frame.hexString)")
+        } catch {
+            pendingControl = nil
+            appendLog("控制发送失败：\(error.localizedDescription)")
+        }
+    }
+
+    /// 电源模式设置电压/电流（func 51 22/23，level 5，range 分别 /10 V、/100 A）
+    func setPowerOutput(voltage: Double?, current: Double?) async {
+        if let voltage {
+            await performControl(.setVoltage, rawValue: UInt64(max(0, voltage * 10)))
+        }
+        if let current {
+            await performControl(.setCurrent, rawValue: UInt64(max(0, current * 100)))
         }
     }
 
     // MARK: - 历史数据
 
-    /// 按页拉取历史监控数据（ChargerHistoryTools：页大小 + 起始序号，序号从 1 起）
+    /// 按页拉取历史监控数据（func 03，寄存器 = 页码；ack 13 返回 8 字节/条）
     func fetchHistory(pages: Int = 3) async {
         guard let ble, ble.isConnected(.charger) else {
             historyStatus = "请先连接设备"
@@ -127,7 +548,7 @@ final class ChargerStore: ObservableObject {
         for page in 0..<max(1, pages) {
             guard !Task.isCancelled else { return }
             do {
-                try await ble.write(ChargerProtocol.historyFrame(page: page, pageSize: ChargerCommandConfig.historyPageSize, address: address), kind: .charger)
+                try await ble.write(ChargerProtocol.historyFrame(page: page, address: address), kind: .charger)
                 // 页间留间隔，等设备返回再翻页
                 try? await Task.sleep(nanoseconds: 300_000_000)
             } catch {
@@ -135,6 +556,12 @@ final class ChargerStore: ObservableObject {
                 appendLog("历史数据读取失败：\(error.localizedDescription)")
                 return
             }
+        }
+        // 兜底：固件若走旧命令字（mini 程序 ChargerHistoryTools 的 func 86），再发旧帧比对
+        do {
+            try await ble.write(ChargerProtocol.legacyHistoryFrame(page: 0, pageSize: ChargerCommandConfig.historyPageSize, address: address), kind: .charger)
+        } catch {
+            appendLog("旧版历史帧发送失败：\(error.localizedDescription)")
         }
     }
 
@@ -159,7 +586,7 @@ final class ChargerStore: ObservableObject {
             appendLog("十六进制格式不正确")
             return
         }
-        let frame = ChargerProtocol.frame(funcCode: funcCode, register: register, data: data, readLength: data.isEmpty ? 0xF5 : 0, address: address)
+        let frame = ChargerProtocol.frame(funcCode: funcCode, register: register, data: data, readLength: data.isEmpty ? 0x94 : 0, address: address)
         do {
             try await ble.write(frame, kind: .charger)
             lastAck = "已发送，等待应答"
@@ -187,5 +614,10 @@ final class ChargerStore: ObservableObject {
     private func appendLog(_ text: String) {
         logs.append(text)
         if logs.count > 60 { logs.removeFirst(logs.count - 60) }
+    }
+
+    /// UI toast 用完后清除
+    func clearToast() {
+        controlToast = nil
     }
 }
