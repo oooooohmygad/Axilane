@@ -468,17 +468,19 @@ struct DeviceTabView: View {
             })
         case .dianjingMeter:
             // 实时配置摘要：显示模式（单显/轮切）· 表盘颜色/模式 · 轮换速度 · 背光亮度
-            let mode = dianjingStore.autoStyleState == 2 ? "轮切" : "单显"
+            // 寄存器 7 语义 1=轮切 / 2=单屏（与 DianjingStore.isAutoStyleRotating 一致）
+            let rotating = dianjingStore.autoStyleState == 1
+            let mode = rotating ? "轮切" : "单显"
             let theme = dianjingThemeTitle(dianjingStore.dialStyle)
             let rotation = dianjingStore.autoStyleTime > 0 ? "\(dianjingStore.autoStyleTime)s" : "--"
             let backlightIndex = max(0, min(2, dianjingStore.backlight - 1))
             return AnyView(HStack(spacing: 8) {
                 summaryTile(value: mode, unit: "", label: "显示模式",
-                            color: dianjingStore.autoStyleState == 2 ? Theme.teal : Theme.brand)
+                            color: rotating ? Theme.teal : Theme.brand)
                 summaryTile(value: dianjingStore.dialStyle.isEmpty ? "--" : dianjingStore.dialStyle,
                             unit: "", label: theme.isEmpty ? "颜色/模式" : theme, color: .indigo)
                 summaryTile(value: rotation, unit: "", label: "轮换速度",
-                            color: dianjingStore.autoStyleState == 2 ? Theme.green : Theme.secondary)
+                            color: rotating ? Theme.green : Theme.secondary)
                 summaryTile(value: ["低", "中", "高"][backlightIndex], unit: "", label: "背光亮度",
                             color: Theme.orange)
             })

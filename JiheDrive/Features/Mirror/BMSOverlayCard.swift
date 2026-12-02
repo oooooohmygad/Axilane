@@ -15,7 +15,7 @@ struct BMSOverlayCard: View {
     var fields: Set<BMSOverlayConfig.Field> = BMSOverlayConfig.fields
     /// 设置页缩略预览时略收紧阴影
     var compactChrome: Bool = false
-    /// 卡片背景透明度（烧录路径从配置读；预览保持默认 0.55 观感）
+    /// 卡片背景透明度（预览与烧录共用，滑杆两边所见即所得）
     var backgroundOpacity: Double = BMSOverlayConfig.overlayOpacity
 
     private var flow: String { realtime?.flowLabel ?? "—" }
@@ -36,12 +36,12 @@ struct BMSOverlayCard: View {
         return Color(hex: 0x22C55E)
     }
 
-    // MARK: 等比字号（相对卡片宽度）——电量刻意收小，避免盖住车机画面
+    // MARK: 等比字号（相对卡片宽度）——2026-12-02 整体上调：投到仪表后字太小看不清
 
-    private var flowSize: CGFloat { cardWidth * 0.078 }
-    private var valueSize: CGFloat { cardWidth * 0.118 }
-    private var unitSize: CGFloat { cardWidth * 0.068 }
-    private var metricSize: CGFloat { cardWidth * 0.068 }
+    private var flowSize: CGFloat { cardWidth * 0.090 }
+    private var valueSize: CGFloat { cardWidth * 0.134 }
+    private var unitSize: CGFloat { cardWidth * 0.078 }
+    private var metricSize: CGFloat { cardWidth * 0.082 }
     private var hPadding: CGFloat { cardWidth * 0.070 }
     private var vPadding: CGFloat { cardWidth * 0.048 }
     private var barHeight: CGFloat { max(2.5, cardWidth * 0.014) }
@@ -114,26 +114,17 @@ struct BMSOverlayCard: View {
         .background {
             let radius: CGFloat = compactChrome ? 11 : 13
             RoundedRectangle(cornerRadius: radius, style: .continuous)
-                // 投屏烧录用实色渐变（ImageRenderer 对 material 常渲成灰块），透明度可调少遮挡；
-                // 预览路径保留 ultraThinMaterial 玻璃观感
-                .fill(compactChrome
-                      ? AnyShapeStyle(LinearGradient(
-                          colors: [Color(red: 0.05, green: 0.09, blue: 0.14).opacity(backgroundOpacity),
-                                   Color(red: 0.02, green: 0.04, blue: 0.08).opacity(backgroundOpacity * 0.82)],
-                          startPoint: .top, endPoint: .bottom))
-                      : AnyShapeStyle(.ultraThinMaterial.opacity(0.72)))
+                // 预览与烧录统一用同一套实色渐变，透明度滑杆两边所见即所得：
+                // 之前预览路径是固定 0.72 的 ultraThinMaterial，调透明度几乎看不到变化。
+                // （ImageRenderer 对 material 常渲成灰块，实色渐变是烧录的唯一可靠路径）
+                .fill(LinearGradient(
+                    colors: [Color(red: 0.05, green: 0.09, blue: 0.14).opacity(backgroundOpacity),
+                             Color(red: 0.02, green: 0.04, blue: 0.08).opacity(backgroundOpacity * 0.82)],
+                    startPoint: .top, endPoint: .bottom))
                 .overlay(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
                         .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7)
                 )
-                .overlay(alignment: .leading) {
-                    // 左侧状态色竖条：比顶部横线更克制，也不抢电量条
-                    Capsule()
-                        .fill(accent.opacity(0.85))
-                        .frame(width: 2.5)
-                        .padding(.vertical, vPadding * 0.55)
-                        .padding(.leading, 3)
-                }
                 .shadow(color: accent.opacity(compactChrome ? 0.16 : 0.22),
                         radius: compactChrome ? 5 : 8, y: 2)
         }

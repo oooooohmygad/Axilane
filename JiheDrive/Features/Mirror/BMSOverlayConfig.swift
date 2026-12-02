@@ -54,12 +54,12 @@ enum BMSOverlayConfig {
             case .large: return "放大"
             }
         }
-        /// 叠画卡片相对画布宽度的比例（收一档：电量横排后不再需要那么宽）
+        /// 叠画卡片相对画布宽度的比例（2026-12-02 放大一档：字号上调后不再挤）
         var widthRatio: CGFloat {
             switch self {
-            case .compact: return 0.18
-            case .regular: return 0.22
-            case .large: return 0.28
+            case .compact: return 0.20
+            case .regular: return 0.24
+            case .large: return 0.31
             }
         }
     }

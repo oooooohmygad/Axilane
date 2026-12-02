@@ -79,7 +79,10 @@ enum VehicleSettingsService {
                 desc: "加速后松开转把，恢复巡航速度",
                 cmd: "64",
                 kind: .toggle,
-                readKeys: ["cruiseControlFunction", "cruiseMode"],
+                // 状态以 cruiseControlHold 为准（miniapp 同款：raw[item.key] 直取）。
+                // 之前把 cruiseControlFunction 放第一位——部分车该键常驻 0，
+                // 真实开关落在 cruiseControlHold 上，导致「开着被识别为关」
+                readKeys: ["cruiseControlHold", "cruiseMode", "cruiseControlFunction"],
                 aliases: ["cruiseMode", "cruiseControlFunction"]
             ),
             VehicleSettingItem(
@@ -88,7 +91,7 @@ enum VehicleSettingsService {
                 desc: "控制动力输出，减少湿滑路面打滑",
                 cmd: "59",
                 kind: .toggle,
-                readKeys: ["tcsTractionControl", "etcsTractionControl"],
+                readKeys: ["etcsTractionControl", "tcsTractionControl"],
                 aliases: ["tcsTractionControl"]
             ),
             VehicleSettingItem(

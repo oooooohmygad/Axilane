@@ -134,6 +134,9 @@ struct ModelViewerWebView: UIViewRepresentable {
         if context.coordinator.active != active {
             context.coordinator.active = active
             applyActive(view, active: active)
+            // 暂停期间（切到其他 Tab）主题切换下发的灯光状态从未渲染过：
+            // 恢复前台时强制补发全部期望状态（灯光/坐垫/光束均幂等），杜绝深浅色切换后近光不灭
+            if active { context.coordinator.applyDesired(view, force: true) }
         }
     }
 

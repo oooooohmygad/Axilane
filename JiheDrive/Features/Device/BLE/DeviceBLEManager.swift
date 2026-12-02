@@ -241,6 +241,10 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     private static let archiveKey = "device.last.connections"
 
+    /// 不落记忆的类型（2026-12-02 用户指令）：速牛灯具 / 点睛仪表
+    /// 只连用，不记住、不回连，历史记忆在读写时顺手清掉
+    static let memoryExcludedKinds: Set<DeviceKind> = [.lamp, .dianjingMeter]
+
     private func saveConnectionArchive() {
         // 合并而非重建：BMS 等设备掉线后，后续连任意一台设备都不能把它的记忆冲掉。
         // 只有显式「忘记」/「清除缓存」/同类换机才清对应档案。
@@ -250,8 +254,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         // finishDiscovery / 订阅成功里立刻 save 时 connectedDevices 往往还是旧快照，
         // 刚连上的保护板（尤其彦阳）会「连过一次却记不住」。
         var all = UserDefaults.standard.dictionary(forKey: Self.archiveKey) as? [String: [String: String]] ?? [:]
+        // 灯具/点睛不进记忆：历史上存过的也一并清掉
+        for kind in Self.memoryExcludedKinds { all.removeValue(forKey: kind.rawValue) }
         var firstLegacy: (kind: DeviceKind, id: UUID, name: String, brand: String, lamp: String)?
         for (kind, session) in sessionByKind {
+            guard !Self.memoryExcludedKinds.contains(kind) else { continue }
             switch session.connectionState {
             case .connected, .discovering, .connecting: break
             default: continue
@@ -319,9 +326,17 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     }
 
     /// 已保存的连接记忆（设备设置页用）：kind → (id, name)
+    /// 灯具/点睛不返回，且历史残留档案在此顺手清除
     static func savedConnections() -> [DeviceKind: (id: UUID, name: String)] {
-        guard let all = UserDefaults.standard.dictionary(forKey: archiveKey) as? [String: [String: String]] else {
+        guard var all = UserDefaults.standard.dictionary(forKey: archiveKey) as? [String: [String: String]] else {
             return [:]
+        }
+        var purged = false
+        for kind in memoryExcludedKinds where all.removeValue(forKey: kind.rawValue) != nil {
+            purged = true
+        }
+        if purged {
+            UserDefaults.standard.set(all, forKey: archiveKey)
         }
         var result: [DeviceKind: (id: UUID, name: String)] = [:]
         for (key, entry) in all {
@@ -338,6 +353,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             disconnectSession(session, keepArchive: false, announce: true)
         } else {
             clearConnectionArchive(kind: kind)
+            // 未连接路径原本不动任何 @Published，SwiftUI 不重绘——
+            // 表现为「点忘记没反应」，这里补一次状态发布让记忆列表立刻消失
+            publishState()
         }
     }
 
@@ -371,6 +389,8 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                   let id = UUID(uuidString: idString),
                   let kindRaw = archive["kind"],
                   let kind = DeviceKind(rawValue: kindRaw) else { continue }
+            // 灯具/点睛不回连（2026-12-02 用户指令），历史残留档案也不认
+            guard !Self.memoryExcludedKinds.contains(kind) else { continue }
             guard kind.autoReconnectByDefault else {
                 log("\(kind.shortTitle) 默认不自动回连（记忆已保留）")
                 continue
