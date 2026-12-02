@@ -100,7 +100,7 @@ targets:
     info:
       path: JiheDriveWidget/Info.plist
       properties:
-        CFBundleDisplayName: 极核智行
+        CFBundleDisplayName: Ride智行
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 

@@ -619,7 +619,7 @@ struct JiheDriveHomeWidget: Widget {
         StaticConfiguration(kind: kind, provider: SnapshotProvider()) { entry in
             JiheDriveWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("极核智行")
+        .configurationDisplayName("Ride智行")
         .description("今日骑行、电量与快捷控制")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()

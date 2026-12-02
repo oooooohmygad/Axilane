@@ -43,12 +43,12 @@ enum CPInfo {
         /// iPhone 会在 CarPlay 主屏渲染该按钮，点按时发 requestUI 命令。
         var oemIconPNG: Data?
         /// 车辆按钮下方显示的文字。
-        var oemIconLabel: String = "极核智行"
+        var oemIconLabel: String = "Ride智行"
 
         static func `default`(deviceID: String) -> Configuration {
             // 画面参数来自设置（CPDisplayConfig）：默认 720P 档 × 仪表 32:15 比例（投极核满屏）；
             // 物理宽度决定 CarPlay 主屏图标大小（mm 越大图标越小）
-            Configuration(name: "极核智行", deviceID: deviceID,
+            Configuration(name: "Ride智行", deviceID: deviceID,
                           width: CPDisplayConfig.width, height: CPDisplayConfig.height,
                           maxFPS: CPDisplayConfig.sanitizedFPS,
                           widthPhysicalMM: CPDisplayConfig.widthPhysicalMM)
@@ -87,18 +87,18 @@ enum CPInfo {
             ["appStateID": 3, "state": false],
         ]]
         let hidDevices = [
-            hidDevice(HID.touch, name: "极核智行触控屏",
+            hidDevice(HID.touch, name: "Ride智行触控屏",
                       descriptor: touchDescriptor(width: config.width, height: config.height)),
-            hidDevice(HID.knob, name: "极核智行旋钮", descriptor: knobDescriptor),
-            hidDevice(HID.media, name: "极核智行多媒体键", descriptor: mediaDescriptor),
-            hidDevice(HID.telephony, name: "极核智行电话键", descriptor: telephonyDescriptor),
+            hidDevice(HID.knob, name: "Ride智行旋钮", descriptor: knobDescriptor),
+            hidDevice(HID.media, name: "Ride智行多媒体键", descriptor: mediaDescriptor),
+            hidDevice(HID.telephony, name: "Ride智行电话键", descriptor: telephonyDescriptor),
         ]
         var info: [String: Any] = [
             "sourceVersion": "509.11",
             "features": NSNumber(value: features(audio: false)),
             "statusFlags": 4,
             "model": "JiheDrive1,1",
-            "manufacturer": "极核智行",
+            "manufacturer": "Ride智行",
             "deviceID": config.deviceID,
             "bluetoothIDs": [config.deviceID],
             "name": config.name,
