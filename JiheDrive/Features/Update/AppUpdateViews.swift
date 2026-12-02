@@ -202,6 +202,12 @@ struct UpdateSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var sharing = false
     @State private var exporting = false
+    /// 按下按钮瞬间捕获的文件 URL。sheet 内容绝不能对会变的 phase 做模式匹配：
+    /// 后台自动检查（卡片 5 分钟节流/手动重检）会把 phase 切到 .checking/.available，
+    /// `if case .downloaded` 不成立 → sheet 弹出空内容 = 白屏（用户实测复现）
+    @State private var shareURL: URL?
+    @State private var exportURL: URL?
+    @State private var fileMissingHint = false
     @State private var showServerEditor = false
     @State private var serverURL = AppUpdateService.serverBaseURL
 
@@ -239,14 +245,10 @@ struct UpdateSheet: View {
             .task { await updater.loadHistory() }
         }
         .sheet(isPresented: $sharing) {
-            if case .downloaded(let url, _) = updater.phase {
-                ActivityShareSheet(items: [url])
-            }
+            if let shareURL { ActivityShareSheet(items: [shareURL]) }
         }
         .sheet(isPresented: $exporting) {
-            if case .downloaded(let url, _) = updater.phase {
-                DocumentExportSheet(url: url)
-            }
+            if let exportURL { DocumentExportSheet(url: exportURL) }
         }
     }
 
@@ -359,19 +361,41 @@ struct UpdateSheet: View {
                 .padding(.vertical, 6)
                 Button("取消下载", role: .cancel) { updater.cancelDownload() }
                     .buttonStyle(UpdateSecondaryStyle())
-            case .downloaded:
-                Button { sharing = true } label: {
+            case .downloaded(let fileURL, _):
+                Button {
+                    guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                        fileMissingHint = true
+                        return
+                    }
+                    shareURL = fileURL
+                    sharing = true
+                } label: {
                     Label("打开或分享 IPA", systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity)
                         .frame(height: 48)
                 }
                 .buttonStyle(UpdatePrimaryStyle())
-                Button { exporting = true } label: {
+                Button {
+                    guard FileManager.default.fileExists(atPath: fileURL.path) else {
+                        fileMissingHint = true
+                        return
+                    }
+                    fileMissingHint = false
+                    exportURL = fileURL
+                    exporting = true
+                } label: {
                     Label("保存到文件", systemImage: "folder")
                         .frame(maxWidth: .infinity)
                         .frame(height: 44)
                 }
                 .buttonStyle(UpdateSecondaryStyle())
+                if fileMissingHint {
+                    // 下载件落在 tmp/，系统随时可能清理；没了就别弹空白 sheet，明说原因
+                    Text("下载文件已被系统清理，点「重新检测」重新下载即可。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.red)
+                        .frame(maxWidth: .infinity, alignment: .center)
+                }
                 // 已下载状态下服务器又发了新版：重新检测后按新构建号重新下载
                 Button { Task { await updater.manualCheck() } } label: {
                     Label("重新检测", systemImage: "arrow.triangle.2.circlepath")
@@ -571,7 +595,15 @@ struct ActivityShareSheet: UIViewControllerRepresentable {
 struct DocumentExportSheet: UIViewControllerRepresentable {
     let url: URL
     func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+        // 下载件在 tmp/：既可能被系统清理，部分系统版本上从 tmp 导出会得到空白选择器。
+        // 先拷到 Documents（文件 App「我的 iPhone/JiheDrive」里也可见），拷贝失败才退回原地址。
+        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
+        let target = docs.appendingPathComponent(url.lastPathComponent)
+        try? FileManager.default.removeItem(at: target)
+        if (try? FileManager.default.copyItem(at: url, to: target)) != nil {
+            return UIDocumentPickerViewController(forExporting: [target], asCopy: true)
+        }
+        return UIDocumentPickerViewController(forExporting: [url], asCopy: true)
     }
     func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
 }
