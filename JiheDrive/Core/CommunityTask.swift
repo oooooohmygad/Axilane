@@ -1,12 +1,46 @@
 import Foundation
 
-/// 社区任务：发帖 → 点赞 → 分享 → 删帖
+/// 社区任务：发帖 → 点赞 → 分享 → 删帖（对齐小程序 communityTask.js）
 /// 发帖只允许手动点一次；今日已发过就不再 create。
 enum CommunityTask {
     private static let base = "/v1.0/social/cfmotoserversocial"
     private static let mine = "/v1.0/mine/cfmotoservermine"
-    private static let postContent = "生尽欢，死无憾。"
     private static let lock = CommunityTaskLock()
+
+    // MARK: - 自动任务偏好（App / 小组件共用，只用 Foundation）
+
+    private static let autoEnabledKey = "jihe.task.auto.enabled"
+    private static let postContentKey = "jihe.task.post.content"
+    /// 未自定义时的兜底文案
+    static let defaultPostContent = "生尽欢，死无憾。"
+
+    /// 自动任务总开关：自动补签 + 社区任务自动执行。默认开启（对齐历史行为：签到一直随刷新自动补）。
+    static var autoEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: autoEnabledKey) as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: autoEnabledKey) }
+    }
+
+    /// 实际发帖内容：自定义优先，为空回落默认
+    static var postContent: String {
+        let saved = UserDefaults.standard.string(forKey: postContentKey) ?? ""
+        let trimmed = saved.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? defaultPostContent : trimmed
+    }
+
+    /// 保存自定义帖子内容；空文本视为清除自定义
+    static func setPostContent(_ text: String) {
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            UserDefaults.standard.removeObject(forKey: postContentKey)
+        } else {
+            UserDefaults.standard.set(trimmed, forKey: postContentKey)
+        }
+    }
+
+    /// 清除自定义，恢复默认文案
+    static func resetPostContent() {
+        UserDefaults.standard.removeObject(forKey: postContentKey)
+    }
 
     static func todayKey() -> String {
         let formatter = DateFormatter()

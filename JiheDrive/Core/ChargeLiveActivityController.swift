@@ -3,8 +3,12 @@ import ActivityKit
 
 #if !WIDGET_EXTENSION
 enum ChargeLiveActivityController {
-    /// 去重：SOC/功率等关键字段没变就不推 ActivityKit，加快节拍后避免被系统限流
-    private static var lastPushKey = ""
+    /// 上次写入灵动岛的指纹，避免无变化空刷被系统节流
+    private static var lastFingerprint = ""
+    /// 稳定充满时刻：按剩余分钟重算时若偏差不大则沿用，倒计时才不会每拍跳变
+    private static var pinnedEndTime: Date?
+    private static var pinnedMinutes: Int?
+    private static var pinnedVin: String?
 
     static func sync(vehicle: Vehicle, battery: BatteryInfo?) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
@@ -22,11 +26,12 @@ enum ChargeLiveActivityController {
             guard let amps = liveBattery?.current, let volts = liveBattery?.voltage, volts > 0 else { return nil }
             return abs(amps) * volts
         }()
-        // 充满时间点：chargeMinutes 可用时换算，灵动岛倒计时自走
-        let chargeEndTime: Date? = {
-            guard charging, let minutes = liveBattery?.chargeMinutes, minutes > 0 else { return nil }
-            return Date().addingTimeInterval(TimeInterval(minutes) * 60)
-        }()
+        let vin = vehicle.vinNo
+        let chargeEndTime = resolveChargeEndTime(
+            vin: vin,
+            charging: charging,
+            minutes: liveBattery?.chargeMinutes
+        )
         let state = ChargeActivityAttributes.ContentState(
             soc: soc,
             rangeKm: range,
@@ -42,30 +47,55 @@ enum ChargeLiveActivityController {
         let stale = Date().addingTimeInterval(45 * 60)
         let content = ActivityContent(state: state, staleDate: stale)
 
-        let vin = vehicle.vinNo
         for leftover in Activity<ChargeActivityAttributes>.activities where leftover.attributes.vin != vin {
             Task { await leftover.end(nil, dismissalPolicy: .immediate) }
         }
         let existing = Activity<ChargeActivityAttributes>.activities.filter { $0.attributes.vin == vin }
         if charging {
-            let ampsKey = Int((liveBattery?.current ?? 0) * 10)
-            let powerKey = Int(powerWatts ?? 0)
-            let pushKey = "\(vin)|\(soc)|\(range)|\(eta)|\(ampsKey)|\(powerKey)|\(charging)"
+            let ampsKey = Int(((liveBattery?.current ?? 0) * 10).rounded())
+            let powerKey = Int((powerWatts ?? 0).rounded())
+            let fingerprint = "\(vin)|\(soc)|\(range)|\(ampsKey)|\(powerKey)|\(eta)|\(chargeEndTime?.timeIntervalSince1970 ?? 0)"
             if let activity = existing.first {
-                guard pushKey != lastPushKey else { return }
-                lastPushKey = pushKey
+                // 数值没变就不刷，留给 ActivityKit 配额给真正变化
+                if fingerprint == lastFingerprint { return }
+                lastFingerprint = fingerprint
                 Task { await activity.update(content) }
             } else {
-                lastPushKey = pushKey
+                lastFingerprint = fingerprint
                 let attributes = ChargeActivityAttributes(vin: vin)
                 _ = try? Activity.request(attributes: attributes, content: content, pushType: nil)
             }
         } else {
-            lastPushKey = ""
+            lastFingerprint = ""
+            pinnedEndTime = nil
+            pinnedMinutes = nil
+            pinnedVin = nil
             for activity in Activity<ChargeActivityAttributes>.activities {
                 Task { await activity.end(nil, dismissalPolicy: .immediate) }
             }
         }
+    }
+
+    /// 剩余分钟变化 ≤1 或推算终点与钉住值差 <90s 时沿用旧终点，避免每次 sync 重置倒计时。
+    private static func resolveChargeEndTime(vin: String, charging: Bool, minutes: Int?) -> Date? {
+        guard charging, let minutes, minutes > 0 else {
+            pinnedEndTime = nil
+            pinnedMinutes = nil
+            pinnedVin = nil
+            return nil
+        }
+        let proposed = Date().addingTimeInterval(TimeInterval(minutes) * 60)
+        if pinnedVin == vin,
+           let pinned = pinnedEndTime,
+           let oldMinutes = pinnedMinutes,
+           abs(oldMinutes - minutes) <= 1,
+           abs(pinned.timeIntervalSince(proposed)) < 90 {
+            return pinned
+        }
+        pinnedVin = vin
+        pinnedMinutes = minutes
+        pinnedEndTime = proposed
+        return proposed
     }
 
     private static func etaText(battery: BatteryInfo?, charging: Bool) -> String {

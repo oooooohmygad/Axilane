@@ -37,6 +37,15 @@ enum MainTab: String, CaseIterable, Identifiable {
         case .settings: return "person.fill"
         }
     }
+
+    /// 切走后是否仍挂在主界面上。
+    /// 车辆要保 3D / 主题视频；设备 / CarPlay 要保 BLE / 投屏；「我的」不保。
+    var keepsAliveAcrossTabs: Bool {
+        switch self {
+        case .vehicle, .device, .mirror: return true
+        case .settings: return false
+        }
+    }
 }
 
 struct MainTabView: View {
@@ -50,11 +59,11 @@ struct MainTabView: View {
     @State private var isDragging = false
     /// 设备详情页已推入：隐藏悬浮 Tab 栏、禁用横滑翻页，把横滑还给系统返回手势
     @State private var detailActive = false
-    /// 「我的」页挂载开关：车辆/设备/CarPlay 三页常驻（3D·主题视频·BLE·投屏不卸不重载），
-    /// 「我的」切走后延迟卸载、切回时重新挂载（积分/资料每次进入都是新的）
-    @State private var settingsMounted = false
-    /// 翻页动画结束后再卸「我的」，避免滑出动画中途闪空
-    @State private var settingsUnloadTask: Task<Void, Never>?
+    /// 会话内常驻：车辆 / 设备 / CarPlay（3D·主题视频·BLE·投屏）；「我的」不进这里
+    @State private var stickyTabs: Set<MainTab> = [.vehicle]
+    /// 翻页动画期间暂留上一页（主要给「我的」切走时不闪空）
+    @State private var transitioningFrom: MainTab?
+    @State private var transitionClearTask: Task<Void, Never>?
 
     private var tabs: [MainTab] { MainTab.allCases }
     private var index: Int { tabs.firstIndex(of: tab) ?? 0 }
@@ -66,7 +75,7 @@ struct MainTabView: View {
             ZStack(alignment: .bottom) {
                 Theme.groupedBackground.ignoresSafeArea()
 
-                // 四个页面并排摆放，整条 HStack 跟着索引位移，拖动时再叠加手指位移
+                // 四个槽位并排；是否真正挂载见 shouldMount（车辆/设备/CarPlay 常驻，「我的」按需）
                 HStack(alignment: .top, spacing: 0) {
                     ForEach(tabs.indices, id: \.self) { i in
                         page(tabs[i], width: w, pageIndex: i)
@@ -81,26 +90,34 @@ struct MainTabView: View {
                 .frame(width: w, height: geo.size.height, alignment: .topLeading)
                 .clipShape(HorizontalClip())
                 .contentShape(Rectangle())
-                // 全页横滑翻页：唯一的手势来源。
-                // 早先这里还并行挂了一层「左右 28pt 边缘热区」做兜底，
-                // 结果是同一根手指同时驱动两个 pageDrag——热区面板还压进了
-                // 预览卡片的边缘（卡片离屏只有 8pt），既会把车机触控误判成翻页，
-                // 又会在两个手势各自结束时连翻两页。热区已删除：
-                // 边缘起手由下面 canStart 的第一个条件覆盖，不需要第二份手势。
-                //
-                // CarPlay 页（mirror）整页就是一块可操作画面，横滑属于车机触控，
-                // 不参与翻页（`including: .none` 连识别器都不挂，避免和预览的
-                // pan 抢仲裁）；该页切页走底部悬浮 Tab。
-                .simultaneousGesture(
-                    pageDrag(width: w, canStart: { start in
-                        if start.x < 28 || start.x > w - 28 { return true }
-                        if tab == .vehicle {
-                            return start.y > geo.size.height * 0.56
-                        }
-                        return true
-                    }),
-                    including: (tab == .mirror || detailActive) ? .none : .all
-                )
+                // 全页横滑翻页：与页面内部手势并行，方向锁决定归属；
+                // 车辆页上半（3D 车模）不响应，边缘热区兜底
+                .simultaneousGesture(pageDrag(width: w, canStart: { start in
+                    if start.x < 28 || start.x > w - 28 { return true }
+                    if tab == .mirror {
+                        // CarPlay 预览占满本页：横滑全部交给预览的触控转发，
+                        // 翻页只走左右边缘热区，否则滑预览就把主界面切页了
+                        return false
+                    }
+                    if tab == .vehicle {
+                        return start.y > geo.size.height * 0.56
+                    }
+                    return true
+                }))
+
+                // 左右边缘热区翻页：与全页手势并行，边缘起手永远允许翻页
+                HStack(spacing: 0) {
+                    Color.clear
+                        .frame(width: 28)
+                        .contentShape(Rectangle())
+                        .gesture(pageDrag(width: w))
+                    Spacer(minLength: 0)
+                    Color.clear
+                        .frame(width: 28)
+                        .contentShape(Rectangle())
+                        .gesture(pageDrag(width: w))
+                }
+                .allowsHitTesting(true)
 
                 // 详情页推入时 Tab 栏收起，详情页获得完整的二级页面视口
                 if !detailActive {
@@ -112,36 +129,40 @@ struct MainTabView: View {
         }
         .environment(\.activeMainTab, tab)
         .onPreferenceChange(DeviceDetailActiveKey.self) { active in
-            // 手势被临时摘掉（进详情 / 切到 CarPlay 页）时 onEnded 不会来，
-            // 状态必须在这里收尾，否则 isDragging 卡住会让后续翻页永远没有动画、
-            // dragOffset 卡住会让页面整体错位
-            if active {
-                panAxis = nil
-                isDragging = false
-                dragOffset = 0
-            }
             withAnimation(Motion.page) { detailActive = active }
         }
         .sensoryFeedback(.selection, trigger: tab)
         .onAppear(perform: applyStatusBar)
-        .onChange(of: tab) { _, newTab in
+        .onChange(of: tab) { oldTab, newTab in
             // 点底栏切页时清掉残留位移，避免和翻页动画叠在一起抖一下
             if !isDragging { dragOffset = 0 }
-            applyStatusBar()
-            // 「我的」挂载管理：进入即挂载；切走等翻页动画（0.35s spring）结束后再卸
-            if newTab == .settings {
-                settingsUnloadTask?.cancel()
-                settingsUnloadTask = nil
-                settingsMounted = true
-            } else if settingsMounted {
-                settingsUnloadTask?.cancel()
-                settingsUnloadTask = Task {
-                    try? await Task.sleep(nanoseconds: 700_000_000)
-                    guard !Task.isCancelled else { return }
-                    settingsMounted = false
-                }
+            if newTab.keepsAliveAcrossTabs { stickyTabs.insert(newTab) }
+            // 「我的」切走：动画后再卸，避免掏空；车辆 / 设备 / CarPlay 进 sticky 常驻
+            transitioningFrom = oldTab
+            transitionClearTask?.cancel()
+            transitionClearTask = Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 380_000_000)
+                guard !Task.isCancelled else { return }
+                transitioningFrom = nil
             }
+            applyStatusBar()
         }
+    }
+
+    /// 挂载策略：
+    /// - 车辆 / 设备 / CarPlay：进过一次就常驻（3D、主题视频、BLE、投屏）
+    /// - 我的：仅当前页（+ 横滑邻页 / 翻页过渡），切走卸掉
+    private func shouldMount(_ item: MainTab) -> Bool {
+        if item.keepsAliveAcrossTabs, stickyTabs.contains(item) { return true }
+        if item == tab { return true }
+        if item == transitioningFrom { return true }
+        // 横滑跟手时挂上邻页，避免拖出空白槽
+        if isDragging || abs(dragOffset) > 1 {
+            let i = tabs.firstIndex(of: item) ?? -1
+            if dragOffset < 0, i == index + 1 { return true }
+            if dragOffset > 0, i == index - 1 { return true }
+        }
+        return false
     }
 
     /// 车辆页顶部是深色主视觉铺到状态栏，图标文字要白色才看得清；
@@ -165,24 +186,21 @@ struct MainTabView: View {
 
     @ViewBuilder
     private func pageContent(_ item: MainTab) -> some View {
-        switch item {
-        case .vehicle: VehicleView()
-        case .device: DeviceTabView()
-        case .mirror: MirrorView()
-        case .settings:
-            // 「我的」切走才卸掉（卸载时机见 onChange(of: tab)），其余三页常驻
-            if settingsMounted {
-                SettingsView()
-            } else {
-                Color.clear
+        if shouldMount(item) {
+            switch item {
+            case .vehicle: VehicleView()
+            case .device: DeviceTabView()
+            case .mirror: MirrorView()
+            case .settings: SettingsView()
             }
+        } else {
+            // 仅「我的」切走后落到这里；占位保槽位宽度
+            Theme.groupedBackground
         }
     }
 
     private func pageDrag(width: CGFloat, canStart: @escaping (CGPoint) -> Bool = { _ in true }) -> some Gesture {
-        // 起手门槛 18pt：12pt 太浅，手指刚压下带一点横向抖动就进入翻页，
-        // 观感像「轻轻一碰就飞页」；18pt 与系统返回手势同一量级。
-        DragGesture(minimumDistance: 18, coordinateSpace: .local)
+        DragGesture(minimumDistance: 12, coordinateSpace: .local)
             .onChanged { value in
                 // 详情页里横滑属于系统返回手势，主界面不再抢
                 guard !detailActive else { return }
@@ -191,15 +209,13 @@ struct MainTabView: View {
 
                 // 方向锁：只判一次。水平要明显强于纵向，否则整段交给页面内 ScrollView。
                 if panAxis == nil {
-                    guard abs(dx) > 18 || abs(dy) > 18 else { return }
+                    guard abs(dx) > 12 || abs(dy) > 12 else { return }
                     // 起手点白名单：车辆页上半是 3D 车模拖拽区，不从中间起手翻页
                     if !canStart(value.startLocation) {
                         panAxis = .vertical
                         return
                     }
-                    // 1.8 倍：斜着滑的时候宁可判成纵向（不翻页），
-                    // 也不要把「滑一下画面」当成翻页。
-                    if abs(dx) > abs(dy) * 1.8 {
+                    if abs(dx) > abs(dy) * 1.6 {
                         panAxis = .horizontal
                         isDragging = true
                     } else {
@@ -231,9 +247,7 @@ struct MainTabView: View {
                 let dx = value.translation.width
                 let projected = value.predictedEndTranslation.width
                 let delta = abs(projected) > abs(dx) ? projected : dx
-                // 翻页阈值 0.22 屏宽（≈86pt）：0.2 时半程就判过页，
-                // 快速轻扫容易一划就过；抬高后需要更明确的意图。
-                let threshold = max(width * 0.22, 72)
+                let threshold = width * 0.2
 
                 var target = index
                 if delta < -threshold {
@@ -275,224 +289,122 @@ struct DeviceDetailActiveKey: PreferenceKey {
     }
 }
 
-/// Liquid Glass 悬浮导航：玻璃胶囊底（镜面高光 + 内缘折射）+ 液态玻璃选中片。
-/// 部署目标 iOS 17，系统 glassEffect（iOS 26+）不可用，质感全部自绘：
-/// 高光用 plusLighter 白渐变模拟镜面反射，内外两层描边模拟玻璃厚度的边缘折射。
+/// 液态悬浮导航：iOS 26+ Liquid Glass；旧系统材质回落。
+/// 可读性：用 `.regular`（不是 `.clear`）+ 选中实色胶囊；轻垫底防快滑时采样空窗「漂没」。
+/// 滑动：列表会滚过底栏后方，玻璃持续折射背后内容；`.interactive()` 负责点按弹跳高光。
 private struct LiquidTabBar: View {
     @Binding var tab: MainTab
     @Namespace private var pill
+    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
-        // compiler(>=6.2) ≈ Xcode 26+：glassEffect 等 iOS 26 符号只存在于新 SDK，
-        // 老 Xcode（16.4/Swift 6.1）连编译期都找不到符号，#available 挡不住，必须宏剔除。
-        #if compiler(>=6.2)
-        if #available(iOS 26.0, *) {
-            nativeBody
-        } else {
-            legacyBody
-        }
-        #else
-        legacyBody
-        #endif
-    }
-
-    #if compiler(>=6.2)
-    /// iOS 26+：系统原生 Liquid Glass。
-    /// 关键写法：glassEffect 必须挂在「带内容的视图本体」上——内容永远渲染在玻璃之上。
-    /// 之前挂在空形状的 background 里，GlassEffectContainer 会把玻璃层合成到
-    /// 兄弟内容之上，图标文字全被玻璃盖住（v1.4.1-v1.4.3 图标文字不可见的根因）。
-    /// 选中胶囊同样直接挂在按钮内容本体上，glassEffectID 跨按钮移动时系统做液态形变。
-    @available(iOS 26.0, *)
-    private var nativeBody: some View {
-        GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 0) {
-                ForEach(MainTab.allCases) { item in
-                    itemButton(item)
-                }
-            }
-            .padding(5)
-            // 不加 interactive：外层玻璃悬浮在视频/3D 内容上，逐帧触点折射开销大
-            // （用户实测切 tab 卡顿的主因）；触控反馈由每个按钮的 PressableStyle 承担
-            .glassEffect(.regular, in: Capsule())
-            .frame(maxWidth: 340)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-        }
-    }
-    #endif
-
-    /// iOS 17–25：纯自绘玻璃（渐变高光 + 边缘描边模拟，无系统 glassEffect 可用）
-    private var legacyBody: some View {
-        HStack(spacing: 0) {
-            ForEach(MainTab.allCases) { item in
-                itemButton(item)
+        Group {
+            if #available(iOS 26.0, *) {
+                modernGlassBar
+            } else {
+                legacyMaterialBar
             }
         }
-        .padding(5)
-        .background { glassBase }
-        .overlay { rimLight }
-        // 双层阴影：一层大而软的漂浮感 + 一层贴地的接触阴影
-        .shadow(color: Theme.softShadow.opacity(0.5), radius: 18, x: 0, y: 8)
-        .shadow(color: Theme.softShadow.opacity(0.30), radius: 5, x: 0, y: 2)
+        // 4 个 tab：选中项带文字，每格至少 ~80pt，避免「CarPlay」被压扁
         .frame(maxWidth: 340)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
 
-    /// 玻璃底：兜底色（材质失效保可见）→ 材质 → 顶部镜面反光带 → 底部内透光
-    private var glassBase: some View {
-        ZStack {
+    /// 轻垫底：只防材质/玻璃采样空窗时整栏消失，透明度低到仍能看见背后滑动内容
+    private var safetyFill: Color {
+        colorScheme == .dark
+            ? Color.black.opacity(0.28)
+            : Color.white.opacity(0.32)
+    }
+
+    @available(iOS 26.0, *)
+    private var modernGlassBar: some View {
+        HStack(spacing: 0) {
+            ForEach(MainTab.allCases) { item in
+                itemButton(item, liquidGlass: true)
+            }
+        }
+        .padding(5)
+        .background {
             Capsule(style: .continuous)
-                .fill(Theme.groupedBackground.opacity(0.72))
+                .fill(reduceTransparency ? Theme.groupedBackground.opacity(0.94) : safetyFill)
+        }
+        .glassEffect(
+            reduceTransparency ? .identity : .regular.interactive(),
+            in: .capsule
+        )
+        .shadow(color: .black.opacity(0.18), radius: 18, y: 8)
+    }
+
+    private var legacyMaterialBar: some View {
+        HStack(spacing: 0) {
+            ForEach(MainTab.allCases) { item in
+                itemButton(item, liquidGlass: false)
+            }
+        }
+        .padding(5)
+        .background {
             Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
-            // 上缘反光带：玻璃顶面镜面反射（强度压低，白高光过亮被用户否过）
-            Capsule(style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.16), Color.white.opacity(0.04), .clear],
-                        startPoint: .top,
-                        endPoint: UnitPoint(x: 0.5, y: 0.62)
-                    )
+                .fill(reduceTransparency
+                      ? AnyShapeStyle(Theme.groupedBackground.opacity(0.94))
+                      : AnyShapeStyle(.regularMaterial))
+                .background {
+                    // 材质失效时仍能看见栏，又不会像 0.85 实色那样闷死透光
+                    Capsule(style: .continuous).fill(safetyFill)
+                }
+                .overlay(
+                    Capsule(style: .continuous)
+                        .strokeBorder(
+                            LinearGradient(
+                                colors: [Color.white.opacity(0.45), Color.white.opacity(0.08)],
+                                startPoint: .topLeading,
+                                endPoint: .bottomTrailing
+                            ),
+                            lineWidth: 0.8
+                        )
                 )
-                .blendMode(.plusLighter)
-                .allowsHitTesting(false)
-            // 底面内透光：光在玻璃下缘的漫反射
-            Capsule(style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [.clear, Color.white.opacity(0.05)],
-                        startPoint: UnitPoint(x: 0.5, y: 0.45),
-                        endPoint: .bottom
-                    )
-                )
-                .blendMode(.plusLighter)
-                .allowsHitTesting(false)
+                .shadow(color: Theme.softShadow, radius: 24, x: 0, y: 10)
         }
     }
 
-    /// 边缘折射：外圈细亮线（左上强）+ 内收一圈粗描边晕开，模拟光线在玻璃厚度处的聚焦
-    private var rimLight: some View {
-        ZStack {
-            Capsule(style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 0.8
-                )
-            Capsule(style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.18), Color.white.opacity(0.03)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 2.5
-                )
-                .blur(radius: 1.6)
-                .padding(1.2)
-                .blendMode(.plusLighter)
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func itemButton(_ item: MainTab) -> some View {
+    private func itemButton(_ item: MainTab, liquidGlass: Bool) -> some View {
         let selected = tab == item
         return Button {
             withAnimation(Motion.page) { tab = item }
         } label: {
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                nativeItemLabel(item, selected: selected)
-            } else {
-                legacyItemLabel(item, selected: selected)
+            HStack(spacing: 5) {
+                Image(systemName: selected ? item.activeIcon : item.icon)
+                    .font(.system(size: 15, weight: .semibold))
+                    .symbolRenderingMode(.hierarchical)
+
+                if selected {
+                    Text(item.title)
+                        .font(.system(size: 13, weight: .semibold))
+                        .lineLimit(1)
+                        .fixedSize()
+                        .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                }
             }
-            #else
-            legacyItemLabel(item, selected: selected)
-            #endif
+            // 未选中用偏实的次级色，避免浅底/花哨背景上发灰看不清
+            .foregroundStyle(selected ? Color.white : Theme.label.opacity(0.62))
+            .padding(.horizontal, 8)
+            .frame(height: 44)
+            .background {
+                if selected {
+                    Capsule(style: .continuous)
+                        .fill(Theme.brand)
+                        .shadow(color: Theme.brand.opacity(liquidGlass ? 0.22 : 0.30), radius: 10, x: 0, y: 4)
+                        .matchedGeometryEffect(id: "liquid-pill", in: pill)
+                }
+            }
+            .frame(maxWidth: .infinity)
+            .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(scale: 0.93, brightness: 0))
         .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
         .accessibilityLabel(item.title)
-    }
-
-    /// iOS 26+ 按钮标签：glassEffect 直接挂在「带内容」的视图本体上，
-    /// 内容渲染在玻璃之上（挂 background 空形状会被容器合成到内容之上 → 图标文字不可见）。
-    /// 未选中 = 玻璃条上的裸图标（主标签色，浅玻璃上深色可读，对齐 Music 样式）；
-    /// 选中 = 品牌 tint 玻璃胶囊铺满整格，白字；glassEffectID 跨格子移动时系统做液态形变。
-    #if compiler(>=6.2)
-    @available(iOS 26.0, *)
-    private func nativeItemLabel(_ item: MainTab, selected: Bool) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: selected ? item.activeIcon : item.icon)
-                .font(.system(size: 15, weight: .semibold))
-            if selected {
-                Text(item.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            }
-        }
-        .foregroundStyle(selected ? Color.white : Theme.label)
-        .padding(.horizontal, 8)
-        .frame(height: 44)
-        .frame(maxWidth: .infinity)
-        .modifier(NativePillGlass(active: selected, namespace: pill))
-        .contentShape(Rectangle())
-    }
-    #endif
-
-    /// iOS 17–25 按钮标签：自绘玻璃底 + 常驻胶囊 matchedGeometry 滑动
-    private func legacyItemLabel(_ item: MainTab, selected: Bool) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: selected ? item.activeIcon : item.icon)
-                .font(.system(size: 15, weight: .semibold))
-            if selected {
-                Text(item.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            }
-        }
-        // 选中态白字：品牌实底胶囊上对比最清晰
-        .foregroundStyle(selected ? Color.white : Theme.secondary)
-        .padding(.horizontal, 8)
-        .frame(height: 44)
-        .frame(maxWidth: .infinity)
-        // 选中胶囊铺满整格：之前只在内容宽度内绘制，未占满的部分看起来像「内边距缝隙」。
-        // 四格常驻胶囊（未选中透明 + isSource 切换）：条件 if selected 渲染会导致
-        // matchedGeometry 滑动动画时灵时不灵，常驻 + opacity 是稳定做法。
-        .background {
-            brandPill
-                .opacity(selected ? 1 : 0)
-                .matchedGeometryEffect(id: "liquid-pill", in: pill, isSource: selected)
-        }
-        .contentShape(Rectangle())
-    }
-
-    /// 选中胶囊：品牌色实底 + 顶部极淡高光。
-    /// 上一版「白玻璃片 + 品牌色薄染」被用户否掉：白高光太亮、蓝玻璃片发灰。
-    /// 回归实底，只留一层淡光避免死板；滑动动画由四格常驻的 matchedGeometry 保证。
-    private var brandPill: some View {
-        Capsule(style: .continuous)
-            .fill(Theme.brand)
-            .overlay(
-                Capsule(style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.16), .clear],
-                            startPoint: .top,
-                            endPoint: UnitPoint(x: 0.5, y: 0.55)
-                        )
-                    )
-                    .allowsHitTesting(false)
-            )
-            .shadow(color: Theme.brand.opacity(0.30), radius: 10, x: 0, y: 4)
     }
 }
 
@@ -512,25 +424,3 @@ extension Motion {
     /// 收紧到 0.35/0.88，切页更干脆，重层被拖动的时间窗口更短。
     static let page: Animation = .interactiveSpring(response: 0.35, dampingFraction: 0.88, blendDuration: 0.1)
 }
-
-#if compiler(>=6.2)
-/// iOS 26+ 选中胶囊：glassEffect 直接挂在「带内容的标签本体」上（内容在玻璃之上）。
-/// 品牌 tint + interactive；glassEffectID 令胶囊跨格子移动时由系统做液态形变。
-@available(iOS 26.0, *)
-private struct NativePillGlass: ViewModifier {
-    let active: Bool
-    let namespace: Namespace.ID
-
-    func body(content: Content) -> some View {
-        if active {
-            // 不加 interactive：按压反馈由 PressableStyle（缩放）承担，
-            // 玻璃层保持静态折射以降低悬浮在视频内容上的逐帧开销
-            content
-                .glassEffect(.regular.tint(Theme.brand), in: Capsule())
-                .glassEffectID("tab-pill", in: namespace)
-        } else {
-            content
-        }
-    }
-}
-#endif

@@ -429,7 +429,7 @@ struct HeroStage: View {
                 }
             }
 
-            // 坐垫：叠在车图右上，不进顶栏；
+            // 坐垫：叠在车图右上（对齐 Flutter / 小程序），不进顶栏；
             // 3D 加载中隐藏，避免压在 loading 文案上
             if !seatButtonHidden {
                 Button(action: onOpenCushion) {
@@ -485,7 +485,7 @@ struct HeroStage: View {
         .foregroundStyle(primary.opacity(0.7))
     }
 
-    // MARK: - 顶部：车名 + 主题(衣服) + 仪表壁纸
+    // MARK: - 顶部：车名 + 主题(衣服) + 仪表壁纸 —— 对齐 Flutter
 
     /// 顶栏实际渲染交给 HeroTopBar；整页滚动时可由外层用同一组件固定渲染
     private var topRow: some View {
@@ -502,7 +502,7 @@ struct HeroStage: View {
         )
     }
 
-    // MARK: - 电量（电量% + 续航挤在左侧，短进度条 140×6）
+    // MARK: - 电量（对齐小程序：电量% + 续航挤在左侧，短进度条 140×6）
 
     private var batteryBlock: some View {
         let energy = charging ? Theme.green : primary
@@ -580,7 +580,7 @@ struct HeroStage: View {
         }
     }
 
-    /// 四格信号，用 gsmRxLevel 0–5
+    /// 四格信号（对齐小程序 / Flutter），用 gsmRxLevel 0–5
     private var signalBars: some View {
         let level = min(5, max(0, vehicle.signalLevel))
         let active = onDark ? Color.white : Theme.brand

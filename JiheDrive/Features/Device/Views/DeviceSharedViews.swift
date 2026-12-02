@@ -106,7 +106,7 @@ struct ConnectionBannerTile: View {
     }
 }
 
-/// 带图标的指标卡：
+/// 带图标的指标卡（对齐 Flutter 版 BmsPanel 的 DeviceMetricCard）：
 /// 标题行 = 15pt 图标 + 12pt 标题；数值 19pt 加粗，单位同色小字。
 struct MetricCard: View {
     let icon: String
@@ -187,28 +187,15 @@ struct LogPanel: View {
 
 // MARK: - 蓝牙列表 / 连接弹窗
 
-/// 扫描筛选：把 zx / 蓝宝两个计量模块合并成一个「计量模块」入口
-private enum DeviceScanFilter: Hashable {
-    case all
-    case kind(DeviceKind)
-    case meterGroup
-}
-
 struct DeviceScanSheet: View {
     @EnvironmentObject private var ble: DeviceBLEManager
     @Environment(\.dismiss) private var dismiss
     let filter: DeviceKind?
     let onConnected: (BLEDevice) -> Void
-    /// 有记忆名称时：扫到同名设备直接连接，不再等手动点击
-    var autoConnectName: String? = nil
-    /// 只筛计量模块：从设备页单条「计量模块」入口进入时打开
-    var meterGroupOnly: Bool = false
 
-    @State private var activeFilter: DeviceScanFilter = .all
+    @State private var activeFilter: DeviceKind?
     /// 正在连接的设备：按钮转 spinner、其余行禁点，避免「点了没反应」的卡顿感
     @State private var connectingID: UUID?
-    /// 记忆设备自动连接只触发一次；失败后放开，允许手动点击重试
-    @State private var autoConnectDone = false
 
     /// 常见手机/穿戴/杂设备关键词：扫描列表不显示（大小写不敏感）
     private static let junkKeywords: [String] = [
@@ -225,86 +212,67 @@ struct DeviceScanSheet: View {
             let lower = device.name.lowercased()
             return !Self.junkKeywords.contains { lower.contains($0) }
         }
-        if let allowedKinds {
-            return base.filter { allowedKinds.contains($0.kind) }
-        }
-        return base
-    }
-
-    /// 当前筛选覆盖的类型；nil 表示全部
-    private var allowedKinds: Set<DeviceKind>? {
-        switch activeFilter {
-        case .all: return nil
-        case .kind(let kind): return [kind]
-        case .meterGroup: return [.meterZX, .meterBlueBabe]
-        }
-    }
-
-    /// 记忆名称命中：优先精确匹配，其次包含关系（广播名有时带后缀）
-    private var rememberedMatch: BLEDevice? {
-        guard let name = autoConnectName else { return nil }
-        let remembered = name.trimmingCharacters(in: .whitespaces)
-        guard remembered.count >= 3 else { return nil }
-        return ble.discovered.first { device in
-            let advertised = device.name.trimmingCharacters(in: .whitespaces)
-            guard !advertised.isEmpty else { return false }
-            if let allowedKinds, !allowedKinds.contains(device.kind) { return false }
-            // 精确优先；广播名带后缀时接受前缀包含，短名不猜，避免连错设备
-            return remembered == advertised
-                || advertised.hasPrefix(remembered)
-                || (advertised.count >= 3 && remembered.hasPrefix(advertised))
-        }
-    }
-
-    private func tryRememberedConnect() {
-        guard !autoConnectDone, connectingID == nil, let device = rememberedMatch else { return }
-        autoConnectDone = true
-        connectingID = device.id
-        Task {
-            do {
-                try await ble.connect(device)
-                onConnected(device)
-                dismiss()
-            } catch {
-                ble.log("记忆设备重连失败：\(error.localizedDescription)")
-                autoConnectDone = false
-            }
-            connectingID = nil
-        }
+        guard let activeFilter else { return base }
+        return base.filter { $0.kind == activeFilter }
     }
 
     var body: some View {
         NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
-                    scanStatusBar
-                    if let error = ble.lastError {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .font(Theme.footnote)
-                            .foregroundStyle(Theme.red)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding(12)
-                            .background(Theme.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                    }
-                    filterChips
-
-                    if visibleDevices.isEmpty {
-                        rememberedHint
-                        emptyState
-                    } else {
-                        VStack(spacing: 10) {
-                            ForEach(Array(visibleDevices.enumerated()), id: \.element.id) { index, device in
-                                deviceCard(device)
-                                    .staggerIn(min(index, 6))
-                            }
+            VStack(spacing: 0) {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        filterChip(nil, title: "全部")
+                        ForEach(DeviceKind.allCases) { kind in
+                            filterChip(kind, title: kind.shortTitle)
                         }
                     }
-
-                    unknownDevicesSection
+                    .padding(.horizontal, Theme.page)
+                    .padding(.vertical, 10)
                 }
-                .padding(.horizontal, Theme.page)
-                .padding(.top, 6)
-                .padding(.bottom, 28)
+
+                if ble.isScanning {
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text("正在搜索附近设备 · 10 秒后自动停止")
+                            .font(Theme.footnote)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, Theme.page)
+                    .padding(.bottom, 8)
+                }
+
+                if let error = ble.lastError {
+                    Text(error)
+                        .font(Theme.footnote)
+                        .foregroundStyle(Theme.red)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, Theme.page)
+                        .padding(.bottom, 8)
+                }
+
+                List {
+                    if visibleDevices.isEmpty {
+                        VStack(spacing: 10) {
+                            Image(systemName: "bluetooth")
+                                .font(.system(size: 32))
+                                .foregroundStyle(Theme.tertiary)
+                            Text(ble.isScanning ? "正在搜索…" : "没有发现设备，请点击右上角重新扫描")
+                                .font(Theme.footnote)
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 60)
+                        .listRowBackground(Color.clear)
+                    } else {
+                        ForEach(visibleDevices) { device in
+                            deviceRow(device)
+                                .listRowBackground(Theme.surface)
+                        }
+                    }
+                }
+                .listStyle(.insetGrouped)
+                .scrollContentBackground(.hidden)
             }
             .background(Theme.groupedBackground)
             .navigationTitle("连接设备")
@@ -325,138 +293,53 @@ struct DeviceScanSheet: View {
                 }
             }
             .task {
-                activeFilter = meterGroupOnly ? .meterGroup : (filter.map(DeviceScanFilter.kind) ?? .all)
+                activeFilter = filter
                 ble.startScan()
             }
-            .onAppear { tryRememberedConnect() }
-            .onChange(of: ble.discovered) { _, _ in tryRememberedConnect() }
             .onDisappear { ble.stopScan() }
         }
     }
 
-    // MARK: 扫描状态条
-
-    private var scanStatusBar: some View {
-        HStack(spacing: 10) {
-            ZStack {
-                Circle()
-                    .fill(ble.isScanning ? Theme.brand.opacity(0.14) : Theme.surfaceAlt)
-                if ble.isScanning {
-                    ProgressView()
-                        .tint(Theme.brand)
-                } else {
-                    Image(systemName: "bluetooth")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.secondary)
-                }
-            }
-            .frame(width: 30, height: 30)
-
-            VStack(alignment: .leading, spacing: 1) {
-                Text(ble.isScanning ? "正在搜索附近设备" : "扫描已暂停")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(ble.isScanning ? Theme.brand : Theme.secondary)
-                Text(ble.isScanning
-                     ? "约 15 秒后自动停止，可随时手动重扫"
-                     : "点右上角重新扫描")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.tertiary)
-            }
-
-            Spacer(minLength: 8)
-
-            if !visibleDevices.isEmpty {
-                Text("\(visibleDevices.count) 台")
-                    .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.brand)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Theme.brand.opacity(0.10), in: Capsule())
-            }
-        }
-        .padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-    }
-
-    // MARK: 分类过滤 chips
-
-    private var filterChips: some View {
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                filterChip(.all, title: "全部", icon: "circle.grid.2x2.fill", tint: Theme.brand)
-                // 记录仪走 WiFi 直连不进蓝牙扫描，只列 scannableKinds；
-                // zx / 蓝宝两个计量模块合并成一个入口
-                ForEach(DeviceKind.scannableKinds.filter { $0 != .meterZX && $0 != .meterBlueBabe }) { kind in
-                    filterChip(.kind(kind), title: kind.shortTitle, icon: kind.icon, tint: kind.accent)
-                }
-                filterChip(.meterGroup, title: "计量模块", icon: "gauge", tint: Color(hex: 0x2BD1A0))
-            }
-            .padding(.vertical, 2)
-        }
-    }
-
-    private func filterChip(_ item: DeviceScanFilter, title: String, icon: String, tint: Color) -> some View {
-        let selected = activeFilter == item
+    private func filterChip(_ kind: DeviceKind?, title: String) -> some View {
+        let selected = activeFilter == kind
         return Button {
-            withAnimation(.easeOut(duration: 0.18)) { activeFilter = item }
+            withAnimation(.easeOut(duration: 0.18)) { activeFilter = kind }
         } label: {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-                Text(title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
-            }
-            .foregroundStyle(selected ? Color.white : Theme.label)
-            .padding(.horizontal, 13)
-            .padding(.vertical, 7)
-            .background(selected ? tint : Theme.surface, in: Capsule())
+            Text(title)
+                .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                .foregroundStyle(selected ? Color.white : Theme.label)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 7)
+                .background(selected ? Theme.brand : Theme.surface, in: Capsule())
         }
         .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
     }
 
-    // MARK: 设备卡
-
-    private func deviceCard(_ device: BLEDevice) -> some View {
+    private func deviceRow(_ device: BLEDevice) -> some View {
         let isConnecting = connectingID == device.id
-        let accent = device.kind.accent
         return HStack(spacing: 12) {
-            // 类别徽标：与设备页卡片同一套渐变视觉
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [accent.opacity(0.24), accent.opacity(0.08)],
-                            startPoint: .topLeading, endPoint: .bottomTrailing
-                        )
-                    )
-                Image(systemName: device.kind.icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(accent)
-            }
-            .frame(width: 42, height: 42)
+            Image(systemName: device.kind.icon)
+                .font(.system(size: 20))
+                .foregroundStyle(Theme.brand)
+                .frame(width: 32)
 
-            VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 3) {
                 // 扫描行标题 = 广播名（不改用户的蓝牙名）；分类收进下面一行
                 Text(device.displayName)
                     .font(Theme.headline)
                     .foregroundStyle(Theme.label)
-                    .lineLimit(1)
                 HStack(spacing: 6) {
                     Text(device.kind.title)
-                        .padding(.horizontal, 7)
-                        .padding(.vertical, 2.5)
-                        .background(accent.opacity(0.12), in: Capsule())
                     if isConnecting {
-                        Label("连接中…", systemImage: "circle.dotted")
-                    } else {
-                        signalMeter(rssi: device.rssi)
+                        Text("· 连接中…")
                     }
                 }
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(isConnecting ? accent : Theme.secondary)
+                .font(Theme.caption)
+                .foregroundStyle(isConnecting ? Theme.brand : Theme.secondary)
+                .lineLimit(1)
             }
 
-            Spacer(minLength: 6)
+            Spacer(minLength: 4)
 
             Menu {
                 ForEach(DeviceKind.allCases) { kind in
@@ -468,11 +351,8 @@ struct DeviceScanSheet: View {
                 }
             } label: {
                 Image(systemName: "ellipsis.circle")
-                    .font(.system(size: 18))
                     .foregroundStyle(Theme.secondary)
-                    .frame(width: 30, height: 30)
             }
-            .opacity(isConnecting ? 0.35 : 1)
 
             Button {
                 guard connectingID == nil else { return }
@@ -495,156 +375,149 @@ struct DeviceScanSheet: View {
                     Text("连接")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(.white)
-                        .padding(.horizontal, 15)
+                        .padding(.horizontal, 14)
                         .padding(.vertical, 7)
-                        .background(
-                            Capsule().fill(
-                                LinearGradient(
-                                    colors: [accent, accent.opacity(0.75)],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing
-                                )
-                            )
-                        )
+                        .background(Theme.brand, in: Capsule())
                 }
             }
             .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
             .disabled(connectingID != nil && !isConnecting)
         }
-        .padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.vertical, 4)
         .opacity(connectingID == nil || isConnecting ? 1 : 0.45)
     }
+}
 
-    // MARK: 信号强度（3 格，按 RSSI 分档着色）
+// MARK: - 密码弹窗
 
-    @ViewBuilder
-    private func signalMeter(rssi: Int) -> some View {
-        let bars = rssi >= -63 ? 3 : (rssi >= -76 ? 2 : 1)
-        let tint: Color = bars == 3 ? Theme.green : (bars == 2 ? Theme.orange : Theme.red)
-        HStack(spacing: 4) {
-            Image(systemName: "dot.radiowaves.left.and.right")
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(tint.opacity(0.8))
-            HStack(alignment: .bottom, spacing: 1.5) {
-                ForEach(0..<3, id: \.self) { index in
-                    RoundedRectangle(cornerRadius: 1, style: .continuous)
-                        .fill(index < bars ? tint : Theme.separator.opacity(0.5))
-                        .frame(width: 3, height: CGFloat(4 + index * 3))
-                }
-            }
-            Text("\(rssi)")
-                .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                .foregroundStyle(Theme.tertiary)
-        }
-    }
+struct PowerPasswordSheet: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var code = ""
+    @State private var error = ""
+    let onSuccess: () -> Void
 
-    // MARK: 空态
-
-    // MARK: 记忆提示
-
-    /// 扫描不到设备 ≠ 没记忆：设备没上电/不在信号范围时，
-    /// 把连接记忆亮出来，明确告诉用户「记忆还在，设备到了就能自动连」。
-    private var rememberedHint: some View {
-        let saved = DeviceBLEManager.savedConnections()
-        let names = DeviceKind.scannableKinds.compactMap { kind -> String? in
-            guard let entry = saved[kind], !entry.name.isEmpty else { return nil }
-            if let allowedKinds, !allowedKinds.contains(kind) { return nil }
-            return entry.name
-        }
-        return Group {
-            if !names.isEmpty {
-                HStack(spacing: 8) {
-                    Image(systemName: "clock.arrow.circlepath")
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.brand)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("上次连接：\(names.joined(separator: "、"))")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.label)
-                        Text("记忆已保留，设备上电进入范围后扫到即连")
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.secondary)
-                    }
-                    Spacer(minLength: 0)
-                }
-                .padding(12)
-                .background(Theme.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-            }
-        }
-    }
-
-    // MARK: 其他蓝牙设备（未识别）
-
-    /// 改过名 / 白名单外的广播设备：只在「全部」筛选下展示。
-    /// 只展示不提供连接——识别规则没收录时连上也跑不了协议，
-    /// 用户把广播名反馈进来即可加白名单。
-    @ViewBuilder
-    private var unknownDevicesSection: some View {
-        if activeFilter == .all && !ble.unrecognizedDevices.isEmpty {
-            let items = ble.unrecognizedDevices.sorted { $0.rssi > $1.rssi }
-            VStack(alignment: .leading, spacing: 10) {
-                Text("其他蓝牙设备（\(items.count)）")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.secondary)
-                VStack(spacing: 8) {
-                    ForEach(items) { item in
-                        HStack(spacing: 10) {
-                            Image(systemName: "questionmark.circle")
-                                .font(.system(size: 14, weight: .semibold))
-                                .foregroundStyle(Theme.tertiary)
-                                .frame(width: 22)
-                            Text(item.name)
-                                .font(.system(size: 14, weight: .medium))
-                                .foregroundStyle(Theme.label)
-                                .lineLimit(1)
-                            Spacer(minLength: 0)
-                            Text("\(item.rssi) dBm")
-                                .font(.system(size: 12, weight: .semibold, design: .rounded))
-                                .foregroundStyle(Theme.tertiary)
-                        }
-                    }
-                }
-                Text("这些设备不在识别规则里（可能改过名），暂不可连接。把名字反馈给开发者即可加入识别。")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.tertiary)
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-        }
-    }
-
-    private var emptyState: some View {
-        VStack(spacing: 14) {
-            ZStack {
-                Circle()
-                    .fill(
-                        LinearGradient(
-                            colors: [Theme.brand.opacity(0.16), Theme.brand.opacity(0.05)],
-                            startPoint: .topLeading, endPoint: .bottomTrailing
-                        )
-                    )
-                Image(systemName: ble.isScanning ? "iphone.radiowaves.left.and.right" : "bluetooth.slash")
-                    .font(.system(size: 26, weight: .semibold))
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                Image(systemName: "lock.shield")
+                    .font(.system(size: 38))
                     .foregroundStyle(Theme.brand)
-            }
-            .frame(width: 72, height: 72)
-
-            VStack(spacing: 5) {
-                Text(ble.isScanning ? "正在搜索附近的车辆设备…" : "没有发现设备")
-                    .font(.system(size: 14, weight: .semibold))
+                Text("输入开机密码")
+                    .font(Theme.title2)
                     .foregroundStyle(Theme.label)
-                Text(ble.isScanning
-                     ? "请确认设备已上电并在附近，首次搜索可能需要几秒"
-                     : "点右上角重新扫描，或确认设备已上电")
+                Text("大灯调节设备沿用石栏小程序的 8 位开机密码（默认 \(DeviceAuth.defaultPowerOnCode)，可在「我的 → 设备」保存自定义密码），验证后 7 天内免输入。")
                     .font(Theme.footnote)
                     .foregroundStyle(Theme.secondary)
                     .multilineTextAlignment(.center)
+
+                SecureField("8 位密码", text: $code)
+                    .textContentType(.password)
+                    .keyboardType(.numberPad)
+                    .font(.system(size: 22, design: .rounded))
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+                    .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                    .onChange(of: code) { _, newValue in
+                        if newValue.count >= 8 { submit(newValue) }
+                    }
+
+                if !error.isEmpty {
+                    Text(error)
+                        .font(Theme.footnote)
+                        .foregroundStyle(Theme.red)
+                }
+
+                Button(action: { submit(code) }) {
+                    Text("确认")
+                        .font(Theme.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: Theme.tap)
+                        .background(Theme.brand, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                }
+                .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
+
+                Spacer()
+            }
+            .padding(Theme.page)
+            .background(Theme.groupedBackground)
+            .navigationTitle("设备访问")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("取消") { dismiss() }
+                }
             }
         }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 52)
-        .padding(.horizontal, 20)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+
+    private func submit(_ value: String) {
+        guard value == DeviceAuth.powerOnCode else {
+            error = "密码错误，请重新输入"
+            code = ""
+            return
+        }
+        DeviceAuth.markVerified()
+        onSuccess()
+        dismiss()
+    }
+}
+
+struct ServicePasswordSheet: View {
+    @EnvironmentObject private var session: DeviceSession
+    @State private var code = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 18) {
+                Image(systemName: "wrench.and.screwdriver")
+                    .font(.system(size: 36))
+                    .foregroundStyle(Theme.orange)
+                Text("维修密码")
+                    .font(Theme.title2)
+                    .foregroundStyle(Theme.label)
+                Text("进入限位、预设等高级设置前需要验证 4 位密码。")
+                    .font(Theme.footnote)
+                    .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.center)
+
+                SecureField("4 位密码", text: $code)
+                    .keyboardType(.numberPad)
+                    .font(.system(size: 24, design: .rounded))
+                    .multilineTextAlignment(.center)
+                    .padding(12)
+                    .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                    .onChange(of: code) { _, newValue in
+                        if newValue.count >= 4 { session.submit(newValue) }
+                    }
+
+                if !session.serviceError.isEmpty {
+                    Text(session.serviceError)
+                        .font(Theme.footnote)
+                        .foregroundStyle(Theme.red)
+                }
+
+                Button { session.submit(code) } label: {
+                    Text("确认")
+                        .font(Theme.headline)
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: Theme.tap)
+                        .background(Theme.orange, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                }
+                .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
+
+                Spacer()
+            }
+            .padding(Theme.page)
+            .background(Theme.groupedBackground)
+            .navigationTitle("高级设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button("取消") { session.cancel() }
+                }
+            }
+        }
     }
 }

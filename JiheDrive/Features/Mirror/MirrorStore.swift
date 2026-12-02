@@ -48,8 +48,6 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
         detectSSID()
     }
 
-    // MARK: - 自动投屏（连上已存 Wi-Fi 自动启动）
-
     func commitAutoStartOnWiFi() {
         UserDefaults.standard.set(autoStartOnWiFi, forKey: "mirror.autoStart.wifi")
         if !autoStartOnWiFi { autoStartedForSSID = nil }

@@ -20,6 +20,7 @@ struct LoginView: View {
     @State private var submitting = false
     @State private var message: String?
     @State private var countdownTask: Task<Void, Never>?
+    @State private var showDisclaimer = false
     @Namespace private var modePill
 
     private var phoneValid: Bool { phone.count == 11 && phone.hasPrefix("1") }
@@ -44,14 +45,38 @@ struct LoginView: View {
                 dialog
                     .padding(.horizontal, 22)
 
+                disclaimerFooter
+                    .padding(.top, 14)
+
                 Spacer(minLength: 16)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.top, 36)
         }
         .locksKeyboardAvoidance()
+        .sheet(isPresented: $showDisclaimer) {
+            DisclaimerSheet()
+        }
         .onAppear { KeyboardAvoidance.setKeyboardRegion(false) }
         .onDisappear { KeyboardAvoidance.setKeyboardRegion(true) }
+    }
+
+    /// 登录页底部：阅读并同意免责声明（可点开全文）
+    private var disclaimerFooter: some View {
+        HStack(spacing: 0) {
+            Text("登录即代表你已阅读并同意")
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.secondary)
+            Button {
+                showDisclaimer = true
+            } label: {
+                Text("《免责声明》")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+            }
+            .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
+        }
+        .frame(maxWidth: .infinity)
     }
 
     private var loginBackdrop: some View {
@@ -131,7 +156,7 @@ struct LoginView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(Theme.brand)
             }
-            Text("Ride智行")
+            Text("极核智行")
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Theme.label)
             Text("验证手机号，或粘贴 Token 进入")

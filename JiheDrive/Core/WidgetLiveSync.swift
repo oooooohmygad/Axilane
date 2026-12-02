@@ -1,7 +1,7 @@
 import Foundation
 import WidgetKit
 
-/// 小组件与 App 共用的云端刷新。
+/// 小组件与 App 共用的云端刷新（对齐 Scriptable 闸门）。
 /// 常更新：车辆 / 电量 / 骑行 / 胎压 / 积分，写入 App Group。
 /// 一天一次：签到、社区；未到盲盒日完全不打盲盒接口。
 enum WidgetLiveSync {
@@ -134,7 +134,7 @@ enum WidgetLiveSync {
             ?? (cachedIsToday ? cachedSnap?.todaySignScore : nil)
             ?? 0
 
-        // 签到：先查今日状态；已签则只记闸门，未签才 POST
+        // 签到：先查今日状态；已签则只记闸门，未签且自动任务开着才 POST（开关关掉后只查不签）
         if !signedToday {
             let status = await fetchSigninStatus()
             if status.continueDays > 0 { continueDays = status.continueDays }
@@ -142,7 +142,7 @@ enum WidgetLiveSync {
             if status.todayScore > 0 { todayScore = status.todayScore }
             if status.signed {
                 signedToday = true
-            } else {
+            } else if CommunityTask.autoEnabled {
                 let sign = await signInIfNeeded()
                 if sign.signed { signedToday = true }
                 if sign.continueDays > 0 { continueDays = sign.continueDays }
@@ -151,7 +151,8 @@ enum WidgetLiveSync {
         }
         if signedToday { WidgetSnapshot.markSignedToday() }
 
-        // 社区只读状态，绝不在小组件/定时刷新里发帖。发帖只走签到页手动按钮。
+        // 社区只读状态，绝不在小组件/定时刷新里发帖（发帖有账号风险）。
+        // App 内的自动执行统一走 SigninStore.runAutoTasksIfNeeded()，带二次确认开关。
         if !communityDone, let uid, !uid.isEmpty {
             communityDone = await CommunityTask.resolveDone(userId: uid)
         }
@@ -432,7 +433,7 @@ enum WidgetLiveSync {
         return 30 - (continueDays % 30)
     }
 
-    /// 仅盲盒日且今天还没领过才调用。
+    /// 仅盲盒日且今天还没领过才调用。对齐 Scriptable：lottery → supplementPrize。
     private static func claimLottery() async -> Lottery {
         var result = Lottery()
         result.left = 0

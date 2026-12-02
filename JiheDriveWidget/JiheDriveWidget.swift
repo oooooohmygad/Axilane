@@ -147,8 +147,8 @@ struct JiheDriveWidgetEntryView: View {
                     progress
                         .frame(maxWidth: 128)
                     if snap.charging {
-                        // 充电时显示「充电中 + 电流/功率」单行胶囊（替代旧折线，不再挤爆高度）
-                        chargingStatusRow(showBadge: true)
+                        // 充电时以两行折线（电流/功率）替代「充电中」文字
+                        electricalSparkRow
                     }
                     Spacer(minLength: 4)
                     controlBar
@@ -195,17 +195,15 @@ struct JiheDriveWidgetEntryView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("\(snap.soc)%")
+                Text("\(snap.soc)")
                     .font(.system(size: 26, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Color(hex: 0x0F172A))
                     .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.5)
+                Text("%")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x9AA4B2))
                 Text("\(snap.rangeKm) km")
                     .font(.system(size: 11))
                     .foregroundStyle(Color(hex: 0x6B7280))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
             }
             progress
             controlBar
@@ -242,17 +240,16 @@ struct JiheDriveWidgetEntryView: View {
 
             Divider()
 
-            HStack(alignment: .center, spacing: 14) {
+            HStack(alignment: .top, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
-                    // 电量数字必须单个 Text（"100%" 合成一个），分开写会被窄列
-                    // 换行成「10 / 0」两行（soc=100 时的排版错乱根因）
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(snap.soc)%")
+                        Text("\(snap.soc)")
                             .font(.system(size: 40, weight: .heavy, design: .rounded))
-                            .foregroundStyle(Color(hex: 0x0F172A))
                             .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.5)
+                        Text("%")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Color(hex: 0x9AA4B2))
+                        Spacer(minLength: 6)
                         if snap.charging {
                             Text("充电中")
                                 .font(.system(size: 10, weight: .bold))
@@ -261,20 +258,13 @@ struct JiheDriveWidgetEntryView: View {
                                 .padding(.vertical, 3)
                                 .background(Capsule().fill(Color(hex: 0xDCFCE7)))
                         }
-                    }
-                    progress
-                    HStack(spacing: 6) {
-                        Text("续航 \(snap.rangeKm) km")
-                            .font(.system(size: 12, weight: .medium))
+                        Text("\(snap.rangeKm) km")
+                            .font(.system(size: 14, weight: .medium))
                             .foregroundStyle(Color(hex: 0x6B7280))
                             .monospacedDigit()
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.7)
-                        if snap.charging {
-                            // large 头部 SOC 行已有「充电中」胶囊，这里只补电流/功率数据
-                            chargingStatusRow(showBadge: false)
-                        }
                     }
+                    progress
+                    electricalSparkRow
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
 
@@ -449,36 +439,66 @@ struct JiheDriveWidgetEntryView: View {
         return Color(uiColor: .systemBlue)
     }
 
-    /// 充电状态行：「⚡充电中」徽标 + 「电流 · 功率」单行文本。
-    /// 旧版两个胶囊（彩色圆点+标签+数值）在 medium 左列宽度不够，
-    /// 标签和数值全被截成省略号——用户看到的字就没了。单行文本 + 自动缩字解决。
-    /// - showBadge: medium 用 true（行内带充电中徽标）；large 头部已有充电中胶囊，传 false
-    private func chargingStatusRow(showBadge: Bool) -> some View {
-        HStack(spacing: 5) {
-            if showBadge {
-                Text("充电中")
-                    .font(.system(size: 9, weight: .heavy))
-                    .foregroundStyle(Color(hex: 0x166534))
-                    .padding(.horizontal, 7)
-                    .padding(.vertical, 3)
-                    .background(Capsule().fill(Color(hex: 0xDCFCE7)))
-            }
-            Text(chargingMetricsText)
-                .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color(hex: 0x334155))
-                .monospacedDigit()
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+    /// 电量进度条下面的两段装饰折线（电流/功率），右边跟着实时数值。
+    /// 没有历史采样数据，波形是固定形状的"假"曲线，只做视觉占位
+    private var electricalSparkRow: some View {
+        VStack(spacing: 5) {
+            sparkCell(
+                label: "电流",
+                value: snap.chargeCurrentText.isEmpty ? "--" : snap.chargeCurrentText,
+                color: Color(hex: 0x3B82F6),
+                phase: 0
+            )
+            sparkCell(
+                label: "功率",
+                value: snap.chargePowerText.isEmpty ? "--" : snap.chargePowerText,
+                color: Color(hex: 0xF59E0B),
+                phase: 1.7
+            )
         }
         .padding(.top, 2)
     }
 
-    /// 「12.3A · 487W」样式；两个都空时只显示占位
-    private var chargingMetricsText: String {
-        let parts = [snap.chargeCurrentText, snap.chargePowerText]
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
-        return parts.isEmpty ? "--" : parts.joined(separator: " · ")
+    private func sparkCell(label: String, value: String, color: Color, phase: Double) -> some View {
+        HStack(spacing: 6) {
+            Canvas { context, size in
+                var path = Path()
+                let steps = 28
+                for i in 0...steps {
+                    let t = Double(i) / Double(steps)
+                    // 中间隆起的包络 + 两三个起伏：像一段真实采样的小曲线
+                    let envelope = sin(t * .pi) * 0.38
+                    let wave = sin(t * .pi * 3.2 + phase) * 0.30
+                    let y = size.height * CGFloat(0.66 - (envelope + wave))
+                    let x = size.width * CGFloat(t)
+                    if i == 0 {
+                        path.move(to: CGPoint(x: x, y: y))
+                    } else {
+                        path.addLine(to: CGPoint(x: x, y: y))
+                    }
+                }
+                context.stroke(
+                    path,
+                    with: .color(color.opacity(snap.charging ? 0.95 : 0.45)),
+                    style: StrokeStyle(lineWidth: 1.4, lineCap: .round, lineJoin: .round)
+                )
+            }
+            .frame(maxWidth: .infinity)
+            .frame(height: 13)
+
+            VStack(alignment: .leading, spacing: 0) {
+                Text(label)
+                    .font(.system(size: 8, weight: .medium))
+                    .foregroundStyle(Color(hex: 0x9AA4B2))
+                Text(value)
+                    .font(.system(size: 10, weight: .semibold))
+                    .foregroundStyle(Color(hex: 0x334155))
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(width: 52, alignment: .leading)
+        }
     }
 
     private var controlBar: some View {
@@ -619,7 +639,7 @@ struct JiheDriveHomeWidget: Widget {
         StaticConfiguration(kind: kind, provider: SnapshotProvider()) { entry in
             JiheDriveWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("Ride智行")
+        .configurationDisplayName("极核智行")
         .description("今日骑行、电量与快捷控制")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()

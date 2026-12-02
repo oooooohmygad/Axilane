@@ -55,7 +55,7 @@ final class SigninStore: ObservableObject {
         applyWidgetSnap(snap)
     }
 
-    func refresh() async {
+    func refresh(allowAutoRun: Bool = true) async {
         guard ZeehoClient.shared.isLoggedIn else {
             info = nil
             totalSignCount = nil
@@ -100,6 +100,27 @@ final class SigninStore: ObservableObject {
         } catch {
             // count 失败不挡主面板
         }
+
+        // 自动模式：补签 + 社区任务自动执行（手动路径内部会传 false，避免套娃）
+        await runAutoTasksIfNeeded(allowed: allowAutoRun)
+    }
+
+    /// 自动模式总入口：今日未签自动补签，社区未做自动执行。
+    /// 所有前台刷新（车辆页 / 我的页 / 签到页）都会经过这里，内部闸门保证一天最多一次。
+    func runAutoTasksIfNeeded() async {
+        await runAutoTasksIfNeeded(allowed: true)
+    }
+
+    private func runAutoTasksIfNeeded(allowed: Bool) async {
+        guard allowed, CommunityTask.autoEnabled, ZeehoClient.shared.isLoggedIn else { return }
+        guard !signingIn, !communityRunning else { return }
+        if !signedToday {
+            await signInToday()
+        }
+        guard !communityRunning else { return }
+        if !communityDone, ZeehoClient.shared.userId?.isEmpty == false {
+            await runCommunity()
+        }
     }
 
     func loadPrizes() async {
@@ -123,11 +144,16 @@ final class SigninStore: ObservableObject {
         do {
             let res = try await H5Client.post("/cfmotoservermine/H5/signin")
             let code = ZeehoClient.codeString(res["code"])
-            guard code == "10000" else {
+            let message = "\(res["message"] ?? res["msg"] ?? "")"
+            // 自动路径可能和小组件补签撞车：服务端说"已签/重复"也算成功，不弹错误
+            let already = code == "repeatedly_operation"
+                || message.contains("已签")
+                || message.contains("重复")
+            guard code == "10000" || already else {
                 error = ZeehoClient.errorText(res) ?? "签到失败"
                 return
             }
-            await refresh()
+            await refresh(allowAutoRun: false)
             await loadPrizes()
         } catch {
             self.error = error.localizedDescription
@@ -152,6 +178,6 @@ final class SigninStore: ObservableObject {
         if !result.success {
             error = result.summary
         }
-        await refresh()
+        await refresh(allowAutoRun: false)
     }
 }

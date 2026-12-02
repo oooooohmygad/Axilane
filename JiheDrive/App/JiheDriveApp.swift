@@ -8,8 +8,6 @@ struct JiheDriveApp: App {
     init() {
         ResourceCache.bootstrap()
         UNUserNotificationCenter.current().delegate = NotificationGate.shared
-        // 崩溃留痕：异常退出写 crash-report.txt，下次启动并入投屏日志
-        MirrorCrashCatcher.install()
     }
 
     var body: some Scene {
@@ -28,17 +26,6 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
         Self.orientationMask
-    }
-
-    /// 后台下载把 App 唤醒来送事件：接住系统给的 completionHandler，
-    /// 等 URLSession 的事件都送完（urlSessionDidFinishEvents）再回调，否则会被扣后台配额。
-    func application(
-        _ application: UIApplication,
-        handleEventsForBackgroundURLSession identifier: String,
-        completionHandler: @escaping () -> Void
-    ) {
-        AppUpdateDownloader.backgroundCompletion = completionHandler
-        AppUpdateDownloader.shared.attachBackgroundSession()
     }
 }
 

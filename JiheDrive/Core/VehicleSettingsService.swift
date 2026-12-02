@@ -32,8 +32,6 @@ struct VehicleSettingItem: Identifiable {
     let kind: VehicleSettingKind
     let readKeys: [String]
     var endpoint: VehicleSettingEndpoint = .property
-    /// 能力表 functionCode 别名（vehicleSet/items 过滤显隐用）
-    var aliases: [String] = []
 
     var id: String { key }
 }
@@ -79,11 +77,7 @@ enum VehicleSettingsService {
                 desc: "加速后松开转把，恢复巡航速度",
                 cmd: "64",
                 kind: .toggle,
-                // 状态以 cruiseControlHold 为准（miniapp 同款：raw[item.key] 直取）。
-                // 之前把 cruiseControlFunction 放第一位——部分车该键常驻 0，
-                // 真实开关落在 cruiseControlHold 上，导致「开着被识别为关」
-                readKeys: ["cruiseControlHold", "cruiseMode", "cruiseControlFunction"],
-                aliases: ["cruiseMode", "cruiseControlFunction"]
+                readKeys: ["cruiseControlFunction", "cruiseMode"]
             ),
             VehicleSettingItem(
                 key: "etcsTractionControl",
@@ -91,8 +85,7 @@ enum VehicleSettingsService {
                 desc: "控制动力输出，减少湿滑路面打滑",
                 cmd: "59",
                 kind: .toggle,
-                readKeys: ["etcsTractionControl", "tcsTractionControl"],
-                aliases: ["tcsTractionControl"]
+                readKeys: ["tcsTractionControl", "etcsTractionControl"]
             ),
             VehicleSettingItem(
                 key: "precisionEndurance",
@@ -140,8 +133,7 @@ enum VehicleSettingsService {
                     VehicleSettingOption(value: "3", label: "默认"),
                     VehicleSettingOption(value: "5", label: "更远")
                 ]),
-                readKeys: ["inductiveDistance"],
-                aliases: ["inductiveUnlocking"]
+                readKeys: ["inductiveDistance"]
             ),
             VehicleSettingItem(
                 key: "passwordUnlocking",
@@ -184,8 +176,7 @@ enum VehicleSettingsService {
                     VehicleSettingOption(value: "20", label: "音量增减"),
                     VehicleSettingOption(value: "31", label: "无操作")
                 ]),
-                readKeys: ["customButtonSingle", "customButton"],
-                aliases: ["CUSTOM_KEY_SET"]
+                readKeys: ["customButtonSingle", "customButton"]
             )
         ]),
         VehicleSettingGroup(title: "安防", items: [
@@ -243,8 +234,7 @@ enum VehicleSettingsService {
                     VehicleSettingOption(value: "10", label: "10 秒"),
                     VehicleSettingOption(value: "30", label: "30 秒"),
                     VehicleSettingOption(value: "60", label: "60 秒"),
-                    VehicleSettingOption(value: "120", label: "120 秒"),
-                    VehicleSettingOption(value: "180", label: "180 秒")
+                    VehicleSettingOption(value: "120", label: "120 秒")
                 ]),
                 readKeys: ["leaveOffTime"]
             ),
@@ -264,8 +254,7 @@ enum VehicleSettingsService {
                 desc: "坐垫受压后才可进入骑行状态",
                 cmd: "66",
                 kind: .toggle,
-                readKeys: ["cushionSensor", "ecushionSensor"],
-                aliases: ["ecushionSensor"]
+                readKeys: ["cushionSensor", "ecushionSensor"]
             ),
             VehicleSettingItem(
                 key: "edgeSupportSensing",
@@ -295,8 +284,7 @@ enum VehicleSettingsService {
                     VehicleSettingOption(value: "10", label: "10 秒"),
                     VehicleSettingOption(value: "30", label: "30 秒"),
                     VehicleSettingOption(value: "60", label: "60 秒"),
-                    VehicleSettingOption(value: "120", label: "120 秒"),
-                    VehicleSettingOption(value: "180", label: "180 秒")
+                    VehicleSettingOption(value: "120", label: "120 秒")
                 ]),
                 readKeys: ["comeHomeWithYouTime"]
             )
@@ -344,15 +332,10 @@ enum VehicleSettingsService {
                 cmd: "",
                 kind: .select([
                     VehicleSettingOption(value: "0", label: "静音"),
-                    VehicleSettingOption(value: "10", label: "10"),
                     VehicleSettingOption(value: "20", label: "20"),
-                    VehicleSettingOption(value: "30", label: "30"),
                     VehicleSettingOption(value: "40", label: "40"),
-                    VehicleSettingOption(value: "50", label: "50"),
                     VehicleSettingOption(value: "60", label: "60"),
-                    VehicleSettingOption(value: "70", label: "70"),
                     VehicleSettingOption(value: "80", label: "80"),
-                    VehicleSettingOption(value: "90", label: "90"),
                     VehicleSettingOption(value: "100", label: "100")
                 ]),
                 readKeys: ["soundEffectSetting.soundSize", "soundSize"],
@@ -421,22 +404,26 @@ enum VehicleSettingsService {
             )
         case .propertyTwo:
             // 与车辆页坐垫按钮完全一致（cmd 28 实测走 propertyTwo）
-            response = try await putProperty("/v1.0/app/cfmotoserverapp/vehicleSet/propertyTwo/one",
-                                             vin: vin, item: item, value: value)
+            response = try await ZeehoClient.shared.put(
+                "/v1.0/app/cfmotoserverapp/vehicleSet/propertyTwo/one",
+                body: [
+                    "commond": item.cmd,
+                    "commondParam": value,
+                    "vcu": vin,
+                    "version": item.version
+                ]
+            )
         case .property:
-            // 常规设置先走 propertyOne；车端拒绝时
-            // 换 propertyTwo 重试一次再报错（设置多为幂等赋值，
-            // 两通道差别只是互斥联动校验强度）
-            let onePath = "/v1.0/app/cfmotoserverapp/vehicleSet/propertyOne/one"
-            let first = try await putProperty(onePath, vin: vin, item: item, value: value)
-            let firstCode = responseCode(first)
-            if !firstCode.isEmpty, firstCode != "10000" {
-                response = try await putProperty(
-                    "/v1.0/app/cfmotoserverapp/vehicleSet/propertyTwo/one",
-                    vin: vin, item: item, value: value)
-            } else {
-                response = first
-            }
+            response = try await ZeehoClient.shared.put(
+                "/v1.0/app/cfmotoserverapp/vehicleSet/propertyOne/one",
+                body: [
+                    "commond": item.cmd,
+                    "commondParam": value,
+                    "relatedFunctions": NSNull(),
+                    "vcu": vin,
+                    "version": item.version
+                ]
+            )
         }
         let code = ZeehoClient.codeString(response["code"])
         if !code.isEmpty, code != "10000" {
@@ -444,71 +431,6 @@ enum VehicleSettingsService {
                 (response["message"] as? String) ?? "下发失败（\(code)）"
             )
         }
-    }
-
-    private static func responseCode(_ response: [String: Any]) -> String {
-        ZeehoClient.codeString(response["code"])
-    }
-
-    private static func putProperty(_ path: String, vin: String, item: VehicleSettingItem, value: String) async throws -> [String: Any] {
-        try await ZeehoClient.shared.put(
-            path,
-            body: [
-                "commond": item.cmd,
-                "commondParam": value,
-                "relatedFunctions": NSNull(),
-                "vcu": vin,
-                "version": item.version
-            ]
-        )
-    }
-
-    /// 能力表：GET vehicleSet/items?homepageInvoke=1&vinNo=
-    /// 返回 functionCode → 条目（isSupport / isSupportSetting / functionConfig），
-    /// 页面用它过滤这辆车不支持的设置项。
-    /// 拉取失败返回空表（全部展示，不影响主数据渲染）。
-    static func fetchCapabilities(vin: String) async -> [String: [String: Any]] {
-        do {
-            let response = try await ZeehoClient.shared.get(
-                "/v1.0/app/cfmotoserverapp/vehicleSet/items",
-                query: ["homepageInvoke": "1", "vinNo": vin]
-            )
-            let data = response["data"]
-            var list: [[String: Any]] = []
-            if let array = data as? [[String: Any]] {
-                list = array
-            } else if let dict = data as? [String: Any] {
-                for key in ["list", "items", "records"] {
-                    if let array = dict[key] as? [[String: Any]] {
-                        list = array
-                        break
-                    }
-                }
-            }
-            var map: [String: [String: Any]] = [:]
-            for entry in list {
-                guard let code = entry["functionCode"] as? String else { continue }
-                map[code] = entry
-            }
-            return map
-        } catch {
-            return [:]
-        }
-    }
-
-    /// 能力表判定：命中 functionCode（key / key 尾段 / aliases 依次试）后按
-    /// isSupport、isSupportSetting 过滤；未命中（无数据）默认展示
-    static func isSupported(_ item: VehicleSettingItem, capabilities: [String: [String: Any]]) -> Bool {
-        guard !capabilities.isEmpty else { return true }
-        var keys = [item.key, item.key.split(separator: ".").map(String.init).last ?? item.key]
-        keys.append(contentsOf: item.aliases)
-        for key in keys where !key.isEmpty {
-            guard let entry = capabilities[key] else { continue }
-            let support = normalize(entry["isSupport"] ?? "")
-            let supportSetting = normalize(entry["isSupportSetting"] ?? "")
-            return support != "0" && supportSetting != "0"
-        }
-        return true
     }
 
     /// 从 raw 里按候选键读当前值，支持 a.b 嵌套
@@ -555,8 +477,6 @@ enum VehicleSettingsService {
 @MainActor
 final class VehicleSettingsStore: ObservableObject {
     @Published private(set) var raw: [String: Any] = [:]
-    /// 服务端能力表：functionCode → {isSupport, isSupportSetting, ...}；空表 = 全部展示
-    @Published private(set) var capabilities: [String: [String: Any]] = [:]
     @Published private(set) var loading = false
     @Published private(set) var busyKey: String?
     @Published var error: String?
@@ -568,8 +488,6 @@ final class VehicleSettingsStore: ObservableObject {
         loading = true
         error = nil
         defer { loading = false }
-        // 能力表并行拉（失败静默，不影响主数据渲染）
-        async let capabilityTask = VehicleSettingsService.fetchCapabilities(vin: vin)
         do {
             raw = try await VehicleSettingsService.fetch(vin: vin)
         } catch VehicleSettingError.message(let text) {
@@ -577,24 +495,6 @@ final class VehicleSettingsStore: ObservableObject {
         } catch let failure {
             error = failure.localizedDescription
         }
-        capabilities = await capabilityTask
-    }
-
-    /// 该车是否支持此设置项（能力表过滤；无数据默认展示）
-    func isSupported(_ item: VehicleSettingItem) -> Bool {
-        VehicleSettingsService.isSupported(item, capabilities: capabilities)
-    }
-
-    /// 按能力表过滤后的分组（整组无项则整组隐藏；全部被过滤时回退展示全部）
-    var filteredGroups: [VehicleSettingGroup] {
-        let filtered = VehicleSettingsService.groups.map { group in
-            VehicleSettingGroup(
-                title: group.title,
-                items: group.items.filter { isSupported($0) }
-            )
-        }
-        .filter { !$0.items.isEmpty }
-        return filtered.isEmpty ? VehicleSettingsService.groups : filtered
     }
 
     func value(for item: VehicleSettingItem) -> String {

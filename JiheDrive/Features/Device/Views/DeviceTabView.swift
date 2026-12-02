@@ -1,53 +1,115 @@
 import SwiftUI
 
 /// 设备 Tab 入口：未连接先展示设备列表与连接弹窗，连接后按设备类型进入各自专属详情页。
-/// 详情推入时上抛 DeviceDetailActiveKey，主界面隐藏悬浮 Tab 栏（二级页面形态）。
+/// 详情推入时上抛 DeviceDetailActiveKey，主界面隐藏 Tab 栏（二级页面形态）。
 struct DeviceTabView: View {
     @EnvironmentObject private var appearance: AppearanceStore
     @Environment(\.activeMainTab) private var activeMainTab
 
     @StateObject private var ble = DeviceBLEManager.shared
+    @StateObject private var session = DeviceSession.shared
     @ObservedObject private var bmsStore = BMSStore.shared
     @StateObject private var headlightStore = MotorStore()
     @StateObject private var chargerStore = ChargerStore()
     @StateObject private var dianjingStore = DianjingStore()
     @StateObject private var lampStore = LampStore()
-    @ObservedObject private var dashcamStore = DashcamStore.shared
-    @ObservedObject private var blueBabeStore = BlueBabeMeterStore.shared
-    @ObservedObject private var zxStore = ZxMeterStore.shared
 
+    @State private var showPowerPassword = false
     @State private var showScan = false
     @State private var showBLELogs = false
     @State private var showClearAllConfirm = false
-    @State private var showDeviceSettings = false
     @State private var scanFilter: DeviceKind?
-    /// 点「上次连接」名称进扫描页时，带上记忆名称：扫到即连
-    @State private var scanAutoConnectName: String?
-    /// 从单条「计量模块」入口进扫描页：只显示两类计量设备
-    @State private var scanMeterGroupOnly = false
+    @State private var pendingKind: DeviceKind?
     @State private var path = NavigationPath()
 
     var body: some View {
-        devicePage
-            .environmentObject(ble)
-    }
-
-    /// 页面骨架：导航 + 列表（拆开写，整块 body 曾把类型检查拖到超时）
-    private var devicePage: some View {
         NavigationStack(path: $path) {
-            deviceScroll
-                .navigationDestination(for: DeviceKind.self) { kind in
-                    detailView(for: kind)
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                    LargeTitle(
+                        "设备",
+                        subtitle: ble.isConnected
+                            ? "已连接 \(ble.connectedDevices.count) 类 · \(ble.connectedDevices.keys.map(\.shortTitle).sorted().joined(separator: "、"))"
+                            : "保护板 · 石栏 · 充电器 · 点睛仪表 · 速牛灯具 · 可同时连接"
+                    ) {
+                        HStack(spacing: 8) {
+                            circleButton(icon: "magnifyingglass", label: "扫描设备") {
+                                requestScan(filter: nil)
+                            }
+                            circleButton(icon: "doc.text.magnifyingglass", label: "蓝牙日志") {
+                                showBLELogs = true
+                            }
+                            if ble.isConnected {
+                                // 清除全部蓝牙缓存并断开：忘记连接记忆 + 清空
+                                // 扫描/日志/鉴权缓存，下次启动不自动回连（危险操作，先确认）
+                                circleButton(icon: "trash", label: "清除缓存并断开", tint: Theme.red) {
+                                    showClearAllConfirm = true
+                                }
+                            }
+                        }
+                    }
+                    .staggerIn(0)
+
+                    ForEach(DeviceKind.allCases.indices, id: \.self) { index in
+                        deviceCard(DeviceKind.allCases[index])
+                            .staggerIn(index + 1)
+                    }
+
+                    if let error = ble.lastError {
+                        Text(error)
+                            .font(Theme.footnote)
+                            .foregroundStyle(Theme.red)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
+                .padding(.horizontal, Theme.page)
+                .padding(.top, 4)
+                .padding(.bottom, 118)
+            }
+            .background(Theme.groupedBackground)
+            .animation(nil, value: appearance.resolvedScheme)
+            .navigationDestination(for: DeviceKind.self) { kind in
+                detailView(for: kind)
+            }
+            .preference(key: DeviceDetailActiveKey.self, value: !path.isEmpty)
+            .sheet(isPresented: $showScan) {
+                DeviceScanSheet(filter: scanFilter) { device in
+                    // 扫描页手动改分类可能绕过入口校验，进入前对大灯类再验一次 8 位密码
+                    if device.kind.requiresPowerAuth && !DeviceAuth.isVerified() {
+                        pendingKind = device.kind
+                        showPowerPassword = true
+                        return
+                    }
+                    session.resetServiceAuth()
+                    path.append(device.kind)
+                }
+            }
+            .sheet(isPresented: $showPowerPassword) {
+                PowerPasswordSheet {
+                    scanFilter = pendingKind
+                    showScan = true
+                }
+            }
+            .sheet(isPresented: $showBLELogs) { bleLogSheet }
+            .confirmationDialog(
+                "清除全部蓝牙缓存并断开？",
+                isPresented: $showClearAllConfirm,
+                titleVisibility: .visible
+            ) {
+                Button("清除缓存并断开", role: .destructive) { clearAllBleCaches() }
+                Button("取消", role: .cancel) {}
+            } message: {
+                Text("将断开全部已连接设备、忘记连接记忆，并清空扫描列表、通信日志与鉴权缓存，下次启动不再自动回连。")
+            }
         }
+        .environmentObject(ble)
+        .environmentObject(session)
         .onChange(of: activeMainTab) { _, tab in
             if tab == .device {
                 syncListPolling()
             } else {
-                // 多类同时连接：离开设备页只停扫描，保持已连接设备的轮询；
-                // 记录仪实时画面停掉（RTSP 常驻吃电，回详情页再开）
+                // 多类同时连接：离开设备页只停扫描，保持已连接设备的轮询
                 ble.stopScan()
-                dashcamStore.stopLive()
             }
         }
         .onChange(of: ble.powerState) { _, state in
@@ -65,125 +127,6 @@ struct DeviceTabView: View {
         }
     }
 
-    /// 列表容器 + 背景/偏好/弹窗
-    private var deviceScroll: some View {
-        ScrollView(showsIndicators: false) {
-            deviceList
-        }
-        .background(Theme.groupedBackground)
-        .preference(key: DeviceDetailActiveKey.self, value: !path.isEmpty)
-        .animation(nil, value: appearance.resolvedScheme)
-        .modifier(DeviceSheets(
-            showScan: $showScan,
-            scanFilter: scanFilter,
-            scanAutoConnectName: scanAutoConnectName,
-            scanMeterGroupOnly: scanMeterGroupOnly,
-            onConnectedKind: { kind in path.append(kind) },
-            showBLELogs: $showBLELogs,
-            bleLogSheet: { AnyView(bleLogSheet) },
-            showDeviceSettings: $showDeviceSettings,
-            deviceSettingsSheet: { AnyView(deviceSettingsSheet) },
-            showClearAllConfirm: $showClearAllConfirm,
-            onClearAll: { clearAllBleCaches() }
-        ))
-    }
-
-    private var deviceList: some View {
-        VStack(spacing: 12) {
-            deviceHeader
-                .staggerIn(0)
-
-            // zx / 蓝宝两个计量模块合并成一张「计量模块」卡
-            ForEach(mainKinds.indices, id: \.self) { index in
-                deviceCard(mainKinds[index])
-                    .staggerIn(index + 1)
-            }
-            meterGroupCard
-                .staggerIn(mainKinds.count + 1)
-
-            if let error = ble.lastError {
-                Text(error)
-                    .font(Theme.footnote)
-                    .foregroundStyle(Theme.red)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            }
-        }
-        .padding(.horizontal, Theme.page)
-        .padding(.top, 4)
-        .padding(.bottom, 118)
-    }
-
-    /// 设备页的四个弹层：单独成 Modifier，避免整条 sheet 链一起参与 body 的类型推导
-    private struct DeviceSheets: ViewModifier {
-        @Binding var showScan: Bool
-        let scanFilter: DeviceKind?
-        let scanAutoConnectName: String?
-        let scanMeterGroupOnly: Bool
-        let onConnectedKind: (DeviceKind) -> Void
-        @Binding var showBLELogs: Bool
-        let bleLogSheet: () -> AnyView
-        @Binding var showDeviceSettings: Bool
-        let deviceSettingsSheet: () -> AnyView
-        @Binding var showClearAllConfirm: Bool
-        let onClearAll: () -> Void
-
-        func body(content: Content) -> some View {
-            content
-                .sheet(isPresented: $showScan) {
-                    DeviceScanSheet(
-                        filter: scanFilter,
-                        onConnected: { device in
-                            // 计量模块按广播名自动识别 kind，连接成功直接进对应详情页
-                            onConnectedKind(device.kind)
-                        },
-                        autoConnectName: scanAutoConnectName,
-                        meterGroupOnly: scanMeterGroupOnly
-                    )
-                }
-                .sheet(isPresented: $showBLELogs) { bleLogSheet() }
-                .sheet(isPresented: $showDeviceSettings) { deviceSettingsSheet() }
-                .confirmationDialog(
-                    "清除全部蓝牙缓存并断开？",
-                    isPresented: $showClearAllConfirm,
-                    titleVisibility: .visible
-                ) {
-                    Button("清除缓存并断开", role: .destructive) { onClearAll() }
-                    Button("取消", role: .cancel) {}
-                } message: {
-                    Text("将断开全部已连接设备、忘记连接记忆，并清空扫描列表与通信日志，下次启动不再自动回连。")
-                }
-        }
-    }
-
-    /// 设备页标题行（拆出来降类型检查负担：整块 body 曾把编译器拖到超时）
-    private var deviceHeader: some View {
-        LargeTitle("设备") {
-            HStack(spacing: 8) {
-                circleButton(icon: "magnifyingglass", label: "扫描设备") {
-                    requestScan(filter: nil)
-                }
-                circleButton(icon: "gearshape", label: "设备设置") {
-                    showDeviceSettings = true
-                }
-                circleButton(icon: "doc.text.magnifyingglass", label: "蓝牙日志") {
-                    showBLELogs = true
-                }
-                if ble.isConnected {
-                    // 清除全部蓝牙缓存并断开：忘记连接记忆 + 清空扫描/日志，
-                    // 下次启动不自动回连（危险操作，先确认）
-                    circleButton(icon: "trash", label: "清除缓存并断开", tint: Theme.red) {
-                        showClearAllConfirm = true
-                    }
-                }
-            }
-        }
-    }
-
-    /// 主列表里除两类计量模块外的设备（计量模块合并成单条入口）
-    private var mainKinds: [DeviceKind] {
-        DeviceKind.allCases.filter { $0 != .meterZX && $0 != .meterBlueBabe }
-    }
-
     /// 已连接的每一类各自跑自己的 Store（多类可同时轮询）。
     private func syncListPolling() {
         let kinds = Set(ble.connectedDevices.keys)
@@ -191,7 +134,6 @@ struct DeviceTabView: View {
             pauseStores()
             return
         }
-
         if kinds.contains(.bms) {
             bmsStore.attach(ble)
             bmsStore.startPolling()
@@ -226,20 +168,6 @@ struct DeviceTabView: View {
         } else {
             lampStore.deactivate()
         }
-
-        if kinds.contains(.meterBlueBabe) {
-            blueBabeStore.attach(ble)
-            blueBabeStore.startPolling()
-        } else {
-            blueBabeStore.deactivate()
-        }
-
-        if kinds.contains(.meterZX) {
-            zxStore.attach(ble)
-            zxStore.startPolling()
-        } else {
-            zxStore.deactivate()
-        }
     }
 
     /// 停掉全部 Store 的轮询与回调（连接状态不动）；回到设备页由 syncListPolling 恢复
@@ -249,11 +177,9 @@ struct DeviceTabView: View {
         chargerStore.deactivate()
         dianjingStore.deactivate()
         lampStore.deactivate()
-        blueBabeStore.stopPolling()
-        zxStore.stopPolling()
     }
 
-    /// 清除全部蓝牙缓存并断开：BLE 记忆/扫描/日志 + 各设备 Store 缓存
+    /// 清除全部蓝牙缓存并断开：BLE 记忆/扫描/日志 + 各设备 Store 缓存 + 鉴权缓存
     private func clearAllBleCaches() {
         ble.disconnectAndClearAll()
         bmsStore.clearCache()
@@ -261,8 +187,8 @@ struct DeviceTabView: View {
         chargerStore.clearCache()
         dianjingStore.clearCache()
         lampStore.clearCache()
-        blueBabeStore.clearCache()
-        zxStore.clearCache()
+        DeviceAuth.clearVerified()
+        session.resetServiceAuth()
         syncListPolling()
     }
 
@@ -279,89 +205,15 @@ struct DeviceTabView: View {
         .accessibilityLabel(label)
     }
 
-    /// 行车记录仪定制图标：机身 + 镜头 + 顶部支架（替代通用摄像机符号）
-    private func dashcamGlyph(color: Color) -> some View {
-        ZStack {
-            // 顶部支架：横条 + 连接颈
-            Rectangle().fill(color).frame(width: 12, height: 2.5).offset(y: -11)
-            Rectangle().fill(color).frame(width: 3, height: 4).offset(y: -8.2)
-            // 机身
-            RoundedRectangle(cornerRadius: 4.5, style: .continuous)
-                .fill(color)
-                .frame(width: 26, height: 15)
-            // 镜头（镂空感：白圈 + 色芯）
-            Circle().fill(Color.white.opacity(0.92)).frame(width: 9.5, height: 9.5)
-            Circle().fill(color).frame(width: 4.5, height: 4.5)
-        }
-        .frame(width: 24, height: 24)
-    }
-
-    /// 计量模块单条入口：zx / 蓝宝不分别列出，连接成功后按广播名自动识别并进对应详情
-    private var meterGroupCard: some View {
-        let meterKinds: [DeviceKind] = [.meterZX, .meterBlueBabe]
-        let connectedKind = meterKinds.first { ble.isConnected($0) }
-        let connectedDevice = connectedKind.flatMap { ble.connectedDevice(for: $0) }
-        let remembered = meterKinds.compactMap { DeviceBLEManager.savedConnections()[$0]?.name }
-            .first { !$0.isEmpty }
-        let subtitle: String = {
-            if let connectedDevice { return connectedDevice.displayName }
-            if let remembered { return "上次连接：\(remembered)" }
-            return "XDWL / BlueBabe · 连接后自动识别"
-        }()
-        return AppleCard(padding: 14, onTap: {
-            if let connectedKind {
-                path.append(connectedKind)
-            } else {
-                requestScan(filter: nil, autoConnectName: remembered, meterGroupOnly: true)
-            }
-        }) {
-            HStack(spacing: 12) {
-                Image(systemName: "gauge")
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0x2BD1A0))
-                    .frame(width: 46, height: 46)
-                    .background(Color(hex: 0x2BD1A0).opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                VStack(alignment: .leading, spacing: 4) {
-                    HStack(spacing: 6) {
-                        Text("计量模块")
-                            .font(Theme.headline)
-                            .foregroundStyle(Theme.label)
-                        if connectedKind != nil {
-                            StatusPill(text: "已连接", color: Theme.green, pulsing: true)
-                        }
-                    }
-                    Text(subtitle)
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.secondary)
-                        .lineLimit(1)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: connectedKind == nil ? "magnifyingglass" : "chevron.right")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.tertiary)
-            }
-        }
-        .accessibilityLabel("计量模块")
-    }
-
     private func deviceCard(_ kind: DeviceKind) -> some View {
-        // 记录仪走 WiFi 直连（DashcamStore），其余按蓝牙连接状态
-        let connected = kind == .dashcam ? dashcamStore.isConnected : ble.isConnected(kind)
-        let device = kind == .dashcam ? nil : ble.connectedDevice(for: kind)
-        let savedName = DeviceBLEManager.savedConnections()[kind]?.name
-        let rememberedName = savedName?.isEmpty == true ? nil : savedName
-        let accent = kind.accent
+        let connected = ble.isConnected(kind)
+        let device = ble.connectedDevice(for: kind)
+        let accent = accentColor(for: kind)
         return AppleCard(padding: 14, onTap: {
-            if kind == .dashcam {
-                // 不进蓝牙扫描：详情页内自动探测 192.168.1.254 / 192.168.169.1
-                path.append(kind)
-                return
-            }
             if connected {
                 path.append(kind)
             } else {
-                // 有记忆名称就带进扫描页，扫到同名设备直接连（点睛/灯具默认不自动回连，靠这里手动触发）
-                requestScan(filter: kind, autoConnectName: rememberedName)
+                requestScan(filter: kind)
             }
         }) {
             VStack(spacing: 12) {
@@ -374,13 +226,9 @@ struct DeviceTabView: View {
                                     startPoint: .topLeading, endPoint: .bottomTrailing
                                 )
                             )
-                        if kind == .dashcam {
-                            dashcamGlyph(color: accent)
-                        } else {
-                            Image(systemName: kind.icon)
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(accent)
-                        }
+                        Image(systemName: kind.icon)
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(accent)
                     }
                     .frame(width: 46, height: 46)
 
@@ -393,15 +241,15 @@ struct DeviceTabView: View {
                                 StatusPill(text: "已连接", color: Theme.green, pulsing: true)
                             }
                         }
-                        Text(connected ? (device?.displayName ?? kind.detail) : (rememberedName.map { "上次连接：\($0)" } ?? kind.detail))
+                        Text(connected ? (device?.displayName ?? kind.detail) : kind.detail)
                             .font(Theme.caption)
                             .foregroundStyle(Theme.secondary)
                             .lineLimit(1)
                     }
 
                     Spacer(minLength: 4)
-                    if connected && kind != .dashcam {
-                        // 只断这一类，其它已连接设备保持（记录仪在详情页内断开）
+                    if connected {
+                        // 只断这一类，其它已连接设备保持
                         Button {
                             ble.disconnect(kind)
                         } label: {
@@ -412,9 +260,9 @@ struct DeviceTabView: View {
                         .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
                         .accessibilityLabel("断开\(kind.title)")
                     }
-                    Image(systemName: connected || kind == .dashcam ? "chevron.right" : "magnifyingglass")
+                    Image(systemName: connected ? "chevron.right" : "magnifyingglass")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(connected || kind == .dashcam ? Theme.tertiary : accent)
+                        .foregroundStyle(connected ? Theme.tertiary : accent)
                 }
 
                 if connected {
@@ -424,7 +272,7 @@ struct DeviceTabView: View {
         }
     }
 
-    /// 连接后的实时摘要格（值大字 + 标签小字）
+    /// 连接后的实时摘要格：值大字 + 标签小字
     private func deviceSummary(_ kind: DeviceKind) -> some View {
         switch kind {
         case .bms:
@@ -467,55 +315,16 @@ struct DeviceTabView: View {
                 summaryTile(value: rt?.parsed == true ? "运行" : "等待", unit: "", label: "实时帧", color: rt?.parsed == true ? Theme.green : Theme.secondary)
             })
         case .dianjingMeter:
-            // 实时配置摘要：显示模式（单显/轮切）· 表盘颜色/模式 · 轮换速度 · 背光亮度
-            // 寄存器 7 语义 1=轮切 / 2=单屏（与 DianjingStore.isAutoStyleRotating 一致）
-            let rotating = dianjingStore.autoStyleState == 1
-            let mode = rotating ? "轮切" : "单显"
-            let theme = dianjingThemeTitle(dianjingStore.dialStyle)
-            let rotation = dianjingStore.autoStyleTime > 0 ? "\(dianjingStore.autoStyleTime)s" : "--"
-            let backlightIndex = max(0, min(2, dianjingStore.backlight - 1))
             return AnyView(HStack(spacing: 8) {
-                summaryTile(value: mode, unit: "", label: "显示模式",
-                            color: rotating ? Theme.teal : Theme.brand)
-                summaryTile(value: dianjingStore.dialStyle.isEmpty ? "--" : dianjingStore.dialStyle,
-                            unit: "", label: theme.isEmpty ? "颜色/模式" : theme, color: .indigo)
-                summaryTile(value: rotation, unit: "", label: "轮换速度",
-                            color: rotating ? Theme.green : Theme.secondary)
-                summaryTile(value: ["低", "中", "高"][backlightIndex], unit: "", label: "背光亮度",
-                            color: Theme.orange)
+                summaryTile(value: dianjingStore.dialStyle.isEmpty ? "--" : dianjingStore.dialStyle, unit: "", label: "表盘", color: Theme.brand)
+                summaryTile(value: "\(dianjingStore.batterySeries)", unit: "串", label: "电池", color: Theme.green)
+                summaryTile(value: dianjingStore.batteryFullVoltage > 0 ? String(format: "%.1f", dianjingStore.batteryFullVoltage) : "--", unit: "V", label: "满电电压", color: Color(hex: 0x0EA5E9))
             })
         case .lamp:
-            // 灯具：显示目录识别产品与模式库数量，点击卡片进详情调节（通道对用户无意义，不展示）
+            // 灯具：显示目录识别产品与模式库数量，点击卡片进详情调节
             return AnyView(HStack(spacing: 8) {
                 summaryTile(value: lampStore.catalogProductName ?? "通用 RGB", unit: "", label: "产品", color: Theme.brand)
                 summaryTile(value: "\(lampStore.libraryModes.count)", unit: "个", label: "模式库", color: Theme.teal)
-            })
-        case .dashcam:
-            // 记录仪：电量 / 录像状态 / 实时画面帧率 / 直连地址
-            return AnyView(HStack(spacing: 8) {
-                summaryTile(value: dashcamStore.battery.map { "\($0)" } ?? "--", unit: "%", label: "电量", color: Theme.green)
-                summaryTile(value: dashcamStore.recording ? "录像中" : "待机", unit: "", label: "状态",
-                            color: dashcamStore.recording ? Theme.red : Theme.secondary)
-                summaryTile(value: dashcamStore.liveActive ? String(format: "%.0f", dashcamStore.liveFPS) : "--",
-                            unit: dashcamStore.liveActive ? "fps" : "", label: "实时画面",
-                            color: dashcamStore.liveActive ? Theme.brand : Theme.secondary)
-                summaryTile(value: dashcamStore.host.isEmpty ? "--" : dashcamStore.host, unit: "", label: "地址", color: Theme.secondary)
-            })
-        case .meterZX:
-            let snap = zxStore.snapshot
-            return AnyView(HStack(spacing: 8) {
-                summaryTile(value: snap.flatMap { $0.soc > 0 ? "\($0.soc)" : nil } ?? "--", unit: "%", label: "电量", color: Color(hex: 0x2BD1A0))
-                summaryTile(value: snap.flatMap { $0.totalVoltage > 0 ? String(format: "%.1f", $0.totalVoltage) : nil } ?? "--", unit: "V", label: "电压", color: Theme.brand)
-                summaryTile(value: snap.flatMap { $0.dischargeCurrent > 0 ? String(format: "%.1f", $0.dischargeCurrent) : nil } ?? "--", unit: "A", label: "放电电流", color: .orange)
-                summaryTile(value: snap.flatMap { $0.carModel.isEmpty ? nil : $0.carModel } ?? "--", unit: "", label: "车型", color: Theme.secondary)
-            })
-        case .meterBlueBabe:
-            let t1 = blueBabeStore.table1
-            return AnyView(HStack(spacing: 8) {
-                summaryTile(value: t1?.meterSOC.map { String(format: "%.0f", $0) } ?? "--", unit: "%", label: "电量", color: Color(hex: 0xF2730C))
-                summaryTile(value: t1?.totalVoltage.map { String(format: "%.1f", $0) } ?? "--", unit: "V", label: "电压", color: Theme.brand)
-                summaryTile(value: t1?.totalCurrent.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
-                summaryTile(value: t1?.batteryStatus ?? "--", unit: "", label: "状态", color: Theme.secondary)
             })
         }
     }
@@ -523,16 +332,6 @@ struct DeviceTabView: View {
     private func fmt1(_ value: Double?) -> String {
         guard let value else { return "--" }
         return String(format: "%.1f", value)
-    }
-
-    /// 点睛表盘样式 ID → 主题名（对齐 DianjingDetailView.styleGroups 分组）
-    private func dianjingThemeTitle(_ style: String) -> String {
-        let table = ["A01": "样式1", "A02": "样式2", "A03": "样式3", "A04": "样式4",
-                     "B01": "单体电压", "B02": "电池信息", "B03": "电池健康",
-                     "C01": "里程", "D01": "温度", "E01": "胎压"]
-        let id = style.uppercased()
-        for (key, title) in table where id.contains(key) { return title }
-        return ""
     }
 
     /// 列表记忆格点击：已连接石栏设备时直接下发移动，不进详情页；
@@ -582,115 +381,15 @@ struct DeviceTabView: View {
 
     // MARK: - 交互
 
-    private func requestScan(filter: DeviceKind?, autoConnectName: String? = nil, meterGroupOnly: Bool = false) {
-        scanFilter = filter
-        scanAutoConnectName = autoConnectName
-        scanMeterGroupOnly = meterGroupOnly
-        showScan = true
-    }
-
-    /// 设备设置：记忆管理（按类型忘记）+ 自动回连开关 + 扫描筛选说明
-    private var deviceSettingsSheet: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
-                    // 自动回连开关
-                    AppleCard(padding: 14) {
-                        HStack {
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("启动时自动回连")
-                                    .font(.system(size: 14, weight: .bold))
-                                    .foregroundStyle(Theme.label)
-                                Text("打开 App 后自动连接各类上次的设备（蓝牙开启且在范围内时）")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Theme.secondary)
-                            }
-                            Spacer()
-                            Toggle("", isOn: Binding(
-                                get: { DeviceBLEManager.autoReconnectEnabled },
-                                set: { DeviceBLEManager.autoReconnectEnabled = $0 }
-                            ))
-                            .labelsHidden()
-                            .tint(Theme.brand)
-                        }
-                    }
-
-                    // 记忆列表（按类型）
-                    AppleCard(padding: 14) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("连接记忆")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(Theme.label)
-                            let saved = DeviceBLEManager.savedConnections()
-                            if saved.isEmpty {
-                                Text("暂无记忆。连接过设备后会按类型记住，下次启动自动回连。")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Theme.secondary)
-                            } else {
-                                ForEach(DeviceKind.allCases) { kind in
-                                    if let entry = saved[kind] {
-                                        HStack(spacing: 10) {
-                                            Image(systemName: kind.icon)
-                                                .font(.system(size: 14, weight: .semibold))
-                                                .foregroundStyle(kind.accent)
-                                                .frame(width: 26)
-                                            VStack(alignment: .leading, spacing: 1) {
-                                                Text(kind.title)
-                                                    .font(.system(size: 13, weight: .semibold))
-                                                    .foregroundStyle(Theme.label)
-                                                Text(entry.name)
-                                                    .font(.system(size: 11, design: .monospaced))
-                                                    .foregroundStyle(Theme.secondary)
-                                                    .lineLimit(1)
-                                            }
-                                            Spacer(minLength: 8)
-                                            if ble.isConnected(kind) {
-                                                StatusPill(text: "使用中", color: Theme.green, pulsing: false)
-                                            }
-                                            Button {
-                                                ble.removeSavedConnection(kind: kind)
-                                            } label: {
-                                                Text("忘记")
-                                                    .font(.system(size: 12, weight: .bold))
-                                                    .foregroundStyle(Theme.red)
-                                                    .padding(.horizontal, 12)
-                                                    .padding(.vertical, 6)
-                                                    .background(Theme.red.opacity(0.10), in: Capsule())
-                                            }
-                                            .buttonStyle(PressableStyle(scale: 0.93, brightness: 0))
-                                        }
-                                        .padding(.vertical, 3)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // 扫描筛选说明
-                    AppleCard(padding: 14) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("按类型扫描")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(Theme.label)
-                            Text("点某类设备卡片只扫描该类型；点右上角「扫描设备」扫全部类型，扫描页内也可随时切换类型筛选。")
-                                .font(.system(size: 12))
-                                .foregroundStyle(Theme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                    }
-                }
-                .padding(.horizontal, 16)
-                .padding(.vertical, 12)
-            }
-            .background(Theme.groupedBackground)
-            .navigationTitle("设备设置")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button("完成") { showDeviceSettings = false }
-                }
-            }
+    private func requestScan(filter: DeviceKind?) {
+        // 石栏大灯（NB-/SL-）沿用小程序的 8 位开机密码；BMS 不需要
+        if let filter, filter.requiresPowerAuth, !DeviceAuth.isVerified() {
+            pendingKind = filter
+            showPowerPassword = true
+            return
         }
+        scanFilter = filter
+        showScan = true
     }
 
     private var bleLogSheet: some View {
@@ -731,19 +430,24 @@ struct DeviceTabView: View {
         }
     }
 
+    private func accentColor(for kind: DeviceKind) -> Color {
+        switch kind {
+        case .bms: return .green
+        case .shilanLight: return .teal
+        case .charger: return .orange
+        case .dianjingMeter: return .indigo
+        case .lamp: return Color(hex: 0xF59E0B)
+        }
+    }
+
     @ViewBuilder
     private func detailView(for kind: DeviceKind) -> some View {
         switch kind {
-        // 保护板与两类计量模块共用同一个「保护板详情页」（见 BatteryPanelData.swift），
-        // 计量专属参数/操作收在该页右上角「更多」里
-        case .bms: BMSDetailView(source: .bms)
+        case .bms: BMSDetailView(store: bmsStore)
         case .shilanLight: HeadlightDetailView(store: headlightStore)
         case .charger: ChargerDetailView(store: chargerStore)
         case .dianjingMeter: DianjingDetailView(store: dianjingStore)
         case .lamp: LampDetailView(store: lampStore)
-        case .dashcam: DashcamDetailView(store: dashcamStore)
-        case .meterZX: BMSDetailView(source: .zxMeter)
-        case .meterBlueBabe: BMSDetailView(source: .blueBabe)
         }
     }
 }

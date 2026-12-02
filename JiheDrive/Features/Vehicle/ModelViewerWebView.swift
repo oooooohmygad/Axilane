@@ -134,9 +134,6 @@ struct ModelViewerWebView: UIViewRepresentable {
         if context.coordinator.active != active {
             context.coordinator.active = active
             applyActive(view, active: active)
-            // 暂停期间（切到其他 Tab）主题切换下发的灯光状态从未渲染过：
-            // 恢复前台时强制补发全部期望状态（灯光/坐垫/光束均幂等），杜绝深浅色切换后近光不灭
-            if active { context.coordinator.applyDesired(view, force: true) }
         }
     }
 
@@ -678,26 +675,67 @@ enum ModelViewerAsset {
           if (n.indexOf('lowbeam') >= 0) return [0xfff2d0, 10];
           return null;
         }
-        // ---------- 车灯光锥：单束大光锥（用户指定效果）----------
-        // 只要一个锥：从灯口照向前下方，侧影就是三角形状（带切线边缘，非真三角）。
-        // 之前的“中间束+左右两束+远光锥+聚光灯”全部去掉。车头朝 -x（AE4 实测）；
-        // 灯口取 L-HighBeam/L-LowBeam 包围盒中心（节点原点≠灯面中心）。
+        // ---------- 车灯光域：扁宽近光（用户定稿：横向拉伸、竖向有厚度、沿轴渐隐、无地面光斑）----------
+        // 双层光锥（外层扁宽渐隐 + 内层光束芯）+ 灯口眩光；地面光斑已按用户要求移除。
+        // 车头朝 -x（AE4 实测）；灯口取 L-HighBeam/L-LowBeam 包围盒中心（节点原点≠灯面中心）。
         // 画布是透明背景，AdditiveBlending 会被 alpha 合成吃掉，必须用普通混合。
-        let beamDir = new THREE.Vector3(-1, -0.08, 0); // 车辆页默认近光：微下压（≈4.6°），大灯调节页由 jhSetBeamAngle 按高度百分比接管
+        let beamDir = new THREE.Vector3(-1, -0.06, 0); // 车辆页默认近光：微下压（≈3.4°，太低/太平都不要），大灯调节页由 jhSetBeamAngle 按高度百分比接管
         let beamGroup = null;
         let beamOrigin = null;
-        const beams = { main: null };
-        function makeBeamCone() {
-          const g = new THREE.ConeGeometry(1, 1, 32, 1, true);
-          g.translate(0, -0.5, 0); // 锥顶移到原点
-          const m = new THREE.MeshBasicMaterial({
-            color: 0xfff2d0, transparent: true, opacity: 0.22,
-            blending: THREE.NormalBlending, side: THREE.DoubleSide, depthWrite: false
-          });
-          return new THREE.Mesh(g, m);
+        const beams = { outer: null, core: null, glow: null };
+        function makeAxisFadeTexture() { // 锥体轴向渐隐：灯口亮 → 末端淡（ConeGeometry 顶点在灯口）
+          const c = document.createElement('canvas');
+          c.width = 2; c.height = 64;
+          const ctx = c.getContext('2d');
+          const g = ctx.createLinearGradient(0, 0, 0, 64);
+          g.addColorStop(0, '#ffffff');
+          g.addColorStop(1, '#000000');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, 2, 64);
+          return new THREE.CanvasTexture(c);
         }
-        function aimBeam(cone, from, dir, len, radius) {
-          cone.scale.set(radius, len, radius);
+        function makeRadialTexture() { // 径向渐隐（带 alpha）：灯口眩光用
+          const c = document.createElement('canvas');
+          c.width = 128; c.height = 128;
+          const ctx = c.getContext('2d');
+          const g = ctx.createRadialGradient(64, 64, 4, 64, 64, 62);
+          g.addColorStop(0, 'rgba(255,255,255,1)');
+          g.addColorStop(0.35, 'rgba(255,255,255,0.55)');
+          g.addColorStop(1, 'rgba(255,255,255,0)');
+          ctx.fillStyle = g;
+          ctx.fillRect(0, 0, 128, 128);
+          return new THREE.CanvasTexture(c);
+        }
+        let beamGeo = null, fadeTex = null, radialTex = null;
+        function beamAssets() {
+          if (beamGeo) return;
+          const g = new THREE.ConeGeometry(1, 1, 40, 1, true);
+          g.translate(0, -0.5, 0); // 锥顶移到原点，锥体沿 -y 展开
+          beamGeo = g;
+          fadeTex = makeAxisFadeTexture();
+          radialTex = makeRadialTexture();
+        }
+        function makeBeamCone(opacity) {
+          beamAssets();
+          const m = new THREE.MeshBasicMaterial({
+            color: 0xfff2d0, transparent: true, opacity: opacity,
+            alphaMap: fadeTex, blending: THREE.NormalBlending,
+            side: THREE.DoubleSide, depthWrite: false
+          });
+          return new THREE.Mesh(beamGeo, m);
+        }
+        function makeGlow() {
+          beamAssets();
+          const m = new THREE.SpriteMaterial({
+            color: 0xfff2d0, transparent: true, opacity: 0.5,
+            map: radialTex, blending: THREE.NormalBlending, depthWrite: false
+          });
+          const s = new THREE.Sprite(m);
+          s.scale.set(0.42, 0.42, 1);
+          return s;
+        }
+        function aimBeam(cone, from, dir, len, vertical, lateral) {
+          cone.scale.set(vertical, len, lateral); // x=竖向厚度 / y=长度 / z=横向宽度（车头朝 -x，旋转后 z 即左右）
           cone.position.copy(from);
           cone.quaternion.setFromUnitVectors(new THREE.Vector3(0, -1, 0), dir.clone().normalize());
         }
@@ -712,28 +750,33 @@ enum ModelViewerAsset {
           }
           beamGroup = new THREE.Group();
           beamGroup.name = 'HeadBeamFX';
-
-          beams.main = makeBeamCone();
-          beamGroup.add(beams.main);
+          beams.outer = makeBeamCone(0.30);
+          beams.core = makeBeamCone(0.38);
+          beams.glow = makeGlow();
+          beams.outer.renderOrder = 11;
+          beams.core.renderOrder = 12;
+          beams.glow.renderOrder = 13;
+          beamGroup.add(beams.outer, beams.core, beams.glow);
           beamGroup.visible = false;
           scene.add(beamGroup);
         }
         function applyBeam() {
           needsRender = true;
           if (!beamGroup || !beamOrigin) return;
-          const on = lightsState;
-          beamGroup.visible = on;
-          // 开灯不压暗环境光：日间观感一致，光锥靠普通混合保证可见
-          if (!on) return;
-          aimBeam(beams.main, beamOrigin, beamDir, 6.0, 1.05); // 单束：长而宽，侧影近似三角
-          beams.main.visible = true;
+          beamGroup.visible = lightsState;
+          // 开灯不压暗环境光：日间观感一致，光域靠普通混合保证可见
+          if (!lightsState) return;
+          const dir = beamDir.clone().normalize();
+          aimBeam(beams.outer, beamOrigin, dir, 6.0, 0.85, 1.7);  // 扁宽外锥：横向 1.7 / 竖向 0.85（侧看有厚度，不显薄片）
+          aimBeam(beams.core, beamOrigin, dir, 5.4, 0.42, 0.85);  // 光束芯：更细更亮
+          beams.glow.position.copy(beamOrigin).addScaledVector(dir, 0.07);
         }
         window.jhSetBeamAngle = (p) => {
           const t = Math.min(Math.max(Number(p) || 0, 0), 100) / 100;
-          beamDir.y = -0.45 + t * 0.78; // 0% 明显下压 → 100% 抬升越过水平线
+          beamDir.y = -0.26 + t * 0.56; // 0% 下压收敛到约15°（不能太低）→ 100% 抬升越过水平线
           beamDir.normalize();
-          if (beamGroup && beams.main && beamOrigin && lightsState) {
-            aimBeam(beams.main, beamOrigin, beamDir, 6.0, 1.05);
+          if (beamGroup && beamOrigin && lightsState) {
+            applyBeam(); // 光锥、光池、眩光一起重摆
           }
           needsRender = true;
         };

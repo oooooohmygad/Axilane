@@ -104,7 +104,7 @@ final class ZeehoClient {
         parts: [MultipartPart]
     ) async throws -> [String: Any] {
         let (url, queryString) = Self.makeURL(path: path, query: [:])
-        // multipart 签名不带 body 原文
+        // 与 Flutter 一致：multipart 签名不带 body 原文
         let sign = ZeehoSigner.sign(query: queryString, bodyJSON: "")
         let boundary = "----Zeeho\(Int(Date().timeIntervalSince1970 * 1000))"
 

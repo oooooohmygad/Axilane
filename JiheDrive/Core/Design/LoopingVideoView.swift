@@ -216,10 +216,6 @@ final class LoopingPlayerView: UIView {
 
     private static func activateAudio() {
         let session = AVAudioSession.sharedInstance()
-        // 背景视频是 muted 静音播放，本不需要音频会话；类别只在「还没有播放类会话」时设置。
-        // 千万不能顶掉已有的 .playback：投屏保活持有 .playback，被这里改成 .ambient 后
-        // 锁屏瞬间系统停掉音频 → App 失去后台资格被挂起 → CarPlay/仪表 socket 全断。
-        guard session.category != .playback, session.category != .playAndRecord else { return }
         try? session.setCategory(.ambient, mode: .default, options: [.mixWithOthers])
         try? session.setActive(true, options: [])
     }

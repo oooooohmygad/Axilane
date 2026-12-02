@@ -107,7 +107,7 @@ struct Vehicle: Identifiable, Hashable {
     }
 
 #if !WIDGET_EXTENSION
-    /// 用 V2 / batteryInfo 双源覆盖电量、续航、充电态
+    /// 用 V2 / batteryInfo 覆盖电量、续航、充电态（对齐小程序双源合并）
     func withBattery(_ battery: BatteryInfo) -> Vehicle {
         Vehicle(
             vinNo: vinNo,
@@ -202,7 +202,7 @@ struct Vehicle: Identifiable, Hashable {
     }
 }
 
-/// 仪表壁纸轮廓 PNG（type 2=主页, type 1=速度卡）
+/// 仪表壁纸轮廓 PNG（type 2=主页, type 1=速度卡），对齐 Flutter VehicleWallpaperOutlines
 struct WallpaperOutlines: Hashable {
     var homeOutlineURL: URL?
     var speedOutlineURL: URL?
@@ -590,7 +590,7 @@ extension Vehicle {
         return min(5, max(0, Int(value)))
     }
 
-    /// lockStatus 0=锁 1=开 → headLockState → 缺省已锁
+    /// 对齐 Flutter / 小程序：lockStatus 0=锁 1=开 → headLockState → 缺省已锁
     private static func lockState(_ json: [String: Any], _ iot: [String: Any]) -> Bool {
         if let raw = json["lockStatus"] ?? iot["LockStatus"] ?? iot["lockStatus"] {
             let text = "\(raw)".trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

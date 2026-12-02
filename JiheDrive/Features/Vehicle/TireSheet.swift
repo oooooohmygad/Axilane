@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 胎压监测二级页（双轮卡 + 压力区间 + 说明）
+/// 胎压监测二级页：对齐小程序 tire.vue（双轮卡 + 压力区间 + 说明）
 struct TireSheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss

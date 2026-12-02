@@ -12,7 +12,7 @@ final class BMSStore: ObservableObject {
     @Published private(set) var lastAck = ""
     @Published private(set) var isPolling = false
     @Published private(set) var logs: [String] = []
-    /// 轮询间隔（秒），「我的 → 保护板设置 / 详情页设置」可改，持久化
+    /// 轮询间隔（秒），详情页可改，持久化
     @Published var pollInterval: TimeInterval = devicePollInterval(
         key: "device.bms.pollInterval", default: 1.0
     ) {
@@ -21,56 +21,36 @@ final class BMSStore: ObservableObject {
             if next != pollInterval { pollInterval = next }
         }
     }
-    /// 读取长度：诊断帧默认 0xF5（245 字节）；帧调试四项均持久化（重装/重启不丢）
-    @Published var readLength: UInt8 = {
-        let stored = UserDefaults.standard.integer(forKey: "device.bms.readLength")
-        return stored != 0 ? UInt8(clamping: stored) : 0xF5
-    }() {
-        didSet { UserDefaults.standard.set(UInt(readLength), forKey: "device.bms.readLength") }
-    }
-    @Published var customFuncHex = UserDefaults.standard.string(forKey: "device.bms.customFunc") ?? "01" {
-        didSet { UserDefaults.standard.set(customFuncHex, forKey: "device.bms.customFunc") }
-    }
-    @Published var customAddressHex = UserDefaults.standard.string(forKey: "device.bms.customAddress") ?? "0000" {
-        didSet { UserDefaults.standard.set(customAddressHex, forKey: "device.bms.customAddress") }
-    }
-    @Published var customDataHex = UserDefaults.standard.string(forKey: "device.bms.customData") ?? "" {
-        didSet { UserDefaults.standard.set(customDataHex, forKey: "device.bms.customData") }
-    }
+    @Published var readLength: UInt8 = 0
+    @Published var customFuncHex = "01"
+    @Published var customAddressHex = "0000"
+    @Published var customDataHex = ""
 
     private let antDecoder = BMSFrameDecoder()
     private let yanyang = YanyangProtocol()
-    private let jikong = JikongProtocol()
-    private let jbd = JbdProtocol()
     private weak var ble: DeviceBLEManager?
     private let pollLoop = DevicePollLoop()
     private var realtimeTick = 0
-    /// 投屏保活：CarPlay 叠画依赖持续轮询的数据；置位期间 stopPolling 不真正停
-    private var castKeepAlive = false
-    /// 原始通知日志节流：每条 BLE 通知都 appendLog 会把 @Published logs 打成高频变更，
-    /// 投屏时 MirrorView/DeviceTabView 会跟着整页重算，主线程被拖死 → 画面卡顿掉帧。
-    /// 改成每 5 秒一条摘要（带计数与最近一帧样本），排查「有回包但解析不出」依旧够用。
-    private var notifyCount = 0
-    private var lastNotifyLogAt = Date.distantPast
-    /// 实时帧发布节流：设备可能不管轮询间隔地连续推 0x11。realtime 是 @Published，
-    /// 每帧发布都会让投屏页/设备页整棵树重算，投屏期间必须压到 ~3Hz。
-    private var lastRealtimeAt = Date.distantPast
 
     func attach(_ ble: DeviceBLEManager) {
         self.ble = ble
         channel = ble.bmsChannel
-        // 按已连接设备名判定品牌
+        // 品牌：广播名识别 → 连接对象记忆 → 本地上次成功品牌，避免彦阳被回落成蚂蚁
         if let name = ble.connectedDevice(for: .bms)?.name,
            let detected = BMSBrand.detect(name: name) {
             brand = detected
         } else if let stored = ble.connectedDevice(for: .bms)?.bmsBrand {
             brand = stored
+        } else if let raw = UserDefaults.standard.string(forKey: "device.bms.lastBrand"),
+                  let remembered = BMSBrand(rawValue: raw) {
+            brand = remembered
         } else {
             brand = .ant
         }
+        if brand == .yanyang {
+            UserDefaults.standard.set(brand.rawValue, forKey: "device.bms.lastBrand")
+        }
         yanyang.reset()
-        jikong.reset()
-        jbd.reset()
         appendLog("保护板协议：\(brand.title)")
         ble.registerDataHandler("bms") { [weak self] data in
             Task { @MainActor in self?.feed(data) }
@@ -79,38 +59,24 @@ final class BMSStore: ObservableObject {
 
     func deactivate() {
         ble?.unregisterDataHandler("bms")
-        pollLoop.stop()
-        isPolling = false
+        stopPolling()
     }
 
     func startPolling() {
-        isPolling = true
         pollLoop.start(
             interval: { [weak self] in self?.pollInterval ?? 1.0 },
             bootstrap: { [weak self] in
-                // 彦阳：启动时先探地址 / 协议标志
                 guard let self, self.brand == .yanyang else { return }
                 await self.bootstrapYanyang()
             },
             tick: { [weak self] in await self?.pollOnce() }
         )
+        isPolling = true
     }
 
     func stopPolling() {
-        // 投屏保活期间不真正停（用户切走设备页/锁屏时叠画数据不能冻结）
-        guard !castKeepAlive else { return }
         pollLoop.stop()
         isPolling = false
-    }
-
-    /// CarPlay 投屏开关联动：开启时持续轮询喂叠画，关闭后交还设备页管理
-    func setCastKeepAlive(_ on: Bool) {
-        castKeepAlive = on
-        if on {
-            startPolling()
-        } else {
-            stopPolling()
-        }
     }
 
     /// 清空缓存数据（实时帧/日志），不动用户设置（轮询间隔/通道）
@@ -120,8 +86,6 @@ final class BMSStore: ObservableObject {
         channelStatus = "尚未检测"
         logs = []
         realtimeTick = 0
-        notifyCount = 0
-        lastNotifyLogAt = Date.distantPast
     }
 
     private func bootstrapYanyang() async {
@@ -140,8 +104,7 @@ final class BMSStore: ObservableObject {
         guard let ble, ble.isConnected(.bms) else { return }
         switch brand {
         case .ant:
-            // 通道探测帧，设备回 0x11 实时推送
-            let frame = BMSProtocol.frame(funcCode: 0x01, address: 0x0000, readLength: readLength)
+            let frame = BMSProtocol.frame(funcCode: 0x11, address: 0x0000, readLength: readLength)
             do {
                 try await ble.write(frame, kind: .bms)
             } catch {
@@ -158,31 +121,10 @@ final class BMSStore: ObservableObject {
                     break
                 }
             }
-        case .jikong:
-            do {
-                try await ble.write(jikong.pollRequest(), kind: .bms)
-            } catch {
-                appendLog("极空轮询失败：\(error.localizedDescription)")
-            }
-        case .jbd:
-            do {
-                try await ble.write(jbd.pollRequest(), kind: .bms)
-            } catch {
-                appendLog("嘉佰达轮询失败：\(error.localizedDescription)")
-            }
         }
     }
 
     private func feed(_ data: Data) {
-        // 原始通知日志：5 秒一条摘要（含计数 + 最近一帧样本），供「发送有、无回包」排查。
-        // 不再逐条入库——每条都写会让 @Published logs 高频变更，投屏期间拖垮主线程。
-        notifyCount += 1
-        let now = Date()
-        if now.timeIntervalSince(lastNotifyLogAt) >= 5 {
-            lastNotifyLogAt = now
-            appendLog("通知 ×\(notifyCount)，最近 \(data.count) 字节：\(data.hexString.prefix(64))")
-            notifyCount = 0
-        }
         switch brand {
         case .ant:
             for frame in antDecoder.feed(data) {
@@ -190,7 +132,7 @@ final class BMSStore: ObservableObject {
                 case 0x11:
                     if var parsed = BMSProtocol.parseRealtime(frame.data) {
                         parsed.brand = .ant
-                        publishRealtime(parsed)
+                        realtime = parsed
                         realtimeTick += 1
                         if channelStatus != "实时通信正常" { channelStatus = "实时通信正常" }
                     }
@@ -203,31 +145,10 @@ final class BMSStore: ObservableObject {
             }
         case .yanyang:
             if let snap = yanyang.onNotify(data) {
-                publishRealtime(snap)
+                realtime = snap
                 realtimeTick += 1
                 if channelStatus != "实时通信正常" { channelStatus = "实时通信正常" }
             }
-        case .jikong:
-            if let snap = jikong.onNotify(data) {
-                publishRealtime(snap)
-                realtimeTick += 1
-                if channelStatus != "实时通信正常" { channelStatus = "实时通信正常" }
-            }
-        case .jbd:
-            if let snap = jbd.onNotify(data) {
-                publishRealtime(snap)
-                realtimeTick += 1
-                if channelStatus != "实时通信正常" { channelStatus = "实时通信正常" }
-            }
-        }
-    }
-
-    /// 实时帧节流发布：首帧必须立刻上屏，之后 0.3 秒内只认最后一帧。
-    private func publishRealtime(_ snap: BMSRealtime) {
-        let now = Date()
-        if realtime == nil || now.timeIntervalSince(lastRealtimeAt) >= 0.5 {
-            lastRealtimeAt = now
-            realtime = snap
         }
     }
 
@@ -314,7 +235,6 @@ final class BMSStore: ObservableObject {
     }
 
     private func appendLog(_ text: String) {
-        // 调试模式关闭时直接丢弃：高频日志的字符串格式化开销平时不发生
         guard DebugModeStore.isLoggingEnabled else { return }
         logs.append(text)
         if logs.count > 60 { logs.removeFirst(logs.count - 60) }
