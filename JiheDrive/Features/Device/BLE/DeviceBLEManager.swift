@@ -438,7 +438,8 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                             self.log("App 已退后台，停止自动回连\(kind.shortTitle)")
                             return
                         }
-                    }                    do {
+                    }
+                    do {
                         try await self.connect(device)
                         self.log("自动连接\(kind.shortTitle)成功")
                         return
