@@ -51,8 +51,9 @@ extension MirrorView {
 
                     HStack(spacing: 16) {
                         Button {
-                            exportURL = MirrorLogStore.exportFile()
-                            showExport = exportURL != nil
+                            if let url = MirrorLogStore.exportFile() {
+                                SystemSheetPresenter.share([url])
+                            }
                         } label: {
                             Label("导出", systemImage: "square.and.arrow.up")
                                 .font(.system(size: 13, weight: .semibold))

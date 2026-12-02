@@ -52,7 +52,6 @@ struct DonateEntryCard: View {
 
 struct DonateView: View {
     @Environment(\.dismiss) private var dismiss
-    @State private var shareItem: UIImage?
     @State private var copied = false
 
     private var alipayReady: Bool {
@@ -84,11 +83,6 @@ struct DonateView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
                     Button("完成") { dismiss() }
-                }
-            }
-            .sheet(isPresented: Binding(get: { shareItem != nil }, set: { if !$0 { shareItem = nil } })) {
-                if let shareItem {
-                    ActivityShareSheet(items: [shareItem])
                 }
             }
         }
@@ -200,7 +194,7 @@ struct DonateView: View {
                 }
                 Button {
                     if let image = UIImage(named: qrName) {
-                        shareItem = image
+                        SystemSheetPresenter.share([image])
                     }
                 } label: {
                     Image(qrName)

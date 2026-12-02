@@ -16,8 +16,6 @@ struct MirrorView: View {
     @State private var runningChecks = false
     /// 自检硬性失败的合并原因（内联展示，不再弹窗）
     @State private var checkFailure: String?
-    @State var showExport = false
-    @State var exportURL: URL?
     @State private var showFullscreen = false
     @State var wifiSaveTask: Task<Void, Never>?
     @State var wifiSaved = false
@@ -115,11 +113,6 @@ struct MirrorView: View {
                 guard id != nil else { return }
                 showFullscreen = false
                 showVehicleInfo = true
-            }
-            .sheet(isPresented: $showExport) {
-                if let exportURL {
-                    ActivitySheet(url: exportURL)
-                }
             }
             .sheet(isPresented: $showVehicleInfo) { vehicleInfoSheet }
             .sheet(isPresented: $showSettings) { settingsSheet }
@@ -1000,15 +993,8 @@ private struct PhaseStepTracker: View {
 
 // MARK: - 分享面板
 
-private struct ActivitySheet: UIViewControllerRepresentable {
-    let url: URL
-
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        UIActivityViewController(activityItems: [url], applicationActivities: nil)
-    }
-
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
+// 日志导出改走 SystemSheetPresenter（命令式 present）：
+// SwiftUI `.sheet` 嵌 UIActivityViewController 在 iOS 26 上白屏，与更新页同一根因。
 
 // 2026-11-30：画面氛围光（边缘联动色）整套下线——预览边框方案与烧进画面的内发光都删了，
 // 投屏画面只保留 BMS 叠画卡片。BMSOverlayConfig 里的 glow / ambilight 配置项一并移除。

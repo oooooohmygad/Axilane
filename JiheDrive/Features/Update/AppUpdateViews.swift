@@ -200,13 +200,6 @@ struct UpdateSheet: View {
     var automatic = false
     var close: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
-    @State private var sharing = false
-    @State private var exporting = false
-    /// 按下按钮瞬间捕获的文件 URL。sheet 内容绝不能对会变的 phase 做模式匹配：
-    /// 后台自动检查（卡片 5 分钟节流/手动重检）会把 phase 切到 .checking/.available，
-    /// `if case .downloaded` 不成立 → sheet 弹出空内容 = 白屏（用户实测复现）
-    @State private var shareURL: URL?
-    @State private var exportURL: URL?
     @State private var fileMissingHint = false
     @State private var showServerEditor = false
     @State private var serverURL = AppUpdateService.serverBaseURL
@@ -243,12 +236,6 @@ struct UpdateSheet: View {
                 }
             }
             .task { await updater.loadHistory() }
-        }
-        .sheet(isPresented: $sharing) {
-            if let shareURL { ActivityShareSheet(items: [shareURL]) }
-        }
-        .sheet(isPresented: $exporting) {
-            if let exportURL { DocumentExportSheet(url: exportURL) }
         }
     }
 
@@ -367,8 +354,7 @@ struct UpdateSheet: View {
                         fileMissingHint = true
                         return
                     }
-                    shareURL = fileURL
-                    sharing = true
+                    SystemSheetPresenter.share([fileURL])
                 } label: {
                     Label("打开或分享 IPA", systemImage: "square.and.arrow.up")
                         .frame(maxWidth: .infinity)
@@ -381,8 +367,7 @@ struct UpdateSheet: View {
                         return
                     }
                     fileMissingHint = false
-                    exportURL = fileURL
-                    exporting = true
+                    SystemSheetPresenter.exportFile(at: fileURL)
                 } label: {
                     Label("保存到文件", systemImage: "folder")
                         .frame(maxWidth: .infinity)
@@ -578,32 +563,41 @@ struct UpdateSecondaryStyle: ButtonStyle {
     }
 }
 
-// MARK: - 分享 / 导出
+// MARK: - 系统分享 / 导出（命令式 present）
 
-struct ActivityShareSheet: UIViewControllerRepresentable {
-    let items: [Any]
-    func makeUIViewController(context: Context) -> UIActivityViewController {
-        let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
-        controller.popoverPresentationController?.sourceView = controller.view
-        controller.popoverPresentationController?.sourceRect = controller.view.bounds
-        controller.popoverPresentationController?.permittedArrowDirections = []
-        return controller
+/// iOS 26 起，SwiftUI `.sheet` 里嵌 UIActivityViewController /
+/// UIDocumentPickerViewController 会整块白屏：系统把分享/文档面板改成
+/// 锚定 popover（iPhone 上也一样），SwiftUI 的 sheet 桥接层接不住这类 VC
+/// （「保存到文件」「分享 IPA」双双白屏的实测根因）。
+/// 改成拿 key window 最顶层 UIViewController 直接 present，各系统版本通用。
+@MainActor
+enum SystemSheetPresenter {
+    /// 分享任意内容（文件 URL / 图片等）
+    static func share(_ items: [Any]) {
+        present(UIActivityViewController(activityItems: items, applicationActivities: nil))
     }
-    func updateUIViewController(_ controller: UIActivityViewController, context: Context) {}
-}
 
-struct DocumentExportSheet: UIViewControllerRepresentable {
-    let url: URL
-    func makeUIViewController(context: Context) -> UIDocumentPickerViewController {
-        // 下载件在 tmp/：既可能被系统清理，部分系统版本上从 tmp 导出会得到空白选择器。
-        // 先拷到 Documents（文件 App「我的 iPhone/JiheDrive」里也可见），拷贝失败才退回原地址。
-        let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
-        let target = docs.appendingPathComponent(url.lastPathComponent)
-        try? FileManager.default.removeItem(at: target)
-        if (try? FileManager.default.copyItem(at: url, to: target)) != nil {
-            return UIDocumentPickerViewController(forExporting: [target], asCopy: true)
+    /// 「保存到文件」导出面板（asCopy: 用户选哪儿就复制到哪儿）
+    static func exportFile(at url: URL) {
+        present(UIDocumentPickerViewController(forExporting: [url], asCopy: true))
+    }
+
+    private static func present(_ controller: UIViewController) {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive }) ?? scenes.first,
+              let window = scene.windows.first(where: { $0.isKeyWindow }) ?? scene.windows.first,
+              var top = window.rootViewController else { return }
+        // 更新页/捐赠页本身是弹出的 sheet：一路走到最顶层再 present，面板才会盖在它上面
+        while let next = top.presentedViewController, !next.isBeingDismissed {
+            top = next
         }
-        return UIDocumentPickerViewController(forExporting: [url], asCopy: true)
+        // iOS 26 在 iPhone 上也给分享面板配 popover 锚点：锚到最顶层视图中心
+        if let popover = controller.popoverPresentationController {
+            popover.sourceView = top.view
+            popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY,
+                                        width: 1, height: 1)
+            popover.permittedArrowDirections = []
+        }
+        top.present(controller, animated: true)
     }
-    func updateUIViewController(_ controller: UIDocumentPickerViewController, context: Context) {}
 }
