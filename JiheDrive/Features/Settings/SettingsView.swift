@@ -32,17 +32,12 @@ struct SettingsView: View {
                 SigninPanel(store: signin, onMore: { showSigninDetail = true })
                     .staggerIn(2)
 
-                modelSection.staggerIn(3)
-
-                UpdateEntryCard { showUpdate = true }.staggerIn(4)
-
-                DonateEntryCard { showDonate = true }.staggerIn(5)
-
-                disclaimerSection.staggerIn(6)
+                // 功能行全部并成一张分组卡：行间细分隔线，不再一条一块卡、卡间留缝
+                settingsGroup.staggerIn(3)
 
                 logoutButton
                     .padding(.top, 16)
-                    .staggerIn(7)
+                    .staggerIn(4)
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, 8)
@@ -135,34 +130,49 @@ struct SettingsView: View {
     }
 
     private var modelSection: some View {
-        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 12) {
-                    Image(systemName: "cube.transparent.fill")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.brand)
-                        .frame(width: 28, height: 28)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 12) {
+                Image(systemName: "cube.transparent.fill")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.brand)
+                    .frame(width: 28, height: 28)
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("坐垫联动")
-                            .font(.system(size: 17))
-                            .foregroundStyle(Theme.label)
-                        Text(vehicleName)
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondary)
-                    }
-
-                    Spacer(minLength: 6)
-
-                    Toggle("", isOn: seatLinkBinding)
-                        .labelsHidden()
-                        .tint(Theme.brand)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("坐垫联动")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Theme.label)
+                    Text(vehicleName)
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondary)
                 }
 
-                Text(linkHint)
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 6)
+
+                Toggle("", isOn: seatLinkBinding)
+                    .labelsHidden()
+                    .tint(Theme.brand)
+            }
+
+            Text(linkHint)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.vertical, 14)
+    }
+
+    /// 功能行合并分组卡：坐垫联动 / 版本更新 / 支持开发者 / 免责声明，
+    /// 行与行之间只放细分隔线，不再各自成卡、卡间留间隔
+    private var settingsGroup: some View {
+        AppleCard(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
+            VStack(spacing: 0) {
+                modelSection
+                HairLine()
+                UpdateEntryCard { showUpdate = true }
+                HairLine()
+                DonateEntryCard { showDonate = true }
+                HairLine()
+                disclaimerSection
             }
         }
     }
@@ -297,33 +307,32 @@ struct SettingsView: View {
 
     // MARK: - 免责声明
 
-    /// 免责声明入口：登录页与这里都能点开全文
+    /// 免责声明入口行（并进 settingsGroup 分组卡；登录页也能打开全文）
     private var disclaimerSection: some View {
-        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
-            Button {
-                showDisclaimer = true
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "doc.text.fill")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.brand)
-                        .frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("免责声明")
-                            .font(.system(size: 17))
-                            .foregroundStyle(Theme.label)
-                        Text("项目性质 · 账号风险与使用规范")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondary)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.tertiary)
+        Button {
+            showDisclaimer = true
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "doc.text.fill")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.brand)
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("免责声明")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Theme.label)
+                    Text("项目性质 · 账号风险与使用规范")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondary)
                 }
-                .contentShape(Rectangle())
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.tertiary)
             }
-            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+            .contentShape(Rectangle())
+            .padding(.vertical, 14)
         }
+        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
     }
 }

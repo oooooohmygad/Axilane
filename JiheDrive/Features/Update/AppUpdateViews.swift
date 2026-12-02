@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-// MARK: - 设置页入口卡片
+// MARK: - 设置页入口行（并入「我的」页分组卡，不再自带卡片壳）
 
 struct UpdateEntryCard: View {
     @ObservedObject private var updater = AppUpdateService.shared
@@ -33,41 +33,40 @@ struct UpdateEntryCard: View {
     }
 
     var body: some View {
-        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
-            Button {
-                onOpen()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: hasNew ? "arrow.down.circle.fill" : "arrow.triangle.2.circlepath.circle")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(hasNew ? Theme.green : Theme.brand)
-                        .frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("版本更新")
-                            .font(.system(size: 17))
-                            .foregroundStyle(Theme.label)
-                        Text(subtitle)
-                            .font(.system(size: 12))
-                            .foregroundStyle(hasNew ? Theme.green : Theme.secondary)
-                    }
-                    Spacer(minLength: 4)
-                    if hasNew {
-                        Text("NEW")
-                            .font(.system(size: 10, weight: .bold, design: .rounded))
-                            .foregroundStyle(.white)
-                            .padding(.horizontal, 7)
-                            .padding(.vertical, 3)
-                            .background(Capsule().fill(Theme.green))
-                    } else {
-                        Image(systemName: "chevron.right")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.tertiary)
-                    }
+        Button {
+            onOpen()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: hasNew ? "arrow.down.circle.fill" : "arrow.triangle.2.circlepath.circle")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(hasNew ? Theme.green : Theme.brand)
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("版本更新")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Theme.label)
+                    Text(subtitle)
+                        .font(.system(size: 12))
+                        .foregroundStyle(hasNew ? Theme.green : Theme.secondary)
                 }
-                .contentShape(Rectangle())
+                Spacer(minLength: 4)
+                if hasNew {
+                    Text("NEW")
+                        .font(.system(size: 10, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 7)
+                        .padding(.vertical, 3)
+                        .background(Capsule().fill(Theme.green))
+                } else {
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.tertiary)
+                }
             }
-                .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+            .contentShape(Rectangle())
+            .padding(.vertical, 14)
         }
+        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
         // 进入「我的」页自动检查一次（5 分钟节流；发现新版本/下载中不打断）
         .task { await updater.cardAutoCheckIfNeeded() }
     }

@@ -19,32 +19,31 @@ struct DonateEntryCard: View {
     let onOpen: () -> Void
 
     var body: some View {
-        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
-            Button {
-                onOpen()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "heart.circle.fill")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Color(hex: 0xF97316))
-                        .frame(width: 28, height: 28)
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("支持开发者")
-                            .font(.system(size: 17))
-                            .foregroundStyle(Theme.label)
-                        Text("请开发者喝杯咖啡 · 微信 / 支付宝 / 抖音")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondary)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.tertiary)
+        Button {
+            onOpen()
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "heart.circle.fill")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Color(hex: 0xF97316))
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("支持开发者")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Theme.label)
+                    Text("请开发者喝杯咖啡 · 微信 / 支付宝 / 抖音")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondary)
                 }
-                .contentShape(Rectangle())
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.tertiary)
             }
-            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+            .contentShape(Rectangle())
+            .padding(.vertical, 14)
         }
+        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
     }
 }
 
