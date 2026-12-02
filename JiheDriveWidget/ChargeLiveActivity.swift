@@ -27,7 +27,7 @@ struct ChargeLiveActivity: Widget {
                 DynamicIslandExpandedRegion(.trailing) {
                     VStack(alignment: .trailing, spacing: 2) {
                         Text("\(context.state.soc)%")
-                            .font(.system(size: 22, weight: .bold, design: .rounded))
+                            .font(.system(size: 26, weight: .bold, design: .rounded))
                             .monospacedDigit()
                         etaText(context.state)
                             .font(.system(size: 11, weight: .medium))
@@ -119,7 +119,7 @@ struct ChargeLiveActivity: Widget {
 
             HStack(alignment: .firstTextBaseline, spacing: 10) {
                 Text("\(state.soc)%")
-                    .font(.system(size: 24, weight: .bold, design: .rounded))
+                    .font(.system(size: 30, weight: .bold, design: .rounded))
                     .monospacedDigit()
                 VStack(alignment: .leading, spacing: 3) {
                     etaText(state)

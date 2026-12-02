@@ -156,7 +156,7 @@ struct LoginView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(Theme.brand)
             }
-            Text("极核智行")
+            Text("Ride智行")
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Theme.label)
             Text("验证手机号，或粘贴 Token 进入")

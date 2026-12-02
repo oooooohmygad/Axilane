@@ -34,6 +34,9 @@ enum MotorEvent {
     case selfTestDone(absolute: Int, target: Int)
     case homingDone(absolute: Int, target: Int)
     case params(MotorParams)
+    /// 收到参数帧但内容非法（如限位 max>100 / max≤min / 速度>10）：
+    /// 设备参数存储损坏/未初始化，官方同样判「电机参数错误，需要初始化」
+    case paramsInvalid(MotorParams)
     case unknown(Int)
 }
 
@@ -62,7 +65,7 @@ final class MotorFrameDecoder {
             let tail = buffer[index + total - 1]
             let receivedChecksum = buffer[index + total - 2]
             // 校验 = ~(长度字节起共 length-1 字节之和)：e[3..length+1]，不含校验码自身
-            // （对齐 motor_handle 小程序 processCommand：g=0..<d-1 累加 e[3+g]）
+            // 校验和：g=0..<d-1 累加 e[3+g]
             let sum = (index + 3..<(index + total - 2)).reduce(0) { ($0 + Int(buffer[$1])) & 0xFF }
             guard tail == 0xAA, receivedChecksum == ((~sum) & 0xFF) else {
                 index += 1
@@ -121,7 +124,11 @@ extension MotorProtocol {
             params.targetPercent = Int(frame[16])
             guard params.maxPercent > params.minPercent,
                   params.maxPercent <= 100,
-                  params.speedLevel <= 10 else { return nil }
+                  params.speedLevel <= 10 else {
+                // 参数帧合法但内容无效（设备参数存储损坏）：不再当「忽略帧」吞掉，
+                // 上抛让 Store 给出可操作的初始化指引
+                return .paramsInvalid(params)
+            }
             return .params(params)
         default:
             return .unknown(Int(sub))
@@ -129,7 +136,7 @@ extension MotorProtocol {
     }
 }
 
-/// 13 个车型预设，参数表与 motor_handle/index.js 一致
+/// 13 个车型预设
 struct MotorProject: Identifiable {
     let index: Int
     let name: String

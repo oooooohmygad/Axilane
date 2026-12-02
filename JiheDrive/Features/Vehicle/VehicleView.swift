@@ -1,7 +1,7 @@
 import SwiftUI
 
 struct VehicleView: View {
-    @EnvironmentObject private var model: AppModel
+    @EnvironmentObject var model: AppModel
     @EnvironmentObject private var themeStore: ThemeStore
     @EnvironmentObject private var wallpaperStore: WallpaperStore
     @EnvironmentObject private var videoStore: VideoBackdropStore
@@ -22,16 +22,16 @@ struct VehicleView: View {
     @State private var toast: String?
 
     @State private var seatSyncToken = 0 // 云端坐垫状态变化计数，驱动主页 3D 模型
-    @State private var rideExtra: RideTrackService.RideExtra?
-    @State private var rideLoading = false
-    @State private var resolvedAddress: String?
+    @State var rideExtra: RideTrackService.RideExtra?
+    @State var rideLoading = false
+    @State var resolvedAddress: String?
     /// 开坐垫乐观更新：点击立即让 3D 模型开盖，不等云端回传；关坐垫仍跟云端状态
     @State private var optimisticSeatOpen = false
     /// 定位隐私遮挡：开启后首页地图/地址模糊隐藏（记忆在本地设置）
-    @AppStorage("privacy.hideLocation") private var hideLocation = false
+    @AppStorage("privacy.hideLocation") var hideLocation = false
     @StateObject private var signin = SigninStore()
 
-    @State private var showMap = false
+    @State var showMap = false
     @State private var showPicker = false
     @State private var showTheme = false
     @State private var themeFocus: ThemeFocus = .none
@@ -40,7 +40,7 @@ struct VehicleView: View {
     @State private var showBattery = false
     @State private var show3D = false
     @State private var showSettings = false
-    @State private var showReplay = false
+    @State var showReplay = false
     @State private var showMessages = false
     @State private var showCushionConfirm = false
     @State private var pinningHero = false
@@ -95,11 +95,9 @@ struct VehicleView: View {
                         }
                     }
                 } else if model.loading {
-                    VehicleHomeStates.loading()
+                    loadingState
                 } else {
-                    VehicleHomeStates.empty(message: model.errorMessage ?? "账号下还没有车辆") {
-                        Task { await model.bootstrap() }
-                    }
+                    emptyState
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -227,7 +225,8 @@ struct VehicleView: View {
             model.markUpdated()
 
             // 统一节拍：车辆 Tab 前台跑全量（电池+坐垫+详情+胎压+消息+骑行汇总+小组件）。
-            // 充电中 10 秒一拍，灵动岛跟手；未充电 60 秒。离开车辆 Tab 且未充电时不刷。
+            // 充电期间放宽：App 前台即刷（10 秒一拍），哪怕停在别的 Tab 也保电池与灵动岛新鲜；
+            // 离开车辆 Tab 且未充电时不刷（省流量与电量）。
             while !Task.isCancelled {
                 let charging = model.liveBatteryOfSelected?.isLiveCharging == true
                 try? await Task.sleep(nanoseconds: charging ? 10_000_000_000 : 60_000_000_000)
@@ -503,13 +502,13 @@ struct VehicleView: View {
         }
     }
 
-    private func mapMarkerImage(_ vehicle: Vehicle) -> UIImage? {
+    func mapMarkerImage(_ vehicle: Vehicle) -> UIImage? {
         HeroAssetCache.photo(for: vehicle.vinNo)
             ?? ResourceCache.cachedImage(vehicle.imageURL)
             ?? WidgetSnapshot.displayImage(vin: vehicle.vinNo)
     }
 
-    private     func reloadPage() async {
+    private func reloadPage() async {
         await model.loadVehicles()
         guard let vin = model.selectedVehicle?.vinNo else { return }
         async let battery: Void = model.loadBattery(vin: vin, quiet: true)
@@ -673,7 +672,7 @@ struct VehicleView: View {
         .accessibilityLabel(title)
     }
 
-    /// 对齐 Flutter / 小程序：横向大按钮「一键解锁 / 点击关锁」
+    /// 横向大按钮「一键解锁 / 点击关锁」
     private func unlockButton(_ vehicle: Vehicle) -> some View {
         let locked = vehicle.isLocked
         let online = vehicle.isOnline
@@ -757,483 +756,53 @@ struct VehicleView: View {
         .accessibilityLabel(locked ? "开机" : "关机")
     }
 
-    // MARK: - 位置 / 骑行
+    // MARK: - 状态
 
-    private func duoCards(_ vehicle: Vehicle) -> some View {
-        HStack(alignment: .top, spacing: 9) {
-            locationCard(vehicle)
-            rideCard(vehicle)
+    private var loadingState: some View {
+        VStack(spacing: 12) {
+            SkeletonBar(height: 360, radius: 0)
+            HStack(spacing: 9) {
+                SkeletonBar(height: 198, radius: 16)
+                SkeletonBar(height: 198, radius: 16)
+            }
+            .padding(.horizontal, 16)
+            SkeletonBar(height: 88, radius: 16)
+                .padding(.horizontal, 16)
         }
-        .frame(height: 176)
+        .padding(.top, ScreenMetrics.statusBarHeight)
     }
 
-    private func locationCard(_ vehicle: Vehicle) -> some View {
-        VStack(alignment: .leading, spacing: 0) {
-            Button {
-                guard !hideLocation else { return }
-                showMap = true
-            } label: {
-                ZStack(alignment: .topLeading) {
-                    mapBody(vehicle)
-                    Text("高德地图")
-                        .font(.system(size: 8, weight: .semibold))
-                        .foregroundStyle(Color(hex: 0x00B6FF))
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 2)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(Color.white.opacity(0.88)))
-                        .padding(6)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .clipped()
-                .contentShape(Rectangle())
-                .overlay {
-                    // 隐私遮挡层：磨砂盖板 + 提示，盖住地图细节
-                    if hideLocation {
-                        Rectangle()
-                            .fill(.ultraThinMaterial)
-                            .overlay(
-                                VStack(spacing: 4) {
-                                    Image(systemName: "eye.slash")
-                                        .font(.system(size: 15, weight: .semibold))
-                                    Text("位置已隐藏")
-                                        .font(.system(size: 10, weight: .semibold))
-                                }
-                                .foregroundStyle(Theme.secondary)
-                            )
-                            .allowsHitTesting(false)
-                    }
-                }
-            }
-            .buttonStyle(PressableStyle(scale: 1, brightness: 0))
-            .disabled(hideLocation)
-
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("车辆位置")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.label)
-                    Spacer(minLength: 0)
-                    Button {
-                        navigate(vehicle)
-                    } label: {
-                        Text("导航")
-                            .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(vehicle.coordinate == nil || hideLocation ? Theme.tertiary : Theme.brand)
-                    }
-                    .buttonStyle(.plain)
-                    .disabled(vehicle.coordinate == nil || hideLocation)
-                }
-                Text(hideLocation ? "位置已隐藏" : locationLabel(vehicle))
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-                if !hideLocation, !locationTimeLabel(vehicle).isEmpty {
-                    Text(locationTimeLabel(vehicle))
-                        .font(.system(size: 9.5, weight: .medium))
-                        .foregroundStyle(Theme.tertiary)
-                        .lineLimit(1)
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.vertical, 8)
-            .frame(maxWidth: .infinity, minHeight: 48, alignment: .leading)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Theme.surface)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
-        .overlay {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .strokeBorder(Theme.separator.opacity(0.45), lineWidth: 0.5)
-        }
-        // 小眼睛挪到卡片右上角（地图区上方）：隐私遮挡开关
-        .overlay(alignment: .topTrailing) {
-            Button {
-                withAnimation(Motion.quick) { hideLocation.toggle() }
-            } label: {
-                Image(systemName: hideLocation ? "eye.slash" : "eye")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(hideLocation ? Theme.orange : Theme.secondary)
-                    .frame(width: 26, height: 26)
-                    .background(Circle().fill(Color.white.opacity(0.72)))
-                    .shadow(color: Color.black.opacity(0.10), radius: 5, y: 1)
-            }
-            .buttonStyle(PressableStyle(scale: 0.88, brightness: 0))
-            .padding(.top, 8)
-            .padding(.trailing, 8)
-            .accessibilityLabel(hideLocation ? "显示位置" : "隐藏位置")
-        }
-        .shadow(color: Theme.cardShadow, radius: 12, x: 0, y: 4)
-    }
-
-    private func rideCard(_ vehicle: Vehicle) -> some View {
-        Button {
-            showReplay = true
-        } label: {
-            VStack(alignment: .leading, spacing: 0) {
-                Text("骑行记录")
-                    .font(.system(size: 13, weight: .heavy))
-                    .foregroundStyle(Theme.label)
-                    .padding(.bottom, 12)
-
-                if rideLoading && rideExtra == nil {
-                    VStack(alignment: .leading, spacing: 10) {
-                        SkeletonBar(width: 88, height: 18)
-                        SkeletonBar(width: 72, height: 18)
-                        Spacer(minLength: 0)
-                        SkeletonBar(height: 28, radius: 8)
-                    }
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                } else {
-                    rideWaveRow(
-                        value: formatRideKm(rideExtra?.lastKm),
-                        unit: "km",
-                        label: "最近骑行",
-                        tint: Color(hex: 0xFF3B64),
-                        phase: 0.4
-                    )
-                    .padding(.bottom, 8)
-
-                    rideWaveRow(
-                        value: formatRideMinutes(rideExtra?.lastMin),
-                        unit: "min",
-                        label: "时长",
-                        tint: Color(hex: 0x0B84FF),
-                        phase: 0.75
-                    )
-
-                    Spacer(minLength: 6)
-
-                    HStack(spacing: 0) {
-                        rideFoot(
-                            value: formatRideKm(rideExtra?.todayKm),
-                            unit: "km",
-                            label: "今日里程"
-                        )
-                        rideFoot(
-                            value: formatRideMinutes(rideExtra?.todayMin),
-                            unit: "min",
-                            label: "时长"
-                        )
-                        rideFoot(
-                            value: formatSpeed(rideExtra?.todayMaxSpeed),
-                            unit: "km/h",
-                            label: "极速"
-                        )
-                    }
-                    .padding(.top, 7)
-                    .overlay(alignment: .top) {
-                        Rectangle()
-                            .fill(Theme.separator.opacity(0.7))
-                            .frame(height: 0.6)
-                    }
-                }
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 9)
-            .padding(.bottom, 6)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Theme.surface)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Theme.separator.opacity(0.45), lineWidth: 0.5)
-            }
-            .shadow(color: Theme.cardShadow, radius: 12, x: 0, y: 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
-    }
-
-    private func rideWaveRow(
-        value: String,
-        unit: String,
-        label: String,
-        tint: Color,
-        phase: Double
-    ) -> some View {
-        HStack(alignment: .center, spacing: 6) {
-            VStack(alignment: .leading, spacing: 0) {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(value)
-                        .font(.system(size: 17, weight: .heavy, design: .rounded))
-                        .foregroundStyle(Theme.label)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Text(unit)
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Theme.label)
-                }
-                Text(label)
-                    .font(.system(size: 9.5))
-                    .foregroundStyle(Theme.secondary)
-            }
-            .fixedSize(horizontal: true, vertical: false)
-
-            RideWaveLine(tint: tint, phase: phase)
-                .frame(height: 18)
-                .frame(maxWidth: .infinity)
-                .padding(.top, 4)
-        }
-    }
-
-    private func rideFoot(value: String, unit: String, label: String) -> some View {
-        VStack(spacing: 1) {
-            HStack(alignment: .firstTextBaseline, spacing: 1) {
-                Text(value)
-                    .font(.system(size: 12.5, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Theme.label)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                Text(unit)
-                    .font(.system(size: 8.5, weight: .bold))
-                    .foregroundStyle(Theme.secondary)
-            }
-            Text(label)
-                .font(.system(size: 9))
-                .foregroundStyle(Theme.secondary)
-                .lineLimit(1)
-                .minimumScaleFactor(0.8)
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    @ViewBuilder
-    private func mapBody(_ vehicle: Vehicle) -> some View {
-        if let coordinate = vehicle.coordinate {
-            VehicleMapView(
-                coordinate: coordinate,
-                interactive: false,
-                vehicleImage: mapMarkerImage(vehicle),
-                vehicleImageURL: vehicle.imageURL
-            )
-                .id(vehicle.vinNo)
-                .allowsHitTesting(false)
-        } else if model.detailLoading {
-            // 详情接口还没回来：骨架占位，不闪"未上报位置"
-            VStack(spacing: 8) {
-                SkeletonBar(width: 84, height: 12)
-                SkeletonBar(height: 10)
-                SkeletonBar(width: 120, height: 10)
-            }
-            .padding(.horizontal, 14)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            .background(
-                LinearGradient(
-                    colors: [Color(hex: 0xE8EEF5), Color(hex: 0xD5DFEA)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-            )
-        } else {
-            ZStack {
-                LinearGradient(
-                    colors: [Color(hex: 0xE8EEF5), Color(hex: 0xD5DFEA)],
-                    startPoint: .topLeading,
-                    endPoint: .bottomTrailing
-                )
-                VStack(spacing: 4) {
-                    Image(systemName: "location.slash")
-                        .font(.system(size: 16))
-                        .foregroundStyle(Theme.tertiary)
-                    Text("未上报位置")
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.tertiary)
-                }
-            }
-        }
-    }
-
-    private var sharedHint: some View {
-        HStack(spacing: 10) {
-            Image(systemName: "person.2.fill")
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.orange)
-            VStack(alignment: .leading, spacing: 2) {
-                Text("共享车辆")
-                    .font(.system(size: 14, weight: .semibold))
-                    .foregroundStyle(Theme.label)
-                Text("仪表壁纸与车辆设置仅车主可用")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.secondary)
-            }
-            Spacer(minLength: 0)
-        }
-        .padding(14)
-        .background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
-                .fill(Theme.orange.opacity(0.08))
-        }
-    }
-
-    // MARK: - 我的骑行
-
-    private func ridingCard(_ vehicle: Vehicle) -> some View {
-        Button {
-            showReplay = true
-        } label: {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 6) {
-                    Image(systemName: "bicycle")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.brand)
-                    Text("我的骑行")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.label)
-                    Spacer(minLength: 0)
-                    Text("全部")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.tertiary)
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Theme.tertiary)
-                }
-
-                HStack(spacing: 0) {
-                    if model.detailLoading, vehicle.monthMileage == nil, vehicle.totalMileKm == 0 {
-                        // 详情没回来：三个指标先上骨架，不闪"—"
-                        ForEach(0..<3, id: \.self) { index in
-                            VStack(spacing: 8) {
-                                SkeletonBar(width: 58, height: 18, radius: 6)
-                                SkeletonBar(width: 44, height: 11, radius: 5)
-                            }
-                            .frame(maxWidth: .infinity)
-                            if index < 2 {
-                                Rectangle()
-                                    .fill(Theme.separator)
-                                    .frame(width: 0.5, height: 36)
-                            }
-                        }
-                    } else {
-                        ridingMetric(
-                            value: vehicle.monthRideMinutes ?? formatTodayDuration(),
-                            label: "本月时长"
-                        )
-                        Rectangle()
-                            .fill(Theme.separator)
-                            .frame(width: 0.5, height: 36)
-                        ridingMetric(
-                            value: vehicle.monthMileage ?? "—",
-                            unit: "km",
-                            label: "本月里程"
-                        )
-                        Rectangle()
-                            .fill(Theme.separator)
-                            .frame(width: 0.5, height: 36)
-                        ridingMetric(
-                            value: vehicle.totalMileKm > 0 ? String(format: "%.0f", vehicle.totalMileKm) : "—",
-                            unit: "km",
-                            label: "总里程"
-                        )
-                    }
-                }
-            }
-            .padding(16)
-            .background {
-                RoundedRectangle(cornerRadius: 18, style: .continuous)
-                    .fill(Theme.surface)
-            }
-            .shadow(color: Theme.cardShadow, radius: 14, x: 0, y: 4)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle(scale: 0.985, brightness: 0))
-    }
-
-    private func ridingMetric(value: String, unit: String? = nil, label: String) -> some View {
-        VStack(spacing: 4) {
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value)
-                    .font(.system(size: 18, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.label)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.65)
-                if let unit {
-                    Text(unit)
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(Theme.tertiary)
-                }
-            }
-            Text(label)
-                .font(.system(size: 11))
+    private var emptyState: some View {
+        VStack(spacing: 12) {
+            Image(systemName: "bolt.car")
+                .font(.system(size: 34, weight: .regular))
                 .foregroundStyle(Theme.tertiary)
+            Text(model.errorMessage ?? "账号下还没有车辆")
+                .font(Theme.headline)
+                .foregroundStyle(Theme.label)
+                .multilineTextAlignment(.center)
+            Button {
+                Task { await model.bootstrap() }
+            } label: {
+                HStack(spacing: 6) {
+                    Image(systemName: "arrow.clockwise")
+                        .font(.system(size: 12, weight: .semibold))
+                    Text("重新加载")
+                        .font(.system(size: 14, weight: .semibold))
+                }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 20)
+                .padding(.vertical, 10)
+                .background(Capsule().fill(Theme.brand))
+            }
+            .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
+            .padding(.top, 6)
         }
         .frame(maxWidth: .infinity)
+        .padding(.top, ScreenMetrics.statusBarHeight + 120)
     }
 
     // MARK: - 工具
-
-    private func navigate(_ vehicle: Vehicle) {
-        guard let coordinate = vehicle.coordinate else { return }
-        NavigationLauncher.openBest(
-            lat: coordinate.latitude,
-            lon: coordinate.longitude,
-            name: locationLabel(vehicle)
-        )
-    }
-
-    private func locationLabel(_ vehicle: Vehicle) -> String {
-        guard vehicle.coordinate != nil else { return "暂无定位" }
-        if let address = AmapGeocode.compact(resolvedAddress, limit: 12)
-            ?? AmapGeocode.compact(vehicle.address, limit: 12) {
-            return address
-        }
-        return "定位中…"
-    }
-
-    private func locationTimeLabel(_ vehicle: Vehicle) -> String {
-        guard vehicle.coordinate != nil else { return "" }
-        if let raw = vehicle.locationTime, !raw.isEmpty {
-            return raw
-        }
-        return ""
-    }
-
-    private func resolveAddressIfNeeded() async {
-        guard let vehicle = model.selectedVehicle,
-              let coord = vehicle.coordinate else {
-            resolvedAddress = nil
-            return
-        }
-        if let existing = AmapGeocode.readableAddress(vehicle.address) {
-            resolvedAddress = existing
-            return
-        }
-        if let cached = AmapGeocode.readableAddress(resolvedAddress),
-           model.selectedVehicle?.vinNo == vehicle.vinNo {
-            return
-        }
-        resolvedAddress = await AmapGeocode.reverse(
-            longitude: coord.longitude,
-            latitude: coord.latitude
-        )
-    }
-
-    private func formatRideKm(_ km: Double?) -> String {
-        guard let km, km > 0 else { return "—" }
-        return km >= 100 ? String(format: "%.0f", km) : String(format: "%.1f", km)
-    }
-
-    private func formatRideMinutes(_ minutes: Int?) -> String {
-        guard let minutes, minutes > 0 else { return "—" }
-        return "\(minutes)"
-    }
-
-    private func formatSpeed(_ speed: Double?) -> String {
-        guard let speed, speed > 0 else { return "—" }
-        return String(format: "%.0f", speed)
-    }
-
-    private func formatTodayDuration() -> String {
-        guard let minutes = rideExtra?.todayMin, minutes > 0 else { return "—" }
-        return RideTrackService.durationText(minutes)
-    }
 
     private func run(
         _ key: String,
@@ -1265,42 +834,5 @@ private struct VehicleScrollOffsetKey: PreferenceKey {
     static var defaultValue: CGFloat = 0
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) {
         value = nextValue()
-    }
-}
-
-/// 衰减波浪折线，对齐官方骑行卡红/蓝装饰曲线
-private struct RideWaveLine: View {
-    var tint: Color
-    var phase: Double
-
-    var body: some View {
-        GeometryReader { geo in
-            let size = geo.size
-            Path { path in
-                let steps = 36
-                guard size.width > 1, size.height > 1 else { return }
-                var points: [CGPoint] = []
-                points.reserveCapacity(steps + 1)
-                for i in 0...steps {
-                    let t = Double(i) / Double(steps)
-                    let decay = exp(-t * 2.6)
-                    let yNorm = 0.5 + 0.42 * decay * sin((t * 9.5 + phase * .pi * 2) * .pi)
-                    let y = min(max(yNorm * size.height, 1), size.height - 1)
-                    points.append(CGPoint(x: size.width * t, y: y))
-                }
-                guard let first = points.first else { return }
-                path.move(to: first)
-                for i in 1..<points.count {
-                    let previous = points[i - 1]
-                    let current = points[i]
-                    let mid = CGPoint(
-                        x: (previous.x + current.x) / 2,
-                        y: (previous.y + current.y) / 2
-                    )
-                    path.addQuadCurve(to: mid, control: previous)
-                }
-            }
-            .stroke(tint, style: StrokeStyle(lineWidth: 3.2, lineCap: .round, lineJoin: .round))
-        }
     }
 }

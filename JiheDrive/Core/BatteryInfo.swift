@@ -308,7 +308,7 @@ struct BatteryInfo: Identifiable, Hashable {
         )
     }
 
-    /// >300 视为 0.1V 刻度（724 → 72.4V），对齐小程序 voltScale
+    /// >300 视为 0.1V 刻度（724 → 72.4V）
     private static func scaledVolts(_ raw: Double) -> Double {
         guard raw > 0 else { return 0 }
         return raw > 300 ? (raw / 10) : raw

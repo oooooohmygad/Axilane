@@ -3,7 +3,7 @@ import Foundation
 /// CarPlay 画面参数：配件识别（0x1D01）时声明给 iOS 的屏幕规格。
 /// iOS 按此分辨率/帧率编码 CarPlay 画面，触控坐标映射同步使用。
 /// 修改后需重新启动 CarPlay 会话生效。
-/// 档位与校验规则对齐 CarWithin ReceiverConfiguration：
+/// 档位与校验规则：
 /// 边长 320…3840 偶数、面积 ≤ 4K、帧率 30–60 步进 5、物理宽 100–400mm。
 enum CPDisplayConfig {
 
@@ -11,22 +11,49 @@ enum CPDisplayConfig {
         case p480 = "480P"
         case p720 = "720P"
         case p1080 = "1080P"
+        case p1440 = "2K"
 
         var id: String { rawValue }
-        var width: Int {
+        /// 档位只当「像素预算」用：实际宽高 = 预算面积 × 所选比例
+        var pixelBudget: Int {
             switch self {
-            case .p480: return 800
-            case .p720: return 1280
-            case .p1080: return 1920
+            case .p480: return 800 * 480
+            case .p720: return 1280 * 720
+            case .p1080: return 1920 * 1080
+            case .p1440: return 2560 * 1440
             }
         }
-        var height: Int {
+    }
+
+    /// CarPlay 画面比例：声明给 iOS 后按此比例原生渲染主屏。
+    /// 「仪表 32:15」= 极核 1024×480 同比例，投到仪表满屏无黑边；
+    /// 16:9 是普通横屏车机比例，投到带鱼屏仪表会在两侧留黑。
+    enum AspectRatio: String, CaseIterable, Identifiable {
+        case dash3215 = "仪表 32:15"
+        case r16_9 = "16:9"
+        case r16_10 = "16:10"
+        case r21_9 = "21:9"
+        case r32_9 = "32:9"
+
+        var id: String { rawValue }
+        var ratio: Double {
             switch self {
-            case .p480: return 480
-            case .p720: return 720
-            case .p1080: return 1080
+            case .dash3215: return 32.0 / 15.0
+            case .r16_9: return 16.0 / 9.0
+            case .r16_10: return 16.0 / 10.0
+            case .r21_9: return 21.0 / 9.0
+            case .r32_9: return 32.0 / 9.0
             }
         }
+    }
+
+    /// 分辨率档位面积 + 比例 → 实际声明宽高：
+    /// 高 = min(1080, 1920/比例, √(面积/比例))，下限 320；宽高取偶（H.264 4:2:0 要求）。
+    static func displaySize(pixelBudget: Int, ratio: Double) -> (width: Int, height: Int) {
+        let aspect = min(max(ratio, 320.0 / 1080.0), 1920.0 / 320.0)
+        let height = max(320, min(1080.0, 1920.0 / aspect, (Double(pixelBudget) / aspect).squareRoot()))
+        return (min(1920, max(320, Int(height * aspect / 2) * 2)),
+                min(1080, max(320, Int(height / 2) * 2)))
     }
 
     enum FPS: Int, CaseIterable, Identifiable {
@@ -37,7 +64,7 @@ enum CPDisplayConfig {
         var title: String { "\(rawValue) FPS" }
     }
 
-    /// CarPlay 白天/夜间外观（对齐 CarWithin Appearance）：
+    /// CarPlay 白天/夜间外观：
     /// 跟随系统 = 识别信息里声明自动模式；白天/夜间 = 会话就绪后发 setNightMode 命令
     enum Appearance: Int, CaseIterable, Identifiable {
         case system = 0
@@ -84,6 +111,13 @@ enum CPDisplayConfig {
 
     private static let resolutionKey = "carplay.resolution"
     private static let fpsKey = "carplay.fps"
+    private static let aspectKey = "carplay.aspect"
+
+    /// CarPlay 画面比例：默认「仪表 32:15」，投极核仪表满屏无黑边
+    static var aspect: AspectRatio {
+        get { AspectRatio(rawValue: string(aspectKey) ?? "") ?? .dash3215 }
+        set { setString(aspectKey, newValue.rawValue) }
+    }
 
     static var resolution: Resolution {
         get { Resolution(rawValue: string(resolutionKey) ?? "") ?? .p720 }
@@ -94,8 +128,9 @@ enum CPDisplayConfig {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: fpsKey) }
     }
 
-    static var width: Int { resolution.width }
-    static var height: Int { resolution.height }
+    /// 实际声明给 iOS 的宽高：分辨率档位面积预算 × 所选画面比例
+    static var width: Int { displaySize(pixelBudget: resolution.pixelBudget, ratio: aspect.ratio).width }
+    static var height: Int { displaySize(pixelBudget: resolution.pixelBudget, ratio: aspect.ratio).height }
     /// 帧率规整（CarPlay 要求 30–60 步进 5，四舍五入）
     static var sanitizedFPS: Int {
         let clamped = min(60, max(30, fps.rawValue))
@@ -122,26 +157,33 @@ enum CPDisplayConfig {
     // MARK: 后台自动画中画
 
     private static let autoPiPKey = "carplay.autoPiP.background"
-    /// 投屏中离开 App（回桌面/切后台）时由系统自动拉起画中画。默认关。
+    /// 投屏中离开 App（回桌面/切后台）时自动弹画中画悬浮窗。默认关。
     static var autoPiPOnBackground: Bool {
         get { UserDefaults.standard.bool(forKey: autoPiPKey) }
         set { UserDefaults.standard.set(newValue, forKey: autoPiPKey) }
     }
 
-    // MARK: 极核仪表投屏参数（对齐 CarWithin Zeeho 枚举）
+    // MARK: 极核仪表投屏参数
 
+    /// 帧率档位与自动码率：
+    /// 25/30/45/50/60 → 2.5/3/4.5/5/6 Mbps
     enum ZeehoFPS: Int, CaseIterable, Identifiable {
         case fps25 = 25
         case fps30 = 30
+        case fps45 = 45
+        case fps50 = 50
+        case fps60 = 60
 
         var id: Int { rawValue }
         var title: String { "\(rawValue) FPS" }
-        /// 自动码率 = 2.5Mbps × fps/25（对齐 CarWithin ZeehoFrameRate.bitrate）
+        /// 自动码率 = 2.5Mbps × fps/25
         var autoBitrate: Int { 2_500_000 * rawValue / 25 }
     }
 
     enum ZeehoBitrate: Int, CaseIterable, Identifiable {
         case auto = 0
+        case m6 = 6
+        case m8 = 8
         case m12 = 12
         case m15 = 15
         case m18 = 18
@@ -170,7 +212,11 @@ enum CPDisplayConfig {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: zeehoFPSKey) }
     }
     static var zeehoBitrate: ZeehoBitrate {
-        get { ZeehoBitrate(rawValue: UserDefaults.standard.integer(forKey: zeehoBitrateKey)) ?? .auto }
+        get {
+            // 默认自动（2.5Mbps × 帧率/25），手动档供拉高
+            if UserDefaults.standard.object(forKey: zeehoBitrateKey) == nil { return .auto }
+            return ZeehoBitrate(rawValue: UserDefaults.standard.integer(forKey: zeehoBitrateKey)) ?? .auto
+        }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: zeehoBitrateKey) }
     }
     static var zeehoProfile: ZeehoProfile {

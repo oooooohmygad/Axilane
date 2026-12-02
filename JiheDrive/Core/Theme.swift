@@ -3,7 +3,7 @@ import UIKit
 
 /// Apple HIG 设计令牌：语义色随浅/深色自动切换，字号走 SF Pro 默认层级。
 enum Theme {
-    // MARK: - 背景与表面（对齐 Flutter / 小程序冷灰蓝，避免系统白过刺）
+    // MARK: - 背景与表面（冷灰蓝，避免系统白过刺）
 
     /// 页面底：#EEF1F5 / 深色 #111825
     static let groupedBackground = Color(uiColor: UIColor { traits in
@@ -29,7 +29,7 @@ enum Theme {
             ? UIColor(red: 0.106, green: 0.141, blue: 0.196, alpha: 1)
             : UIColor(red: 0.969, green: 0.976, blue: 0.988, alpha: 1) // #F7F9FC
     })
-    /// 顶部氛围（小程序 canvas-top #E4EEF8）
+    /// 顶部氛围 #E4EEF8
     static let canvasTop = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor(red: 0.078, green: 0.110, blue: 0.165, alpha: 1) // #141C2A

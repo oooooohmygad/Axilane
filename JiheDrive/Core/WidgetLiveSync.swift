@@ -1,7 +1,7 @@
 import Foundation
 import WidgetKit
 
-/// 小组件与 App 共用的云端刷新（对齐 Scriptable 闸门）。
+/// 小组件与 App 共用的云端刷新。
 /// 常更新：车辆 / 电量 / 骑行 / 胎压 / 积分，写入 App Group。
 /// 一天一次：签到、社区；未到盲盒日完全不打盲盒接口。
 enum WidgetLiveSync {
@@ -433,7 +433,7 @@ enum WidgetLiveSync {
         return 30 - (continueDays % 30)
     }
 
-    /// 仅盲盒日且今天还没领过才调用。对齐 Scriptable：lottery → supplementPrize。
+    /// 仅盲盒日且今天还没领过才调用。
     private static func claimLottery() async -> Lottery {
         var result = Lottery()
         result.left = 0

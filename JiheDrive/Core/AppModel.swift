@@ -345,7 +345,7 @@ final class AppModel: ObservableObject {
         defer { if !quiet { batteryLoading = false } }
 
         do {
-            // 小程序规则：V2 给充电骨架（功率/充满文案），batteryInfo 覆盖 soc/电压/电流
+            // V2 给充电骨架（功率/充满文案），batteryInfo 覆盖 soc/电压/电流
             async let v2Task = client.get("/v1.0/app/cfmotoserverapp/vehicleHomePageV2/\(vin)")
             async let infoTask = client.get("/v1.0/app/cfmotoserverapp/batteryInfo/\(vin)")
             let v2Res = try? await v2Task
@@ -491,7 +491,7 @@ final class AppModel: ObservableObject {
         try ZeehoClient.requireOK(res, fallback: "寻车失败")
     }
 
-    /// 高声寻车：鸣笛 + 闪灯（与 Flutter loudFindVehicle 一致）
+    /// 高声寻车：鸣笛 + 闪灯
     func loudFindVehicle(_ vehicle: Vehicle) async throws {
         let res = try await client.post(
             "/v1.0/app/cfmotoserverapp/vehicleInfo/controlV2",
