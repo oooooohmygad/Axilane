@@ -111,10 +111,6 @@ struct MainTabView: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .environment(\.activeMainTab, tab)
-        .onReceive(NotificationCenter.default.publisher(for: .openDeviceTab)) { _ in
-            // 车辆页蓝牙状态卡点击 → 切到设备页
-            withAnimation(Motion.page) { tab = .device }
-        }
         .onPreferenceChange(DeviceDetailActiveKey.self) { active in
             // 手势被临时摘掉（进详情 / 切到 CarPlay 页）时 onEnded 不会来，
             // 状态必须在这里收尾，否则 isDragging 卡住会让后续翻页永远没有动画、

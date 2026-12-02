@@ -32,7 +32,7 @@ struct DonateEntryCard: View {
                         Text("支持开发者")
                             .font(.system(size: 17))
                             .foregroundStyle(Theme.label)
-                        Text("微信 / 支付宝 / 抖音")
+                        Text("请开发者喝杯咖啡 · 微信 / 支付宝 / 抖音")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.secondary)
                     }
@@ -69,8 +69,10 @@ struct DonateView: View {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 16) {
                     heroCard
+                    supportSlogan
                     qrGrid
                     partnerSection
+                    thanksFooter
                 }
                 .padding(.horizontal, Theme.page)
                 .padding(.top, 4)
@@ -124,11 +126,25 @@ struct DonateView: View {
                 Text("支持开发者")
                     .font(.system(size: 21, weight: .bold))
                     .foregroundStyle(.white)
+                Text("一杯咖啡，一份支持 ☕")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.82))
             }
             .padding(.vertical, 22)
         }
         .frame(maxWidth: .infinity)
         .shadow(color: Color(hex: 0xF97316).opacity(0.30), radius: 14, y: 6)
+    }
+
+    // MARK: 支持标语（头卡下方一句话）
+
+    private var supportSlogan: some View {
+        Text("JiheDrive 由开发者独立维护。如果它帮到了你，请开发者喝杯咖啡——每一笔打赏都是持续更新迭代的动力。")
+            .font(.system(size: 12.5))
+            .foregroundStyle(Theme.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 4)
     }
 
     // MARK: 两码一排（点按弹保存/分享；支付宝另带直跳按钮）
@@ -285,6 +301,17 @@ struct DonateView: View {
             }
             .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
         }
+    }
+
+    // MARK: 底部致谢
+
+    private var thanksFooter: some View {
+        Text("感谢每一位支持开发者的朋友 ☕ 你的每次打赏与反馈，都让这个 App 变得更好。")
+            .font(.system(size: 11))
+            .foregroundStyle(Theme.tertiary)
+            .multilineTextAlignment(.center)
+            .frame(maxWidth: .infinity)
+            .padding(.horizontal, 4)
     }
 
     // MARK: 动作

@@ -195,15 +195,17 @@ struct JiheDriveWidgetEntryView: View {
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text("\(snap.soc)")
+                Text("\(snap.soc)%")
                     .font(.system(size: 26, weight: .heavy, design: .rounded))
+                    .foregroundStyle(Color(hex: 0x0F172A))
                     .monospacedDigit()
-                Text("%")
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0x9AA4B2))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.5)
                 Text("\(snap.rangeKm) km")
                     .font(.system(size: 11))
                     .foregroundStyle(Color(hex: 0x6B7280))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
             progress
             controlBar
@@ -240,16 +242,17 @@ struct JiheDriveWidgetEntryView: View {
 
             Divider()
 
-            HStack(alignment: .top, spacing: 14) {
+            HStack(alignment: .center, spacing: 14) {
                 VStack(alignment: .leading, spacing: 8) {
+                    // 电量数字必须单个 Text（"100%" 合成一个），分开写会被窄列
+                    // 换行成「10 / 0」两行（soc=100 时的排版错乱根因）
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(snap.soc)")
+                        Text("\(snap.soc)%")
                             .font(.system(size: 40, weight: .heavy, design: .rounded))
+                            .foregroundStyle(Color(hex: 0x0F172A))
                             .monospacedDigit()
-                        Text("%")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Color(hex: 0x9AA4B2))
-                        Spacer(minLength: 6)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.5)
                         if snap.charging {
                             Text("充电中")
                                 .font(.system(size: 10, weight: .bold))
@@ -258,15 +261,19 @@ struct JiheDriveWidgetEntryView: View {
                                 .padding(.vertical, 3)
                                 .background(Capsule().fill(Color(hex: 0xDCFCE7)))
                         }
-                        Text("\(snap.rangeKm) km")
-                            .font(.system(size: 14, weight: .medium))
-                            .foregroundStyle(Color(hex: 0x6B7280))
-                            .monospacedDigit()
                     }
                     progress
-                    if snap.charging {
-                        // large 头部 SOC 行已有「充电中」胶囊，这里只补电流/功率数据
-                        chargingStatusRow(showBadge: false)
+                    HStack(spacing: 6) {
+                        Text("续航 \(snap.rangeKm) km")
+                            .font(.system(size: 12, weight: .medium))
+                            .foregroundStyle(Color(hex: 0x6B7280))
+                            .monospacedDigit()
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.7)
+                        if snap.charging {
+                            // large 头部 SOC 行已有「充电中」胶囊，这里只补电流/功率数据
+                            chargingStatusRow(showBadge: false)
+                        }
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)

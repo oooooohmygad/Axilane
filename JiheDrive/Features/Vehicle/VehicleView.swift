@@ -46,9 +46,6 @@ struct VehicleView: View {
     @State private var pinningHero = false
     @State private var cameraReset = 0
     @State private var didResetForScroll = false
-    /// 蓝牙外设状态卡：观察全局 BLE 管理器（连接/开关/扫描状态）。
-    /// internal：状态卡视图在 VehicleView+Bluetooth.swift，跨文件访问不能 private
-    @ObservedObject var ble = DeviceBLEManager.shared
     /// 自绘下拉刷新：scrollY 是内容顶部相对滚动视口的偏移（顶部回弹时为正）
     @State private var scrollY: CGFloat = 0
     @State private var refreshing = false
@@ -105,41 +102,34 @@ struct VehicleView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .overlay(alignment: .top) {
-                // 切换车辆那一块固定在屏幕顶部，不随整页滚动；
-                // 第二行右侧是蓝牙钥匙连车图标（VehicleView+Bluetooth.swift）
+                // 切换车辆那一块固定在屏幕顶部，不随整页滚动
                 if let vehicle = model.selectedVehicle {
-                    VStack(spacing: 8) {
-                        HeroTopBar(
-                            vehicle: vehicle,
-                            selection: themeStore.selection,
-                            videoURL: themeStore.resolvedVideoURL(local: videoStore.url),
-                            canSwitchVehicle: model.vehicles.count > 1,
-                            onPickVehicle: {
-                                if model.vehicles.count > 1 {
-                                    showPicker = true
-                                } else {
-                                    showToast("当前账号只有一台车辆")
-                                }
-                            },
-                            onOpenTheme: {
-                                themeFocus = .theme
-                                showTheme = true
-                            },
-                            onOpenDashboardWallpaper: {
-                                if vehicle.isCarMaster {
-                                    showDashboardWallpaper = true
-                                } else {
-                                    showToast("分享车辆暂不支持仪表壁纸")
-                                }
-                            },
-                            onOpenMessages: { showMessages = true },
-                            unreadCount: messages.unreadCount
-                        )
-                        HStack {
-                            Spacer(minLength: 0)
-                            bluetoothKeyButton()
-                        }
-                    }
+                    HeroTopBar(
+                        vehicle: vehicle,
+                        selection: themeStore.selection,
+                        videoURL: themeStore.resolvedVideoURL(local: videoStore.url),
+                        canSwitchVehicle: model.vehicles.count > 1,
+                        onPickVehicle: {
+                            if model.vehicles.count > 1 {
+                                showPicker = true
+                            } else {
+                                showToast("当前账号只有一台车辆")
+                            }
+                        },
+                        onOpenTheme: {
+                            themeFocus = .theme
+                            showTheme = true
+                        },
+                        onOpenDashboardWallpaper: {
+                            if vehicle.isCarMaster {
+                                showDashboardWallpaper = true
+                            } else {
+                                showToast("分享车辆暂不支持仪表壁纸")
+                            }
+                        },
+                        onOpenMessages: { showMessages = true },
+                        unreadCount: messages.unreadCount
+                    )
                     .padding(.horizontal, 18)
                     .padding(.top, bar + 8)
                 }
@@ -831,8 +821,7 @@ struct VehicleView: View {
         }
     }
 
-    /// internal：蓝牙钥匙扩展（VehicleView+Bluetooth.swift）也要弹 toast
-    func showToast(_ text: String) {
+    private func showToast(_ text: String) {
         withAnimation(Motion.spring) { toast = text }
         Task {
             try? await Task.sleep(nanoseconds: 2_200_000_000)
