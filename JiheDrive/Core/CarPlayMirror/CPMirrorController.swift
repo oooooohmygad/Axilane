@@ -438,9 +438,10 @@ final class CPMirrorController: ObservableObject {
         // 停止后必须清掉「有画面」标记：回后台自动画中画靠它做守卫，
         // 不清的话停止 CarPlay 后退后台还会弹出冻结在最后一帧的画中画
         let clearUI = { [weak self] in
-            self?.hasVideo = false
+            guard let self else { return }
+            self.hasVideo = false
         }
-        if Thread.isMainThread { clearUI() } else { DispatchQueue.main.async(execute: clearUI) }
+        if Thread.isMainThread { clearUI() } else { DispatchQueue.main.async { clearUI() } }
         currentConfiguration = nil
         currentIdentity = nil
         zeehoStatus = "未启用"
