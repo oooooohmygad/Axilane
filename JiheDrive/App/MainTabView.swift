@@ -50,6 +50,11 @@ struct MainTabView: View {
     @State private var isDragging = false
     /// 设备详情页已推入：隐藏悬浮 Tab 栏、禁用横滑翻页，把横滑还给系统返回手势
     @State private var detailActive = false
+    /// 「我的」页挂载开关：车辆/设备/CarPlay 三页常驻（3D·主题视频·BLE·投屏不卸不重载），
+    /// 「我的」切走后延迟卸载、切回时重新挂载（积分/资料每次进入都是新的）
+    @State private var settingsMounted = false
+    /// 翻页动画结束后再卸「我的」，避免滑出动画中途闪空
+    @State private var settingsUnloadTask: Task<Void, Never>?
 
     private var tabs: [MainTab] { MainTab.allCases }
     private var index: Int { tabs.firstIndex(of: tab) ?? 0 }
@@ -106,6 +111,10 @@ struct MainTabView: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .environment(\.activeMainTab, tab)
+        .onReceive(NotificationCenter.default.publisher(for: .openDeviceTab)) { _ in
+            // 车辆页蓝牙状态卡点击 → 切到设备页
+            withAnimation(Motion.page) { tab = .device }
+        }
         .onPreferenceChange(DeviceDetailActiveKey.self) { active in
             // 手势被临时摘掉（进详情 / 切到 CarPlay 页）时 onEnded 不会来，
             // 状态必须在这里收尾，否则 isDragging 卡住会让后续翻页永远没有动画、
@@ -123,7 +132,19 @@ struct MainTabView: View {
             // 点底栏切页时清掉残留位移，避免和翻页动画叠在一起抖一下
             if !isDragging { dragOffset = 0 }
             applyStatusBar()
-            MainThreadHangMonitor.note("切Tab→\(newTab.title)")
+            // 「我的」挂载管理：进入即挂载；切走等翻页动画（0.35s spring）结束后再卸
+            if newTab == .settings {
+                settingsUnloadTask?.cancel()
+                settingsUnloadTask = nil
+                settingsMounted = true
+            } else if settingsMounted {
+                settingsUnloadTask?.cancel()
+                settingsUnloadTask = Task {
+                    try? await Task.sleep(nanoseconds: 700_000_000)
+                    guard !Task.isCancelled else { return }
+                    settingsMounted = false
+                }
+            }
         }
     }
 
@@ -152,7 +173,13 @@ struct MainTabView: View {
         case .vehicle: VehicleView()
         case .device: DeviceTabView()
         case .mirror: MirrorView()
-        case .settings: SettingsView()
+        case .settings:
+            // 「我的」切走才卸掉（卸载时机见 onChange(of: tab)），其余三页常驻
+            if settingsMounted {
+                SettingsView()
+            } else {
+                Color.clear
+            }
         }
     }
 
@@ -488,8 +515,6 @@ extension Motion {
     /// 翻页：重页面（WebGL/视频层）跟手拖动时合成开销大，动画拖得越长卡顿越明显；
     /// 收紧到 0.35/0.88，切页更干脆，重层被拖动的时间窗口更短。
     static let page: Animation = .interactiveSpring(response: 0.35, dampingFraction: 0.88, blendDuration: 0.1)
-    /// 保留旧名给别处，避免编译炸
-    static let liqid: Animation = page
 }
 
 #if compiler(>=6.2)

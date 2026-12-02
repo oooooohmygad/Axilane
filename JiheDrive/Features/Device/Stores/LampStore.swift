@@ -32,7 +32,7 @@ final class LampStore: ObservableObject {
     private let decoder = LampFrameDecoder()
     private weak var ble: DeviceBLEManager?
     private var serial: UInt16 = 0
-    /// 回执等待锁：上一条指令未完成前不再下发（对齐参考实现 commandBusy）
+    /// 回执等待锁：上一条指令未完成前不再下发
     private var commandBusy = false
 
     func attach(_ ble: DeviceBLEManager) {
@@ -121,7 +121,7 @@ final class LampStore: ObservableObject {
         commandBusy = true
         defer { commandBusy = false }
         do {
-            // 带响应写入（对齐参考调试工具的写法）：无响应写在部分灯具上会静默丢帧，
+            // 带响应写入：无响应写在部分灯具上会静默丢帧，
             // 造成「有时可调有时不可调」；失败再重试一次
             do {
                 try await ble.write(frame, kind: .lamp, useResponse: true)
@@ -298,6 +298,8 @@ final class LampStore: ObservableObject {
     }
 
     private func appendLog(_ text: String) {
+        // 调试模式关闭时直接丢弃：高频日志的字符串格式化开销平时不发生
+        guard DebugModeStore.isLoggingEnabled else { return }
         logs.append(text)
         if logs.count > 60 { logs.removeFirst(logs.count - 60) }
     }

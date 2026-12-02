@@ -50,7 +50,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .bms: return "蚂蚁 / 彦阳"
+        case .bms: return "蚂蚁 / 彦阳 / 极空 / 嘉佰达"
         case .shilanLight: return "石栏协议"
         case .charger: return "蚂蚁充电机"
         case .dianjingMeter: return "点睛仪表"
@@ -103,7 +103,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 蚂蚁广播数据设备类型（AdvertisingAnalyze.js 实锤）：
+    /// 蚂蚁广播数据设备类型：
     /// 原始 hex 可能带 FFFF 前缀，之后前两字节小端交换 = 类型码：
     /// 1388=保护板 / 1389=显示器 / 1390=充电机 / 1391=DTU。
     /// iOS 端 CBAdvertisementDataManufacturerDataKey 已把厂商 ID 拆出，
@@ -128,21 +128,21 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         if let mfrKind = classify(manufacturerData: manufacturerData) { return mfrKind }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = trimmed.uppercased()
-        // 蓝宝计量模块：BlueBabe（小程序 BLE 类 regName）
+        // 蓝宝计量模块：BlueBabe 广播名
         if upper.contains("BLUEBABE") || trimmed.contains("蓝宝") { return .meterBlueBabe }
-        // zx 计量模块：对齐小程序扫描白名单 ["XDWL", "Simple", "XL", "Simpler"]
-        // Simpler-FF07 等 Simple/Simpler 系列必须放行；XL 按小程序规则只认名字前两位
+        // zx 计量模块：扫描白名单 ["XDWL", "Simple", "XL", "Simpler"]
+        // Simpler-FF07 等 Simple/Simpler 系列必须放行；XL 只认名字前两位
         if upper.contains("XDWL") || upper.contains("SIMPLE") || upper.hasPrefix("XL") { return .meterZX }
         // 石栏：NB- / SL-
         if upper.contains("NB-") || upper.contains("SL-") { return .shilanLight }
-        // 点睛仪表：VTB_EF_ 广播前缀（小程序 utils/product.js）
+        // 点睛仪表：VTB_EF_ 广播前缀
         if upper.hasPrefix("VTB_EF_") { return .dianjingMeter }
         // 充电机：广播名带 CHARGER / 充电 字样（须在 BMS 之前判，避免 ANT 前缀抢占）
         if upper.contains("CHARGER") || trimmed.contains("充电") { return .charger }
         // 保护板：蚂蚁 ANT / 彦阳 YY
         if BMSBrand.detect(name: trimmed) != nil { return .bms }
-        // 灯具：产品目录确认制（速调试同款）——广播名能最长前缀命中速牛产品目录
-        // （catalog-seed.json 369 个前缀）才判为灯具。不能用 LampTransport.detect
+        // 灯具：产品目录确认制——广播名能最长前缀命中速牛产品目录
+        // （369 个前缀）才判为灯具。不能用 LampTransport.detect
         // 兜底判灯：它的 2760/旧认证分支会把任何 ≥7 位无空格名字瞎识别成灯具。
         // 目录未收录的设备仍可在扫描列表里手动按灯具打开。
         if !trimmed.contains(" "), LampCatalog.match(for: trimmed) != nil { return .lamp }
@@ -200,7 +200,7 @@ enum DeviceBLEError: LocalizedError {
     }
 }
 
-/// 蚂蚁 BMS 的三组通信通道，与小程序 bleChannelDiagnostics.js 一致
+/// 蚂蚁 BMS 的三组通信通道
 enum BMSChannel: String, CaseIterable, Identifiable {
     case ffe1
     case fff3fff4

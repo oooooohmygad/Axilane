@@ -1,8 +1,8 @@
 import SwiftUI
 
-/// 点睛仪表详情页（深色主题，对齐点睛小程序「表盘」页排版 2026-11-28）：
+/// 点睛仪表详情页（深色主题）：
 /// 近黑背景 + 2 列表盘圆卡网格 + 「使用中」徽标 + 底部「确定使用」按钮。
-/// 点按表盘 = 选中（单显单选 / 轮切多选），按底部按钮一次性下发（与小程序交互一致）；
+/// 点按表盘 = 选中（单显单选 / 轮切多选），按底部按钮一次性下发；
 /// 仪表配置（电量显示/时间格式/背光/能耗单位/磁控/轮切声音/续航阈值）
 /// 收进右上角齿轮按钮。
 struct DianjingDetailView: View {
@@ -15,12 +15,14 @@ struct DianjingDetailView: View {
     @State private var pendingStyle: String?
     /// 轮换时间草稿（stepper 改动防抖后随选中集一起下发）
     @State private var rotationTimeDraft = 0
-    /// 已向仪表声明过的显示方式（1 单显 / 2 轮切）
-    @State private var declaredMode: Int = 1
+    /// 已向仪表声明过的显示方式（对齐官方寄存器 7：1=轮切 / 2=单屏）
+    @State private var declaredMode: Int = 2
+    /// 是否处于轮切模式（寄存器语义 1=轮切）
+    private var isRotationMode: Bool { declaredMode == 1 }
 
     private var connected: Bool { ble.isConnected }
 
-    // 布局对齐点睛小程序（2 列网格 + 底部确定按钮），配色沿用 App 主题色
+    // 2 列网格 + 底部确定按钮，配色沿用 App 主题色
     private var pageBackground: Color { Theme.groupedBackground }
     private var cardBackground: Color { Theme.surface }
     private var textPrimary: Color { Theme.label }
@@ -105,22 +107,22 @@ struct DianjingDetailView: View {
                         .font(.system(size: 12, weight: .bold, design: .monospaced))
                         .foregroundStyle(textPrimary)
                 }
-                // 单屏/轮切：点按即下发显示方式（对齐小程序右上角下拉）
+                // 单屏/轮切：点按即下发显示方式
                 Menu {
                     Button("单屏显示") {
-                        declaredMode = 1
-                        applyModeSwitch(1)
-                    }
-                    Button("轮切显示") {
                         declaredMode = 2
                         applyModeSwitch(2)
                     }
+                    Button("轮切显示") {
+                        declaredMode = 1
+                        applyModeSwitch(1)
+                    }
                 } label: {
                     HStack(spacing: 5) {
-                        Image(systemName: declaredMode == 2
+                        Image(systemName: isRotationMode
                               ? "arrow.triangle.2.circlepath" : "circle.circle")
                             .font(.system(size: 12, weight: .bold))
-                        Text(declaredMode == 2 ? "轮切显示" : "单屏显示")
+                        Text(isRotationMode ? "轮切显示" : "单屏显示")
                             .font(.system(size: 13, weight: .bold))
                         Image(systemName: "chevron.down")
                             .font(.system(size: 10, weight: .bold))
@@ -136,7 +138,7 @@ struct DianjingDetailView: View {
                 .disabled(!connected)
             }
 
-            if declaredMode == 2 {
+            if isRotationMode {
                 HStack {
                     Text("轮换时间")
                         .font(.system(size: 13, weight: .semibold))
@@ -160,35 +162,33 @@ struct DianjingDetailView: View {
         }
     }
 
-    /// 单屏/轮切切换下发。单屏：寄存器 7 只带一个主题（当前选中/使用中的样式，
-    /// 之前把整份轮切列表带上去会导致单屏行为异常），再写寄存器 4 强制立即生效；
+    /// 单屏/轮切切换下发（mode 为寄存器 7 语义：1=轮切 / 2=单屏）。
+    /// 单屏：setDialStyle 内部先退轮切（寄存器 7 只带当前主题）再写寄存器 4 立即生效；
     /// 轮切：参与主题不足 2 个时自动补 A01/A02 兜底（单主题"轮切"看起来毫无反应）。
     private func applyModeSwitch(_ mode: Int) {
-        if mode == 1 {
+        if mode == 2 {
             let current = (pendingStyle ?? store.dialStyle).uppercased()
             let single = current.count >= 3 ? String(current.prefix(3)) : "A01"
             pendingStyle = nil
             Task {
-                await store.setAutoStyleSwitch(state: 1, time: max(5, rotationTimeDraft), styles: [single])
-                try? await Task.sleep(nanoseconds: 120_000_000)
                 await store.setDialStyle(single)
             }
             return
         }
-        if mode == 2, rotationSelection.count < 2 {
+        if rotationSelection.count < 2 {
             rotationSelection = ["A01", "A02"]
         }
         let styles = rotationSelection.isEmpty
             ? (store.autoStyleStyles.isEmpty ? ["A01"] : store.autoStyleStyles)
             : rotationSelection.sorted()
         Task {
-            await store.setAutoStyleSwitch(state: mode, time: max(5, rotationTimeDraft), styles: styles)
+            await store.enableAutoStyleRotation(time: max(5, rotationTimeDraft), styles: styles)
         }
     }
 
     // MARK: - 分组（混合 / 电池 / 里程 / 温度 / 胎压）
 
-    /// 样式分组与名称，真值来自点睛小程序 setting-style/style.js
+    /// 样式分组与名称
     private let styleGroups: [(name: String, styles: [(id: String, title: String)])] = [
         ("混合", [("A01", "样式1"), ("A02", "样式2"), ("A03", "样式3"), ("A04", "样式4")]),
         ("电池", [("B01", "单体电压信息"), ("B02", "电池完整信息"), ("B03", "电池实时健康")]),
@@ -241,12 +241,12 @@ struct DianjingDetailView: View {
 
     private func dialCard(_ style: (id: String, title: String)) -> some View {
         let inUse = isCurrentStyle(style.id)
-        let selected = declaredMode == 2
+        let selected = isRotationMode
             ? rotationSelection.contains(style.id)
             : (pendingStyle ?? store.dialStyle).uppercased().contains(style.id)
         return Button {
             guard connected else { return }
-            if declaredMode == 2 {
+            if isRotationMode {
                 if rotationSelection.contains(style.id) {
                     guard rotationSelection.count > 1 else { return }
                     rotationSelection.remove(style.id)
@@ -313,19 +313,17 @@ struct DianjingDetailView: View {
     private var confirmButton: some View {
         Button {
             guard connected else { return }
-            if declaredMode == 2 {
+            if isRotationMode {
                 Task {
-                    await store.setAutoStyleSwitch(
-                        state: 2, time: max(5, rotationTimeDraft),
+                    await store.enableAutoStyleRotation(
+                        time: max(5, rotationTimeDraft),
                         styles: rotationSelection.sorted())
                 }
             } else if let style = pendingStyle {
-                // 单屏：先写寄存器 7（单屏 + 该主题），再写寄存器 4 强制立即显示。
-                // 只写寄存器 4 实测仪表不切换（build 223 的回归）
+                // 单屏：setDialStyle 内部先写寄存器 7 退出轮切（单屏 + 该主题），
+                // 再写寄存器 4 强制立即显示。只写寄存器 4 实测仪表不切换（build 223 的回归）
                 pendingStyle = nil
                 Task {
-                    await store.setAutoStyleSwitch(state: 1, time: max(5, rotationTimeDraft), styles: [style])
-                    try? await Task.sleep(nanoseconds: 120_000_000)
                     await store.setDialStyle(style)
                 }
             }
@@ -345,18 +343,18 @@ struct DianjingDetailView: View {
     }
 
     private var buttonTitle: String {
-        declaredMode == 2 ? "保存轮切设置" : "确定使用"
+        isRotationMode ? "保存轮切设置" : "确定使用"
     }
 
     private var buttonEnabled: Bool {
         guard connected else { return false }
-        if declaredMode == 2 {
+        if isRotationMode {
             return !rotationSelection.isEmpty
         }
         return pendingStyle != nil || !store.dialStyle.isEmpty
     }
 
-    // MARK: - 表盘样式素材图（打包自点睛小程序 assets/meterStyle：A01…E01）
+    // MARK: - 表盘样式素材图（A01…E01）
 
     private func meterStyleImage(_ id: String) -> Image {
         if let ui = UIImage(named: id) {

@@ -10,8 +10,8 @@ struct SettingsView: View {
     @State private var showSigninDetail = false
     @State private var showDonate = false
     @State private var showUpdate = false
-    /// 调试模式：打开后全部模块的日志才写入文件（默认只留内存，零磁盘 I/O）
-    @State private var logDebug = MirrorLogStore.isDebugOn
+    /// 调试模式（全局）：开启后投屏/蓝牙等模块才写日志文件；右上角瓢虫图标直达
+    @ObservedObject private var debugMode = DebugModeStore.shared
     @StateObject private var signin = SigninStore()
     @StateObject private var profileStore = UserProfileStore()
 
@@ -19,7 +19,10 @@ struct SettingsView: View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 12) {
                 LargeTitle("我的") {
-                    appearanceMenu
+                    HStack(spacing: 10) {
+                        debugModeButton
+                        appearanceMenu
+                    }
                 }
                 .staggerIn(0)
 
@@ -70,7 +73,28 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 外观（右上角图标切换）
+    // MARK: - 调试模式 / 外观（右上角图标切换）
+
+    /// 调试模式：开启后投屏/蓝牙等模块才写日志文件；图标高亮表示已开
+    private var debugModeButton: some View {
+        Button {
+            let turningOn = !debugMode.isEnabled
+            debugMode.isEnabled.toggle()
+            MirrorLogStore.append(turningOn ? "调试模式已开启：全部日志开始落盘"
+                                            : "调试模式已关闭：全部日志停止落盘")
+        } label: {
+            Image(systemName: debugMode.isEnabled ? "ladybug.fill" : "ladybug")
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(debugMode.isEnabled ? .white : Theme.secondary)
+                .frame(width: 36, height: 36)
+                .background(
+                    debugMode.isEnabled ? Theme.brand : Theme.surfaceAlt,
+                    in: Circle()
+                )
+        }
+        .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
+        .accessibilityLabel(debugMode.isEnabled ? "调试模式已开" : "调试模式已关")
+    }
 
     /// 外观切换：右上角图标显示当前模式，点开菜单三选（跟随系统/浅色/深色）
     private var appearanceMenu: some View {
@@ -175,19 +199,21 @@ struct SettingsView: View {
 
                     Spacer(minLength: 6)
 
-                    Toggle("", isOn: $logDebug)
+                    Toggle("", isOn: Binding(
+                        get: { debugMode.isEnabled },
+                        set: { debugMode.isEnabled = $0 }
+                    ))
                         .labelsHidden()
                         .tint(Theme.brand)
                 }
 
-                Text("关闭时全部模块不写日志文件（内存保留最近 200 条，投屏页「运行日志」照常显示）。需要导出日志排查问题时再打开。")
+                Text("关闭时全部模块不写日志文件（投屏页「运行日志」也随调试模式显隐）。需要导出日志排查问题时再打开，或直接点右上角瓢虫图标。")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
             }
         }
-        .onChange(of: logDebug) { _, on in
-            MirrorLogStore.isDebugOn = on
+        .onChange(of: debugMode.isEnabled) { _, on in
             MirrorLogStore.append(on ? "调试模式已开启：全部日志开始落盘"
                                     : "调试模式已关闭：全部日志停止落盘")
         }
@@ -195,8 +221,6 @@ struct SettingsView: View {
 
     // MARK: - 账号
 
-    /// 主线程卡死报告入口：App 偶发「直接卡死」时，报告里有卡死时长和卡死前的事件环，
-    /// 复制全文反馈即可定位是哪个子系统堵住了主线程
     private var accountCard: some View {
         let profile = profileStore.profile
         return AppleCard {

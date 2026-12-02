@@ -472,7 +472,7 @@ struct RingProgress: View {
     }
 }
 
-/// 电量条：对齐小程序 en-bar。充电时绿色扫光 + 闪电图标脉冲。
+/// 电量条。充电时绿色扫光 + 闪电图标脉冲。
 struct ChargingBar: View {
     var progress: CGFloat
     var charging: Bool

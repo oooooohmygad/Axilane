@@ -149,7 +149,7 @@ struct ChargerStageSettings {
 
 // MARK: - 数据源
 
-/// 蚂蚁充电机数据源（协议 3.0.2，APK 内嵌协议表实锤）：
+/// 蚂蚁充电机数据源（协议 3.0.2）：
 /// - 轮询 func 01（148B 实时块，ack 11）
 /// - 设置块 func 02（电源/充电/校准/系统，ack 12）
 /// - 写参数 func 22（ack 42）· 密码 func 23（ack 43）· 控制 func 51（ack 61）
@@ -175,14 +175,12 @@ final class ChargerStore: ObservableObject {
     @Published private(set) var isReadingSettings = false
 
     /// 轮询间隔（秒）
-    @Published var pollInterval: TimeInterval = {
-        let stored = UserDefaults.standard.double(forKey: "device.charger.pollInterval")
-        return stored >= 0.5 ? stored : 1.0
-    }() {
+    @Published var pollInterval: TimeInterval = devicePollInterval(
+        key: "device.charger.pollInterval", default: 1.0
+    ) {
         didSet {
-            let clamped = min(max(pollInterval, 0.5), 10)
-            if clamped != pollInterval { pollInterval = clamped; return }
-            UserDefaults.standard.set(pollInterval, forKey: "device.charger.pollInterval")
+            let next = setDevicePollInterval(pollInterval, key: "device.charger.pollInterval")
+            if next != pollInterval { pollInterval = next }
         }
     }
     /// 自定义通讯地址（帧头第二字节），空串 = 默认 0xC1
@@ -193,7 +191,7 @@ final class ChargerStore: ObservableObject {
 
     private let decoder = ChargerFrameDecoder()
     private weak var ble: DeviceBLEManager?
-    private var pollTask: Task<Void, Never>?
+    private let pollLoop = DevicePollLoop()
     /// 待接收的设置块（发送顺序对应，ack 0x12 时按 key 归位）
     private var pendingSettingsBlocks: [ChargerSettingsBlock] = []
     /// 待写入的参数（ack 0x42 时提示结果）
@@ -218,26 +216,20 @@ final class ChargerStore: ObservableObject {
 
     func deactivate() {
         ble?.unregisterDataHandler("charger")
-        pollTask?.cancel()
-        pollTask = nil
+        pollLoop.stop()
         isPolling = false
     }
 
     func startPolling() {
-        pollTask?.cancel()
         isPolling = true
-        pollTask = Task { [weak self] in
-            guard let self else { return }
-            while !Task.isCancelled {
-                await self.pollOnce()
-                try? await Task.sleep(nanoseconds: UInt64(self.pollInterval * 1_000_000_000))
-            }
-        }
+        pollLoop.start(
+            interval: { [weak self] in self?.pollInterval ?? 1.0 },
+            tick: { [weak self] in await self?.pollOnce() }
+        )
     }
 
     func stopPolling() {
-        pollTask?.cancel()
-        pollTask = nil
+        pollLoop.stop()
         isPolling = false
     }
 
@@ -612,6 +604,8 @@ final class ChargerStore: ObservableObject {
     }
 
     private func appendLog(_ text: String) {
+        // 调试模式关闭时直接丢弃：高频日志的字符串格式化开销平时不发生
+        guard DebugModeStore.isLoggingEnabled else { return }
         logs.append(text)
         if logs.count > 60 { logs.removeFirst(logs.count - 60) }
     }

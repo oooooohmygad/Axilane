@@ -1,7 +1,7 @@
 import Foundation
 
 // MARK: - 点睛仪表寄存器协议
-// 对齐点睛小程序 utils/profile.js：帧头 0xAB / 帧尾 0xBA 的寄存器读写协议。
+// 帧头 0xAB / 帧尾 0xBA 的寄存器读写协议。
 // 广播名前缀 VTB_EF_，主服务 FF00（写 FF01 / 通知 FF02），OTA 服务 EE00（暂不接入）。
 // 帧结构：AB | target(1) | code(1) | lenLo | lenHi | content... | checksum | BA
 // checksum = (0xAB + target + code + lenLo + lenHi + Σcontent) & 0xFF
@@ -19,7 +19,7 @@ enum DianjingCommand: UInt8 {
     case readFailed = 5
 }
 
-/// 寄存器 ID（profile.js RegisterId 全表的业务子集）
+/// 寄存器 ID（协议全表的业务子集）
 enum DianjingRegister {
     static let language: UInt8 = 0
     /// 时间格式：1=24h 2=12h
@@ -28,15 +28,15 @@ enum DianjingRegister {
     static let backlight: UInt8 = 2
     /// 表盘样式：SET 3 字节 ASCII（A01~A04/B01~B03/C01/D01/E01）
     static let dialStyle: UInt8 = 4
-    /// 样式自动轮切：单屏/轮切 + 轮切时间 + 参与主题名（34 字节）
+    /// 样式自动轮切：state 1=轮切 / 2=单屏 + 轮切时间 + 参与主题名（34 字节）
     static let autoStyleSwitch: UInt8 = 7
-    /// 电量显示三选一：1=电量格 2=容量 3=电压
+    /// 电量显示三选一（EF_DISPLAY_OPTION）：1=电量格 2=容量 3=电压
     static let batteryDisplayMode: UInt8 = 6
     /// 磁控开关：1=开 2=关
     static let magneticSwitch: UInt8 = 8
     /// 轮切声音：1=开 2=关
     static let switchSound: UInt8 = 9
-    /// 续航里程更新阈值（1~100，小程序 basic 页输入框）
+    /// 续航里程更新阈值（1~100）
     static let socPercent: UInt8 = 10
     /// 能耗单位：1=Wh/km 2=Ah/km
     static let energyUnit: UInt8 = 11
@@ -44,18 +44,11 @@ enum DianjingRegister {
     static let versionMain: UInt8 = 29
     static let versionSub: UInt8 = 30
     static let subModuleBindState: UInt8 = 33
-    static let batterySetup: UInt8 = 96
     /// 直读电池信息：串数 + 满电电压
     static let batteryDirect: UInt8 = 97
     static let batteryConnState: UInt8 = 98
     static let speedCalibRatio: UInt8 = 113
     static let speedCalibState: UInt8 = 114
-    /// 零百测速启停：SET 1=开始 2=停止
-    static let speedTestControl: UInt8 = 128
-    /// 零百测速记录（29 字节）
-    static let speedTestRecord: UInt8 = 129
-    /// 调试页实时参数（17 字节，小程序 500ms 轮询）
-    static let debugParams: UInt8 = 193
     /// RSSI 信号（2 字节：[来源, 有符号信号值]）
     static let rssi: UInt8 = 194
     /// 清空单次行驶信息：SET 空 content
@@ -152,41 +145,9 @@ final class DianjingFrameDecoder {
     }
 }
 
-// MARK: - 数据字段解析（utils/util.js：全部小端，有符号按补码）
+// MARK: - 数据字段解析（全部小端，有符号按补码）
 
 extension DianjingProtocol {
-    /// 寄存器 193 调试页实时参数（17 字节），与 pages/debug/debugParams 解析一致
-    static func parseDebugParams(_ data: [UInt8]) -> DianjingDebugParams? {
-        guard data.count >= 17 else { return nil }
-        return DianjingDebugParams(
-            soc: Int(data[0]),
-            voltage: Double(u16(data, 1)) / 10.0,
-            remainingCapacity: Double(u16(data, 3)) / 10.0,
-            totalMileage: Double(u32(data, 5)) / 1000.0,
-            singleEnergy: Double(u32(data, 9)) / 1000.0,
-            enduranceMileage: Double(u32(data, 13)) / 1000.0
-        )
-    }
-
-    /// 寄存器 129 零百测速记录（29 字节），与 store/modules/speedtest.js 解析一致
-    static func parseSpeedTestRecord(_ data: [UInt8]) -> DianjingSpeedTest? {
-        guard data.count >= 29 else { return nil }
-        return DianjingSpeedTest(
-            zeroToFifty: Double(u32(data, 0)) / 100.0,
-            zeroToHundred: Double(u32(data, 4)) / 100.0,
-            maxSpeed: Int(u16(data, 8)),
-            dynamicPressureDiff: Double(u16(data, 10)) / 1000.0,
-            maxCurrent: Double(i16(data, 12)) / 10.0,
-            minVoltage: Double(u16(data, 14)) / 10.0,
-            staticVoltage: Double(u16(data, 16)) / 10.0,
-            maxPower: Double(i32(data, 18)) / 1000.0,
-            batteryCapacity: Double(u16(data, 22)) / 10.0,
-            seriesCount: Int(u16(data, 24)),
-            batterySoc: Int(data[26]),
-            gpsMaxSpeed: Int(u16(data, 27))
-        )
-    }
-
     /// 寄存器 97 直读电池信息（3 字节）：串数 + 满电电压 mV
     static func parseBatteryDirect(_ data: [UInt8]) -> (series: Int, fullVoltage: Double)? {
         guard data.count >= 3 else { return nil }
@@ -208,59 +169,8 @@ extension DianjingProtocol {
         UInt16(bytes[offset]) | (UInt16(bytes[offset + 1]) << 8)
     }
 
-    static func i16(_ bytes: [UInt8], _ offset: Int) -> Int16 {
-        Int16(bitPattern: u16(bytes, offset))
-    }
-
     static func u32(_ bytes: [UInt8], _ offset: Int) -> UInt32 {
         UInt32(u16(bytes, offset)) | (UInt32(u16(bytes, offset + 2)) << 16)
     }
-
-    static func i32(_ bytes: [UInt8], _ offset: Int) -> Int32 {
-        Int32(bitPattern: u32(bytes, offset))
-    }
 }
 
-// MARK: - 数据模型
-
-struct DianjingDebugParams: Equatable {
-    /// SOC %
-    var soc: Int
-    /// 电压 V
-    var voltage: Double
-    /// 剩余容量 Ah
-    var remainingCapacity: Double
-    /// 总里程 km
-    var totalMileage: Double
-    /// 单次电耗 kWh
-    var singleEnergy: Double
-    /// 续航里程 km
-    var enduranceMileage: Double
-}
-
-struct DianjingSpeedTest: Equatable {
-    /// 0-50 km/h 用时（秒）
-    var zeroToFifty: Double
-    /// 0-100 km/h 用时（秒）
-    var zeroToHundred: Double
-    /// 最高时速 km/h
-    var maxSpeed: Int
-    /// 动压差
-    var dynamicPressureDiff: Double
-    /// 最大电流 A（有符号）
-    var maxCurrent: Double
-    /// 最低电压 V
-    var minVoltage: Double
-    /// 静态电压 V
-    var staticVoltage: Double
-    /// 最大功率 W（有符号）
-    var maxPower: Double
-    /// 电池容量 Ah
-    var batteryCapacity: Double
-    /// 串数
-    var seriesCount: Int
-    /// SOC %
-    var batterySoc: Int
-    /// GPS 最高速 km/h
-    var gpsMaxSpeed: Int
-}

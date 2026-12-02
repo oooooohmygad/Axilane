@@ -7,7 +7,7 @@ import Foundation
 // MAC 查询: 6A A6 01 01 10 A0 03 06
 // 主控版本(XBMSCAN>=10): 6A A6 01 01 10 A0 10 55
 // 绑定查询: 6A A6 AA 66 15 00 09 00 00 00 00 00 00 01 00
-// 数据帧字段偏移对齐小程序 pages/index/index.js handleData。
+// 数据帧字段按固定偏移解析。
 
 enum ZxMeterCommand {
     static let realtime: UInt8 = 0x01
@@ -17,7 +17,7 @@ enum ZxMeterCommand {
     static let bms: UInt8 = 0x0A
 }
 
-/// 保护板 BMS 深层数据（cmd 0x0A 响应），字段偏移对齐小程序 pages/mine/mine.js parseBmsData
+/// 保护板 BMS 深层数据（cmd 0x0A 响应）
 struct ZxBmsData {
     var totalCapacity: Double = 0
     var chargeMosOn = false
@@ -79,7 +79,7 @@ struct ZxMeterSnapshot {
 }
 
 enum ZxMeterProtocol {
-    /// 车型码 → 名称（小程序 brands JSON + index.js 特判）
+    /// 车型码 → 名称
     static let carModels: [String: String] = [
         "01": "九号-ENMQF铅酸", "02": "九号-机械师1代", "03": "九号-老E100-300P",
         "04": "九号-E125 MK2/M5125/E150 MK2", "05": "九号-e150mk2-19kw", "06": "九号-E300P MK2",
@@ -135,7 +135,7 @@ enum ZxMeterProtocol {
     }
 
     static func bindQueryFrame() -> Data {
-        // 小程序 index.js goToUnbind 中的固定查询帧
+        // 解绑用的固定查询帧
         frame([0x6A, 0xA6, 0xAA, 0x66, 0x15, 0x00, 0x0A,
                0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x26, 0x04, 0x32, 0x01])
     }
@@ -167,7 +167,7 @@ enum ZxMeterProtocol {
                 let candidate = Array(buffer[0..<length])
                 let expect = crc(Array(candidate[0..<(length - 2)]))
                 let exact = candidate[length - 2] == expect[0] && candidate[length - 1] == expect[1]
-                // 部分固件 BMS 帧校验和的高字节差 1（对齐小程序 r - ((r>>8)-1) 容错）
+                // 部分固件 BMS 帧校验和的高字节差 1（r - ((r>>8)-1) 容错）
                 let r = UInt16(expect[0]) << 8 | UInt16(expect[1])
                 let variant = r &- ((r >> 8) &- 1)
                 let loose = candidate[length - 2] == UInt8(variant >> 8) && candidate[length - 1] == UInt8(variant & 0xFF)
@@ -220,7 +220,7 @@ enum ZxMeterProtocol {
         }
     }
 
-    /// 数据帧（命令 01）：字段偏移对齐小程序 handleData
+    /// 数据帧（命令 01）
     static func parseRealtime(_ t: [UInt8]) -> ZxMeterSnapshot {
         var snap = ZxMeterSnapshot()
         func ascii(_ range: Range<Int>) -> String {
@@ -281,14 +281,14 @@ enum ZxMeterProtocol {
         return slice.map { String(format: "%02X", $0) }.joined(separator: ":")
     }
 
-    /// BMS 数据帧（命令 0x0A）：字段偏移对齐小程序 parseBmsData；
-    /// 剩余容量字段（[98..<100]）仅 XBMS485 新固件存在，按小程序 XB4826>=910 判据启用。
+    /// BMS 数据帧（命令 0x0A）；
+    /// 剩余容量字段（[98..<100]）仅 XBMS485 新固件存在（XB4826 版本 >=910 才启用）。
     static func parseBMS(_ t: [UInt8], firmware: String, software: String, boardBound: Bool) -> ZxBmsData? {
         guard t.count >= 60 else { return nil }
         func u16(_ i: Int) -> Int { Int(t[i]) << 8 | Int(t[i + 1]) }
         func u32(_ i: Int) -> Int { (u16(i) << 16) | u16(i + 2) }
         func i32(_ i: Int) -> Int { let v = u32(i); return v > 2147483647 ? v - 4294967296 : v }
-        // 温度：i16，超界归 0（小程序同款钳制）
+        // 温度：i16，超界归 0
         func temp(_ i: Int) -> Int {
             var v = u16(i)
             if v > 32767 { v -= 65536 }

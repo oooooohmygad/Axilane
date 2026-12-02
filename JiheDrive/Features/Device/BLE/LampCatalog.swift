@@ -1,9 +1,9 @@
 import Foundation
 
-/// 速牛产品目录（速调试同款种子数据 catalog-seed.json，369 个产品）：
+/// 速牛产品目录（369 个产品）：
 /// 蓝牙广播名按「前缀匹配（含跳过前 2 位）取最长」命中产品，
 /// 产品名含 AE7/M5/FX/角度 时自动映射调试类型——与安卓版自动识别完全一致。
-/// 产品再经 productId 关联每产品独立的模式库（mode-library-seed.json）。
+/// 产品再经 productId 关联每产品独立的模式库。
 enum LampCatalog {
 
     struct Match {
@@ -34,8 +34,7 @@ enum LampCatalog {
         products = parsed
     }
 
-    /// 蓝牙广播名 → 产品（最长前缀匹配；规则对齐 Protocol.matchesProductPrefix：
-    /// name.hasPrefix(prefix) 或跳过前 2 位后 hasPrefix）
+    /// 蓝牙广播名 → 产品（最长前缀匹配：name.hasPrefix(prefix) 或跳过前 2 位后 hasPrefix）
     static func match(for bleName: String) -> Match? {
         loadIfNeeded()
         guard !bleName.isEmpty, !products.isEmpty else { return nil }
@@ -58,7 +57,7 @@ enum LampCatalog {
     }
 }
 
-// MARK: - 每产品模式库（mode-library-seed.json，15848 个模式 / 272 个产品）
+// MARK: - 每产品模式库（15848 个模式 / 272 个产品）
 
 /// 模式库中的一条模式：名称 / 模式号 / 所属分组，均来自云端按产品的真实数据
 struct LampLibraryMode: Identifiable {

@@ -191,7 +191,6 @@ struct DeviceTabView: View {
             pauseStores()
             return
         }
-        MainThreadHangMonitor.note("设备页→多连轮询（\(kinds.map(\.shortTitle).sorted().joined(separator: "/"))）")
 
         if kinds.contains(.bms) {
             bmsStore.attach(ble)
@@ -245,7 +244,6 @@ struct DeviceTabView: View {
 
     /// 停掉全部 Store 的轮询与回调（连接状态不动）；回到设备页由 syncListPolling 恢复
     private func pauseStores() {
-        MainThreadHangMonitor.note("设备页→停轮询/回调")
         bmsStore.stopPolling()
         headlightStore.deactivate()
         chargerStore.deactivate()
@@ -257,7 +255,6 @@ struct DeviceTabView: View {
 
     /// 清除全部蓝牙缓存并断开：BLE 记忆/扫描/日志 + 各设备 Store 缓存
     private func clearAllBleCaches() {
-        MainThreadHangMonitor.note("设备页→清除全部缓存并断开")
         ble.disconnectAndClearAll()
         bmsStore.clearCache()
         headlightStore.clearCache()
@@ -427,7 +424,7 @@ struct DeviceTabView: View {
         }
     }
 
-    /// 连接后的实时摘要格（对齐 ALong 参考样式：值大字 + 标签小字）
+    /// 连接后的实时摘要格（值大字 + 标签小字）
     private func deviceSummary(_ kind: DeviceKind) -> some View {
         switch kind {
         case .bms:
@@ -486,11 +483,10 @@ struct DeviceTabView: View {
                             color: Theme.orange)
             })
         case .lamp:
-            // 灯具：显示目录识别产品与模式库数量，点击卡片进详情调节
+            // 灯具：显示目录识别产品与模式库数量，点击卡片进详情调节（通道对用户无意义，不展示）
             return AnyView(HStack(spacing: 8) {
                 summaryTile(value: lampStore.catalogProductName ?? "通用 RGB", unit: "", label: "产品", color: Theme.brand)
                 summaryTile(value: "\(lampStore.libraryModes.count)", unit: "个", label: "模式库", color: Theme.teal)
-                summaryTile(value: lampStore.transport?.title ?? "--", unit: "", label: "通道", color: Theme.secondary)
             })
         case .dashcam:
             // 记录仪：电量 / 录像状态 / 实时画面帧率 / 直连地址

@@ -142,11 +142,12 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     }
 
     func log(_ text: String) {
+        // 调试模式关闭时不产生任何日志（内存/磁盘都不写），零格式化开销
+        guard DebugModeStore.isLoggingEnabled else { return }
         let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         let line = "\(stamp) \(text)"
-        // 埋点可任意线程；@Published 必须回主线程，否则与 SwiftUI AttributeGraph 交叉等锁会卡死
+        // @Published 必须回主线程，否则与 SwiftUI AttributeGraph 交叉等锁会卡死
         // （CarPlay 后台 scene-update 10s → 0x8BADF00D）
-        MainThreadHangMonitor.note("BLE \(text)")
         mutatePublished {
             self.logs.append(line)
             if self.logs.count > 80 { self.logs.removeFirst(self.logs.count - 80) }
@@ -243,30 +244,59 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     private func saveConnectionArchive() {
         // 合并而非重建：BMS 等设备掉线后，后续连任意一台设备都不能把它的记忆冲掉。
         // 只有显式「忘记」/「清除缓存」/同类换机才清对应档案。
+        //
+        // 必须从 sessionByKind 落档，不能读 connectedDevices：
+        // publishState() 把 connectedDevices 更新排到下一拍主线程，
+        // finishDiscovery / 订阅成功里立刻 save 时 connectedDevices 往往还是旧快照，
+        // 刚连上的保护板（尤其彦阳）会「连过一次却记不住」。
         var all = UserDefaults.standard.dictionary(forKey: Self.archiveKey) as? [String: [String: String]] ?? [:]
-        for (kind, device) in connectedDevices {
+        var firstLegacy: (kind: DeviceKind, id: UUID, name: String, brand: String, lamp: String)?
+        for (kind, session) in sessionByKind {
+            switch session.connectionState {
+            case .connected, .discovering, .connecting: break
+            default: continue
+            }
+            var device = session.device
             // 广播名偶尔晚到/为空（按 UUID 直连的回连路径尤其常见）：
             // 空名落档会让设备卡的「上次连接」永远显示不出来，这里用 CB 缓存的系统名兜底
-            let name = device.name.trimmingCharacters(in: .whitespaces).isEmpty
-                ? (cbPeripherals[device.id]?.name ?? "")
-                : device.name
+            let resolvedName: String = {
+                let trimmed = device.name.trimmingCharacters(in: .whitespaces)
+                if !trimmed.isEmpty { return trimmed }
+                return cbPeripherals[device.id]?.name
+                    ?? session.peripheral.name
+                    ?? ""
+            }()
+            if device.name.trimmingCharacters(in: .whitespaces).isEmpty, !resolvedName.isEmpty {
+                device.name = resolvedName
+                if kind == .bms, device.bmsBrand == nil {
+                    device.bmsBrand = BMSBrand.detect(name: resolvedName)
+                }
+                session.device = device
+            }
+            let brand = device.bmsBrand?.rawValue
+                ?? (kind == .bms ? BMSBrand.detect(name: resolvedName)?.rawValue : nil)
+                ?? ""
+            let lamp = device.lampTransport?.rawValue ?? ""
             all[kind.rawValue] = [
                 "id": device.id.uuidString,
-                "name": name,
+                "name": resolvedName,
                 "kind": device.kind.rawValue,
-                "brand": device.bmsBrand?.rawValue ?? "",
-                "lampTransport": device.lampTransport?.rawValue ?? "",
+                "brand": brand,
+                "lampTransport": lamp,
             ]
+            if firstLegacy == nil || kind == .bms {
+                firstLegacy = (kind, device.id, resolvedName, brand, lamp)
+            }
         }
         UserDefaults.standard.set(all, forKey: Self.archiveKey)
         // 兼容旧单档案
-        if let first = connectedDevices[.bms] ?? connectedDevices.values.first {
+        if let first = firstLegacy {
             UserDefaults.standard.set([
                 "id": first.id.uuidString,
                 "name": first.name,
                 "kind": first.kind.rawValue,
-                "brand": first.bmsBrand?.rawValue ?? "",
-                "lampTransport": first.lampTransport?.rawValue ?? "",
+                "brand": first.brand,
+                "lampTransport": first.lamp,
             ], forKey: "device.last.connection")
         }
     }
@@ -347,7 +377,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             }
             if isConnected(kind) { continue }
             let name = archive["name"] ?? ""
+            // 旧档可能 brand 为空（落档竞态 bug）：按名字再识别一次，避免彦阳被当成蚂蚁
             let brand = archive["brand"].flatMap { BMSBrand(rawValue: $0) }
+                ?? (kind == .bms ? BMSBrand.detect(name: name) : nil)
             let lampTransport = archive["lampTransport"].flatMap { LampTransport(rawValue: $0) }
                 ?? (kind == .lamp ? LampTransport.detect(name: name) : nil)
             let device = BLEDevice(id: id, name: name, rssi: 0, kind: kind, bmsBrand: brand, lampTransport: lampTransport)
@@ -570,9 +602,12 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         let preferredNotify: String
         switch kind {
         case .bms:
-            preferredNotify = (session.device.bmsBrand == .yanyang)
-                ? BMSBrand.yanyang.notifyID
-                : bmsChannel.notifyID
+            if let brand = session.device.bmsBrand {
+                // 各品牌固定通道优先；蚂蚁仍走用户可选通道
+                preferredNotify = brand == .ant ? bmsChannel.notifyID : brand.notifyID
+            } else {
+                preferredNotify = bmsChannel.notifyID
+            }
         case .shilanLight: preferredNotify = "FFF1"
         case .charger: preferredNotify = "FFE1"
         case .dianjingMeter: preferredNotify = "FF02"
@@ -643,8 +678,8 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         let preferred: String
         switch session.device.kind {
         case .bms:
-            if session.device.bmsBrand == .yanyang {
-                preferred = BMSBrand.yanyang.writeID
+            if let brand = session.device.bmsBrand, brand != .ant {
+                preferred = brand.writeID
             } else {
                 preferred = bmsChannel.writeID
             }

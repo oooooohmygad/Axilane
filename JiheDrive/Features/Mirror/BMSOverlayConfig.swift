@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// CarPlay 预览 / 投屏 BMS 叠画配置（对齐参考 App：开关 · 四角 · 尺寸 · 字段）。
+/// CarPlay 预览 / 投屏 BMS 叠画配置（开关 · 四角 · 尺寸 · 字段）。
 enum BMSOverlayConfig {
 
     enum Position: String, CaseIterable, Identifiable {
@@ -54,13 +54,12 @@ enum BMSOverlayConfig {
             case .large: return "放大"
             }
         }
-        /// 叠画卡片相对画布宽度的比例（2026-12-01 加大：仪表上不再小得看不清；
-        /// 字号随卡片宽度等比推导，预览/投屏两边比例一致）
+        /// 叠画卡片相对画布宽度的比例（收一档：电量横排后不再需要那么宽）
         var widthRatio: CGFloat {
             switch self {
-            case .compact: return 0.20
-            case .regular: return 0.26
-            case .large: return 0.34
+            case .compact: return 0.18
+            case .regular: return 0.22
+            case .large: return 0.28
             }
         }
     }

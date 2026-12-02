@@ -38,7 +38,7 @@ enum BMSProtocol {
         body.append(contentsOf: data)
         let crc = crc16(body)
         // 蚂蚁 BMS 帧虽然用标准 CRC16-Modbus 算法，但字节序是低字节在前
-        // （小程序实测帧 7EA1010000F55862AA55，标准 CRC=0x6258 → 写出 58 62）
+        // 实测帧 7EA1010000F55862AA55：标准 CRC=0x6258 → 写出 58 62
         let raw: [UInt8] = [0x7E] + body + [UInt8(crc & 0xFF), UInt8(crc >> 8), 0xAA, 0x55]
         return Data(raw)
     }
@@ -143,7 +143,7 @@ final class BMSFrameDecoder {
                 index += 1
                 continue
             }
-            // 帧内 CRC 低字节在前，设备/小程序都按此校验
+            // 帧内 CRC 低字节在前
             let expected = Int(buffer[index + 6 + length]) | (Int(buffer[index + 7 + length]) << 8)
             let crcRange = Array(buffer[index + 1...index + 5 + length])
             guard Int(BMSProtocol.crc16(crcRange)) == expected else {
@@ -169,6 +169,8 @@ final class BMSFrameDecoder {
 enum BMSBrand: String, CaseIterable, Identifiable {
     case ant
     case yanyang
+    case jikong
+    case jbd
 
     var id: String { rawValue }
 
@@ -176,6 +178,8 @@ enum BMSBrand: String, CaseIterable, Identifiable {
         switch self {
         case .ant: return "蚂蚁"
         case .yanyang: return "彦阳"
+        case .jikong: return "极空"
+        case .jbd: return "嘉佰达"
         }
     }
 
@@ -183,6 +187,8 @@ enum BMSBrand: String, CaseIterable, Identifiable {
         switch self {
         case .ant: return "ANT"
         case .yanyang: return "YY"
+        case .jikong: return "JK"
+        case .jbd: return "JBD"
         }
     }
 
@@ -191,18 +197,52 @@ enum BMSBrand: String, CaseIterable, Identifiable {
         switch self {
         case .ant: return "FFE1"
         case .yanyang: return "FFE2"
+        case .jikong: return "FFE1"
+        case .jbd: return "FF02"
         }
     }
 
-    var notifyID: String { "FFE1" }
+    /// 通知特征优先短 UUID（嘉佰达串口透传模块回落 FFE1）
+    var notifyID: String {
+        switch self {
+        case .ant: return "FFE1"
+        case .yanyang: return "FFE1"
+        case .jikong: return "FFE1"
+        case .jbd: return "FF01"
+        }
+    }
+
+    /// 嘉佰达短前缀（SP/DB 后须跟数字，避免误伤普通名字）
+    private static let jbdPattern: [String] = ["XIAOXIANG", "DP04S", "GJ-"]
 
     static func detect(name: String) -> BMSBrand? {
-        let upper = name.trimmingCharacters(in: .whitespacesAndNewlines).uppercased()
-        if upper.hasPrefix("YY") || upper.contains("YANYANG") || name.contains("彦阳") {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let upper = trimmed.uppercased()
+        // 彦阳名称别名：yy / yanyang / 彦阳 / yy-bms / yybms
+        if upper.hasPrefix("YY")
+            || upper.contains("YANYANG")
+            || upper.contains("YY-BMS")
+            || upper.contains("YYBMS")
+            || trimmed.contains("彦阳") {
             return .yanyang
         }
-        if upper.hasPrefix("ANT") || upper.contains("ANT-BMS") || name.contains("蚂蚁") {
+        if upper.hasPrefix("ANT") || upper.contains("ANT-BMS") || trimmed.contains("蚂蚁") {
             return .ant
+        }
+        // 极空：JK- / JK_ 前缀，裸 JK 不认避免误伤
+        if upper.hasPrefix("JK-") || upper.hasPrefix("JK_") || trimmed.contains("极空") {
+            return .jikong
+        }
+        // 嘉佰达：JBD / 小象 / 常见型号前缀
+        if upper.hasPrefix("JBD") || trimmed.contains("嘉佰达") || trimmed.contains("嘉百达") {
+            return .jbd
+        }
+        if jbdPattern.contains(where: { upper.hasPrefix($0) }) {
+            return .jbd
+        }
+        // AP2xS / SPxS / DBxS（后跟数字串），AP2[0-9]S 是嘉佰达 AP 系列命名
+        if let range = upper.range(of: #"^(AP2\dS|SP\d+|DB\d+)"#, options: .regularExpression) {
+            if range.lowerBound == upper.startIndex { return .jbd }
         }
         return nil
     }
@@ -267,6 +307,8 @@ struct BMSRealtime {
             }
         case .ant:
             return BMSProtocol.batteryStateText(state)
+        case .jikong, .jbd:
+            return balanceState > 0 ? "均衡中" : "静置"
         }
     }
 
@@ -316,7 +358,7 @@ private struct ByteReader {
 }
 
 extension BMSProtocol {
-    /// 解析 0x11 的 DATA 段，字段顺序与 bms_0x11_1.0.0.js 的顺序游标一致
+    /// 解析 0x11 的 DATA 段，字段顺序按协议游标依次读取
     static func parseRealtime(_ data: [UInt8]) -> BMSRealtime? {
         guard data.count >= 28 else { return nil }
         var reader = ByteReader(bytes: data)

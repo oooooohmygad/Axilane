@@ -10,7 +10,7 @@ import UIKit
 /// App 挂起死亡，表现恰为「RECORD 已接受但永远等不到视频」。
 /// 组成：playback + mixWithOthers 激活、8 kHz 静音循环播放、
 /// 2 秒看门狗、中断/路由/类别变化自愈、切前台自动复活。
-/// 锁屏存活完全依赖这里（画中画不会出现在锁屏上，参考 CarWithin BackgroundKeepAlive）。
+/// 锁屏存活完全依赖这里（画中画不会出现在锁屏上）。
 final class CPKeepAlive {
     static let shared = CPKeepAlive()
 
@@ -20,7 +20,7 @@ final class CPKeepAlive {
     private var observing = false
     private var running = false
     /// 是否已成功持有过音频会话：粘性标志，中断/路由抖动期间不会瞬间翻假。
-    /// 后台资格判定用它（对齐参考实现的 isRunning），避免一次抖动就把会话判死。
+    /// 后台资格判定用它（isRunning），避免一次抖动就把会话判死。
     private(set) var holdsSession = false
     /// 恢复次数：前 3 次逐条记日志，之后每 10 次记一条（防会话抖动刷屏）
     private var restarts = 0
@@ -90,7 +90,7 @@ final class CPKeepAlive {
     }
 
     /// 激活会话并确保静音播放器在跑。
-    /// 类别已是 playback 时不再整体重设（对齐 CarWithin：绝不改动 CarPlay 音频
+    /// 类别已是 playback 时不再整体重设（绝不改动 CarPlay 音频
     /// 或画中画已选定的会话配置），只补缺失的 mixWithOthers。
     private func play() -> Bool {
         let session = AVAudioSession.sharedInstance()

@@ -71,7 +71,7 @@ final class BlueBabeMeterStore: ObservableObject {
     }
 
     private weak var ble: DeviceBLEManager?
-    private var pollTask: Task<Void, Never>?
+    private let pollLoop = DevicePollLoop()
     private var rxBuffer: Data = Data()
     /// 写应答日志节流：轮询 400ms 一次，逐条记录会把 @Published logs 打成高频变更
     private var ackCount = 0
@@ -94,22 +94,19 @@ final class BlueBabeMeterStore: ObservableObject {
     }
 
     func startPolling() {
-        pollTask?.cancel()
         isPolling = true
-        pollTask = Task { [weak self] in
-            guard let self else { return }
-            var tick = 0
-            while !Task.isCancelled {
-                await self.pollOnce(readTable2: tick % 10 == 0)
+        var tick = 0
+        pollLoop.start(
+            interval: { 0.4 },
+            tick: { [weak self] in
+                await self?.pollOnce(readTable2: tick % 10 == 0)
                 tick += 1
-                try? await Task.sleep(nanoseconds: 400_000_000)
             }
-        }
+        )
     }
 
     func stopPolling() {
-        pollTask?.cancel()
-        pollTask = nil
+        pollLoop.stop()
         isPolling = false
     }
 
@@ -277,6 +274,8 @@ final class BlueBabeMeterStore: ObservableObject {
     }
 
     private func appendLog(_ text: String) {
+        // 调试模式关闭时直接丢弃：高频日志的字符串格式化开销平时不发生
+        guard DebugModeStore.isLoggingEnabled else { return }
         logs.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(text)")
         if logs.count > 40 { logs.removeFirst(logs.count - 40) }
     }
@@ -297,7 +296,7 @@ final class ZxMeterStore: ObservableObject {
     @Published private(set) var logs: [String] = []
 
     private weak var ble: DeviceBLEManager?
-    private var pollTask: Task<Void, Never>?
+    private let pollLoop = DevicePollLoop()
     private var rxBuffer: [UInt8] = []
     private var mcVersionChecked = false
     /// 未知命令日志节流（每秒轮询，逐条记录会让 @Published logs 高频变更）
@@ -320,20 +319,15 @@ final class ZxMeterStore: ObservableObject {
     }
 
     func startPolling() {
-        pollTask?.cancel()
         isPolling = true
-        pollTask = Task { [weak self] in
-            guard let self else { return }
-            while !Task.isCancelled {
-                await self.pollOnce()
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
-            }
-        }
+        pollLoop.start(
+            interval: { 1.0 },
+            tick: { [weak self] in await self?.pollOnce() }
+        )
     }
 
     func stopPolling() {
-        pollTask?.cancel()
-        pollTask = nil
+        pollLoop.stop()
         isPolling = false
     }
 
@@ -348,7 +342,7 @@ final class ZxMeterStore: ObservableObject {
         lastUnknownLogAt = Date.distantPast
     }
 
-    /// 固件是否支持 BMS 数据帧（小程序 isBMSVisible 判据：XBMS/TBMS 前缀）
+    /// 固件是否支持 BMS 数据帧（XBMS/TBMS 前缀判据）
     private var bmsSupported: Bool {
         let fw = snapshot?.firmwareVersion ?? ""
         return fw.hasPrefix("XBMS") || fw.hasPrefix("TBMS")
@@ -390,7 +384,7 @@ final class ZxMeterStore: ObservableObject {
                     }
                 }
             case ZxMeterCommand.bms:
-                // 响应头按小程序判据 [2]==01 [4]==10 [6]==0A 校验，不依赖 [5]==0xA0
+                // 响应头按 [2]==01 [4]==10 [6]==0A 校验，不依赖 [5]==0xA0
                 guard frame[2] == 0x01, frame[4] == 0x10, let snap = snapshot else { continue }
                 let boardBound = !snap.protectionBoard.isEmpty && snap.protectionBoard != "未绑定保护板"
                 if let parsed = ZxMeterProtocol.parseBMS(frame,
@@ -444,6 +438,8 @@ final class ZxMeterStore: ObservableObject {
     }
 
     private func appendLog(_ text: String) {
+        // 调试模式关闭时直接丢弃：高频日志的字符串格式化开销平时不发生
+        guard DebugModeStore.isLoggingEnabled else { return }
         logs.append("\(DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)) \(text)")
         if logs.count > 40 { logs.removeFirst(logs.count - 40) }
     }

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 电池详情：对齐小程序 battery.vue + 几何面板双源合并
+/// 电池详情：车辆 V2 / 几何面板双源合并
 /// V2 骨架（充电文案 / 功率 / 续航 / 在线）+ batteryInfo 覆盖 soc/电压/电流，本地采样电量曲线。
 struct BatterySheet: View {
     @EnvironmentObject private var model: AppModel

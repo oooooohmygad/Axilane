@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 蓝宝计量模块详情页：对齐小程序首页交互 ——
+/// 蓝宝计量模块详情页：
 /// 数据源状态条 + SOC 环 + 表1 实时网格 + 设备信息（表2）+ 设备设置（校准/清记录/重启）+ 匹配码。
 struct BlueBabeMeterDetailView: View {
     @EnvironmentObject private var ble: DeviceBLEManager

@@ -1,6 +1,6 @@
 ﻿import SwiftUI
 
-/// 车辆主视觉主题：默认透明 + 动态视频目录（与 Flutter vehicle_bg_theme 同源）
+/// 车辆主视觉主题：默认透明 + 动态视频目录
 struct VehicleTheme: Identifiable, Hashable {
     let id: String
     let name: String

@@ -126,7 +126,7 @@ final class CPVideoSurface: NSObject {
 }
 
 /// 画中画控制器 + 喂帧循环。手动启动需在用户手势调用栈里调用 start()。
-/// 退后台自动画中画对齐 CarWithin：不主动 startPictureInPicture（那会和系统
+/// 退后台自动画中画：不主动 startPictureInPicture（那会和系统
 /// Home 手势转场打架，实测失败率高），而是画面就绪后 setAutomatic(true)，
 /// 退后台只 awaitAutomaticStart() 标记等待，由系统从内联画面自动接管。
 final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlaybackDelegate {
@@ -140,7 +140,7 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
     private var feeding = false
     /// 合并令牌：主队列里已有待处理推帧时不再排队（去抖，速率跟随解码帧率）
     private var pushPending = false
-    /// 就绪观察（对齐 CarWithin CarPlayPictureInPicture：绝不阻塞等待）
+    /// 就绪观察（绝不阻塞等待）
     private var possibleObservation: NSKeyValueObservation?
     /// 手动启动等待系统放行中
     private var waitingForReadiness = false
@@ -185,7 +185,7 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
         DispatchQueue.main.async { [weak self] in self?.sourceMayBeReady() }
     }
 
-    // MARK: - 自动画中画（对齐 CarWithin）
+    // MARK: - 自动画中画
 
     /// 动态开关「回后台自动从内联画面切画中画」。开启前先备好音频会话——
     /// 没有播放类会话，系统转场时即使放行也会立刻回收。
@@ -253,7 +253,7 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
 
     /// 有解码画面后开启推帧（画中画就绪的前提）。
     /// 不用 CADisplayLink：回后台主线程 runloop 挂起、display link 停摆，画面冻结——
-    /// 改由转码器解码回调经 frameAvailable 推帧（GCD 主队列后台仍会执行，对齐 CarWithin）。
+    /// 改由转码器解码回调经 frameAvailable 推帧（GCD 主队列后台仍会执行）。
     func startFeed() {
         guard !feeding else { return }
         feeding = true

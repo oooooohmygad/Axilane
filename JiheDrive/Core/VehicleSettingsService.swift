@@ -32,7 +32,7 @@ struct VehicleSettingItem: Identifiable {
     let kind: VehicleSettingKind
     let readKeys: [String]
     var endpoint: VehicleSettingEndpoint = .property
-    /// 能力表 functionCode 别名（vehicleSet/items 过滤显隐用，与小程序 settingsSchema 同源）
+    /// 能力表 functionCode 别名（vehicleSet/items 过滤显隐用）
     var aliases: [String] = []
 
     var id: String { key }
@@ -421,9 +421,9 @@ enum VehicleSettingsService {
             response = try await putProperty("/v1.0/app/cfmotoserverapp/vehicleSet/propertyTwo/one",
                                              vin: vin, item: item, value: value)
         case .property:
-            // 常规设置先走 propertyOne（官方 App 抓包同款）；车端拒绝时
-            // 换 propertyTwo 重试一次再报错（小程序 setProperty 同款逻辑：
-            // 设置多为幂等赋值，两通道差别只是互斥联动校验强度）
+            // 常规设置先走 propertyOne；车端拒绝时
+            // 换 propertyTwo 重试一次再报错（设置多为幂等赋值，
+            // 两通道差别只是互斥联动校验强度）
             let onePath = "/v1.0/app/cfmotoserverapp/vehicleSet/propertyOne/one"
             let first = try await putProperty(onePath, vin: vin, item: item, value: value)
             let firstCode = responseCode(first)
@@ -462,7 +462,7 @@ enum VehicleSettingsService {
 
     /// 能力表：GET vehicleSet/items?homepageInvoke=1&vinNo=
     /// 返回 functionCode → 条目（isSupport / isSupportSetting / functionConfig），
-    /// 页面用它过滤这辆车不支持的设置项（与小程序 fetchSetItems 同源）。
+    /// 页面用它过滤这辆车不支持的设置项。
     /// 拉取失败返回空表（全部展示，不影响主数据渲染）。
     static func fetchCapabilities(vin: String) async -> [String: [String: Any]] {
         do {
@@ -565,7 +565,7 @@ final class VehicleSettingsStore: ObservableObject {
         loading = true
         error = nil
         defer { loading = false }
-        // 能力表并行拉（失败静默，不影响主数据渲染）——与小程序设置页一致
+        // 能力表并行拉（失败静默，不影响主数据渲染）
         async let capabilityTask = VehicleSettingsService.fetchCapabilities(vin: vin)
         do {
             raw = try await VehicleSettingsService.fetch(vin: vin)

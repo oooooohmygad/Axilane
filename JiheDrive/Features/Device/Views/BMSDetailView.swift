@@ -595,9 +595,6 @@ struct BMSDetailView: View {
                                            value: isPolling ? "进行中" : "已暂停",
                                            valueColor: isPolling ? Theme.green : Theme.secondary)
                                 if !source.isMeter {
-                                    StatusTile(icon: "dot.radiowaves.left.and.right", title: "通道状态",
-                                               value: bmsStore.channelStatus,
-                                               valueColor: channelOK ? Theme.green : Theme.orange)
                                     StatusTile(icon: "timer", title: "轮询间隔",
                                                value: String(format: "%.1f 秒", bmsStore.pollInterval))
                                 }
@@ -656,10 +653,6 @@ struct BMSDetailView: View {
             }
             .animation(.easeOut(duration: 0.2), value: copyToast)
         }
-    }
-
-    private var channelOK: Bool {
-        bmsStore.channelStatus.contains("正常") || bmsStore.channelStatus.contains("可用")
     }
 
     private func copyToPasteboard(_ text: String, fallback: String) {
@@ -747,7 +740,7 @@ struct BMSDetailView: View {
         }
     }
 
-    // MARK: - 设置弹窗（保护板：轮询间隔 / 通道）
+    // MARK: - 设置弹窗（保护板：轮询间隔）
 
     private var settingsSheet: some View {
         NavigationStack {
@@ -773,45 +766,6 @@ struct BMSDetailView: View {
                         }
                     }
 
-                    if bmsStore.brand == .ant {
-                        AppleCard(padding: 14) {
-                            VStack(alignment: .leading, spacing: 12) {
-                                Text("通信通道")
-                                    .font(Theme.headline)
-                                    .foregroundStyle(Theme.label)
-                                Picker("通信通道", selection: Binding(
-                                    get: { bmsStore.channel },
-                                    set: { newValue in
-                                        Task { try? await ble.selectBMSChannel(newValue) }
-                                    }
-                                )) {
-                                    ForEach(BMSChannel.allCases) { channel in
-                                        Text(channel.title).tag(channel)
-                                    }
-                                }
-                                .pickerStyle(.menu)
-                                HStack {
-                                    StatusPill(
-                                        text: bmsStore.channelStatus,
-                                        color: channelOK ? .green : .orange
-                                    )
-                                    Spacer()
-                                    Button {
-                                        Task { await bmsStore.diagnoseChannels() }
-                                    } label: {
-                                        Label("通道检测", systemImage: "waveform.path.ecg")
-                                            .font(Theme.footnote)
-                                    }
-                                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
-                                }
-                            }
-                        }
-                    }
-
-                    Text("彦阳保护板固定使用 FFE1/FFE2 通道，无需通道诊断。")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.tertiary)
-                        .padding(.horizontal, 4)
                 }
                 .padding(.horizontal, 20)
                 .padding(.vertical, 12)

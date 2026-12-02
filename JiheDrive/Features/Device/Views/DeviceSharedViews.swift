@@ -106,7 +106,7 @@ struct ConnectionBannerTile: View {
     }
 }
 
-/// 带图标的指标卡（对齐 Flutter 版 BmsPanel 的 DeviceMetricCard）：
+/// 带图标的指标卡：
 /// 标题行 = 15pt 图标 + 12pt 标题；数值 19pt 加粗，单位同色小字。
 struct MetricCard: View {
     let icon: String

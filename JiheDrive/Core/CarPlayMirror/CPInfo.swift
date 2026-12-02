@@ -48,11 +48,13 @@ enum CPInfo {
         static func `default`(deviceID: String) -> Configuration {
             // 画面参数来自设置（CPDisplayConfig）：默认 720P 档 × 仪表 32:15 比例（投极核满屏）；
             // 物理宽度决定 CarPlay 主屏图标大小（mm 越大图标越小）
-            Configuration(name: "JiheDrive", deviceID: deviceID,
+            Configuration(name: "极核智行", deviceID: deviceID,
                           width: CPDisplayConfig.width, height: CPDisplayConfig.height,
                           maxFPS: CPDisplayConfig.sanitizedFPS,
                           widthPhysicalMM: CPDisplayConfig.widthPhysicalMM)
         }
+        /// 多尺寸图标（CarPlay 会挑合适的）；优先于单张 oemIconPNG
+        var oemIconSet: [Data] = []
     }
 
     static func build(_ config: Configuration) -> [String: Any] {
@@ -96,7 +98,7 @@ enum CPInfo {
             "features": NSNumber(value: features(audio: false)),
             "statusFlags": 4,
             "model": "JiheDrive1,1",
-            "manufacturer": "JiheDrive",
+            "manufacturer": "极核智行",
             "deviceID": config.deviceID,
             "bluetoothIDs": [config.deviceID],
             "name": config.name,
@@ -108,22 +110,58 @@ enum CPInfo {
             "displays": [display],
             "hidDevices": hidDevices,
         ]
-        if let icon = config.oemIconPNG, let size = vehicleButtonSize(in: icon) {
+        let iconEntries = oemIconEntries(for: config)
+        if !iconEntries.isEmpty {
             info["oemIconVisible"] = true
             info["oemIconLabel"] = config.oemIconLabel
-            info["oemIcons"] = [["imageData": icon, "widthPixels": size,
-                                 "heightPixels": size, "prerendered": true]]
+            info["oemIcons"] = iconEntries
         }
         return info
     }
 
-    /// 从 PNG IHDR 读边长；只接受边长 1–192 的正方形，否则视为无效图标。
+    /// 组装 oemIcons：多尺寸优先，兼容单张；尺寸解析失败的条目丢弃。
+    private static func oemIconEntries(for config: Configuration) -> [[String: Any]] {
+        var sources = config.oemIconSet
+        if let single = config.oemIconPNG { sources.append(single) }
+        var seen = Set<Int>()
+        var entries: [[String: Any]] = []
+        for png in sources {
+            guard let size = vehicleButtonSize(in: png), !seen.contains(size) else { continue }
+            seen.insert(size)
+            entries.append([
+                "imageData": png,
+                "widthPixels": size,
+                "heightPixels": size,
+                "prerendered": true,
+            ])
+        }
+        return entries
+    }
+
+    /// 从 PNG 数据块里扫描 IHDR 读边长（兼容 CgBI 块插在签名后的情况，
+    /// UIImage.pngData() 的产物即是——固定偏移解析会把 CgBI 当 IHDR 读错尺寸，
+    /// 导致 oemIcons 永远为空、CarPlay 主屏不显示图标和名称）；只接受 1–192 正方形。
     static func vehicleButtonSize(in png: Data) -> Int? {
-        let bytes = [UInt8](png.prefix(24))
-        guard bytes.count == 24, bytes[0] == 0x89, bytes[1] == 0x50 else { return nil }
-        let width = bytes[16..<20].reduce(0) { $0 << 8 | Int($1) }
-        let height = bytes[20..<24].reduce(0) { $0 << 8 | Int($1) }
-        return width == height && (1...192).contains(width) ? width : nil
+        let bytes = [UInt8](png)
+        guard bytes.count >= 24, bytes[0] == 0x89, bytes[1] == 0x50 else { return nil }
+        var offset = 8
+        while offset + 8 <= bytes.count {
+            let length = bytes[offset..<(offset + 4)].reduce(0) { $0 << 8 | Int($1) }
+            let typeStart = offset + 4
+            guard typeStart + 4 <= bytes.count else { return nil }
+            let type = String(bytes: bytes[typeStart..<(typeStart + 4)], encoding: .ascii) ?? ""
+            let dataStart = offset + 8
+            if type == "IHDR", length >= 8, dataStart + 8 <= bytes.count {
+                let width = bytes[dataStart..<(dataStart + 4)].reduce(0) { $0 << 8 | Int($1) }
+                let height = bytes[(dataStart + 4)..<(dataStart + 8)].reduce(0) { $0 << 8 | Int($1) }
+                return width == height && (1...192).contains(width) ? width : nil
+            }
+            // length + type(4) + crc(4)
+            let next = offset + 8 + length + 4
+            if next <= offset { return nil }
+            offset = next
+        }
+        return nil
     }
 
     private static func hidDevice(_ uuid: String, name: String, descriptor: Data) -> [String: Any] {

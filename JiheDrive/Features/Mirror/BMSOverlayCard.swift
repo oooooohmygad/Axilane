@@ -2,11 +2,10 @@ import SwiftUI
 import UIKit
 import CoreImage
 
-/// 预览 / 全屏上的 BMS 叠画卡片（玻璃 HUD）。
+/// 预览 / 全屏上的 BMS 叠画卡片（紧凑 HUD）。
 ///
-/// 2026-12-01 重做：所有字号/间距都按卡片实际宽度等比推导（cardWidth 驱动），
-/// 预览层与烧录渲染共用同一套比例 —— 预览里多大，投到仪表上就多大（所见即所得），
-/// 修复旧版「预览用固定字号、烧录用固定逻辑宽」导致的两边比例对不上的问题。
+/// 布局：状态+电量横排 → 细电量条 → 指标单行。电量不再占半张卡片，
+/// 字号/间距按 cardWidth 等比推导，预览与烧录所见即所得。
 struct BMSOverlayCard: View {
     let realtime: BMSRealtime?
     let connected: Bool
@@ -37,81 +36,83 @@ struct BMSOverlayCard: View {
         return Color(hex: 0x22C55E)
     }
 
-    // MARK: 等比字号（相对卡片宽度）
+    // MARK: 等比字号（相对卡片宽度）——电量刻意收小，避免盖住车机画面
 
-    private var flowSize: CGFloat { cardWidth * 0.085 }
-    private var valueSize: CGFloat { cardWidth * 0.175 }
-    private var unitSize: CGFloat { cardWidth * 0.095 }
-    private var metricSize: CGFloat { cardWidth * 0.082 }
-    private var hPadding: CGFloat { cardWidth * 0.075 }
-    private var vPadding: CGFloat { cardWidth * 0.062 }
-    private var barHeight: CGFloat { max(3, cardWidth * 0.02) }
+    private var flowSize: CGFloat { cardWidth * 0.078 }
+    private var valueSize: CGFloat { cardWidth * 0.118 }
+    private var unitSize: CGFloat { cardWidth * 0.068 }
+    private var metricSize: CGFloat { cardWidth * 0.068 }
+    private var hPadding: CGFloat { cardWidth * 0.070 }
+    private var vPadding: CGFloat { cardWidth * 0.048 }
+    private var barHeight: CGFloat { max(2.5, cardWidth * 0.014) }
+    private var showSOC: Bool { fields.contains(.soc) }
 
     var body: some View {
-        VStack(alignment: .center, spacing: cardWidth * 0.045) {
-            // 状态行：状态灯 + 充/放/均衡标签，一眼读出当前流向
-            HStack(spacing: cardWidth * 0.035) {
-                Circle()
-                    .fill(accent)
-                    .frame(width: flowSize * 0.55, height: flowSize * 0.55)
-                    .shadow(color: accent.opacity(0.8), radius: flowSize * 0.35)
-                Text(connected ? flow : "未连接")
-                    .font(.system(size: flowSize, weight: .bold, design: .rounded))
-                    .foregroundStyle(connected ? Color.white.opacity(0.9) : Color.white.opacity(0.45))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-
-            // 主视觉：SOC 大数字
-            HStack(alignment: .firstTextBaseline, spacing: cardWidth * 0.015) {
-                Text(connected ? "\(realtime?.soc ?? 0)" : "--")
-                    .font(.system(size: valueSize, weight: .heavy, design: .rounded))
-                    .monospacedDigit()
-                    .foregroundStyle(.white)
-                Text("%")
-                    .font(.system(size: unitSize, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white.opacity(0.55))
-            }
-
-            // SOC 电量条：渐变随电量变色，隔一米也能读出余量
-            Capsule()
-                .fill(Color.white.opacity(0.14))
-                .overlay(alignment: .leading) {
-                    GeometryReader { geo in
-                        Capsule()
-                            .fill(LinearGradient(
-                                colors: [socBarColor.opacity(0.95), socBarColor.opacity(0.55)],
-                                startPoint: .leading, endPoint: .trailing))
-                            .frame(width: max(0, geo.size.width * min(max(Double(connected ? (realtime?.soc ?? 0) : 0), 0), 100) / 100))
-                            .animation(.easeOut(duration: 0.3), value: connected ? (realtime?.soc ?? 0) : 0)
+        VStack(alignment: .leading, spacing: cardWidth * 0.032) {
+            // 顶行：状态灯+标签 ｜ 电量（横排，电量不再独霸竖向空间）
+            HStack(alignment: .firstTextBaseline, spacing: cardWidth * 0.03) {
+                HStack(spacing: cardWidth * 0.028) {
+                    Circle()
+                        .fill(accent)
+                        .frame(width: flowSize * 0.52, height: flowSize * 0.52)
+                        .shadow(color: accent.opacity(0.7), radius: flowSize * 0.28)
+                    Text(connected ? flow : "未连接")
+                        .font(.system(size: flowSize, weight: .semibold, design: .rounded))
+                        .foregroundStyle(connected ? Color.white.opacity(0.88) : Color.white.opacity(0.42))
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 4)
+                if showSOC {
+                    HStack(alignment: .firstTextBaseline, spacing: cardWidth * 0.01) {
+                        Text(connected ? "\(realtime?.soc ?? 0)" : "--")
+                            .font(.system(size: valueSize, weight: .bold, design: .rounded))
+                            .monospacedDigit()
+                            .foregroundStyle(.white)
+                        Text("%")
+                            .font(.system(size: unitSize, weight: .semibold, design: .rounded))
+                            .foregroundStyle(.white.opacity(0.5))
                     }
                 }
-                .frame(height: barHeight)
-                .padding(.horizontal, hPadding * 0.35)
+            }
+
+            if showSOC {
+                Capsule()
+                    .fill(Color.white.opacity(0.12))
+                    .overlay(alignment: .leading) {
+                        GeometryReader { geo in
+                            Capsule()
+                                .fill(LinearGradient(
+                                    colors: [socBarColor.opacity(0.9), socBarColor.opacity(0.5)],
+                                    startPoint: .leading, endPoint: .trailing))
+                                .frame(width: max(0, geo.size.width * min(max(Double(connected ? (realtime?.soc ?? 0) : 0), 0), 100) / 100))
+                                .animation(.easeOut(duration: 0.3), value: connected ? (realtime?.soc ?? 0) : 0)
+                        }
+                    }
+                    .frame(height: barHeight)
+            }
 
             if metricsLineVisible {
                 Text(metricsLine)
                     .font(.system(size: metricSize, weight: .semibold, design: .rounded))
                     .monospacedDigit()
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.85))
-                    .lineLimit(2)
-                    .minimumScaleFactor(0.75)
+                    .foregroundStyle(.white.opacity(0.82))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
             }
             if footerVisible {
                 Text(footerLine)
-                    .font(.system(size: metricSize * 0.88, weight: .medium))
+                    .font(.system(size: metricSize * 0.9, weight: .medium))
                     .monospacedDigit()
-                    .multilineTextAlignment(.center)
-                    .foregroundStyle(.white.opacity(0.55))
+                    .foregroundStyle(.white.opacity(0.5))
                     .lineLimit(1)
-                    .minimumScaleFactor(0.85)
+                    .minimumScaleFactor(0.8)
             }
         }
         .padding(.horizontal, hPadding)
         .padding(.vertical, vPadding)
         .background {
-            let radius: CGFloat = compactChrome ? 12 : 14
+            let radius: CGFloat = compactChrome ? 11 : 13
             RoundedRectangle(cornerRadius: radius, style: .continuous)
                 // 投屏烧录用实色渐变（ImageRenderer 对 material 常渲成灰块），透明度可调少遮挡；
                 // 预览路径保留 ultraThinMaterial 玻璃观感
@@ -123,18 +124,18 @@ struct BMSOverlayCard: View {
                       : AnyShapeStyle(.ultraThinMaterial.opacity(0.72)))
                 .overlay(
                     RoundedRectangle(cornerRadius: radius, style: .continuous)
-                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 0.8)
+                        .strokeBorder(Color.white.opacity(0.14), lineWidth: 0.7)
                 )
-                .overlay(alignment: .top) {
-                    // 顶部状态色细线：充/放/均衡一眼可辨，也让卡片不再死板
-                    LinearGradient(
-                        colors: [accent.opacity(0), accent.opacity(0.6), accent.opacity(0)],
-                        startPoint: .leading, endPoint: .trailing)
-                        .frame(height: 1.4)
-                        .padding(.horizontal, 16)
+                .overlay(alignment: .leading) {
+                    // 左侧状态色竖条：比顶部横线更克制，也不抢电量条
+                    Capsule()
+                        .fill(accent.opacity(0.85))
+                        .frame(width: 2.5)
+                        .padding(.vertical, vPadding * 0.55)
+                        .padding(.leading, 3)
                 }
-                .shadow(color: accent.opacity(compactChrome ? 0.20 : 0.25),
-                        radius: compactChrome ? 6 : 9, y: 2)
+                .shadow(color: accent.opacity(compactChrome ? 0.16 : 0.22),
+                        radius: compactChrome ? 5 : 8, y: 2)
         }
     }
 
@@ -226,10 +227,10 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         startAutoRefresh()
     }
 
-    /// 主线程 1s 一拍：数据源直接读 BMSStore.shared（投屏保活下持续轮询），
-    /// 渲染仍受 0.8s 节流 + key 去重，静止时零开销
+    /// 主线程 0.5s 一拍：数据源直接读 BMSStore.shared（投屏保活下持续轮询），
+    /// 渲染仍受节流 + key 去重，静止时零开销
     private func startAutoRefresh() {
-        let timer = Timer(timeInterval: 1.0, repeats: true) { [weak self] _ in
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
             Task { @MainActor in self?.autoRefresh() }
         }
         RunLoop.main.add(timer, forMode: .common)
@@ -308,7 +309,7 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         lock.lock()
         let hasCache = lockedSnapshot != nil
         lock.unlock()
-        let throttle = Self.isAppBackground ? 3.0 : 0.8
+        let throttle = Self.isAppBackground ? 2.5 : 0.4
         if key == cachedKey, hasCache, now - lastRender < throttle {
             return
         }
@@ -427,8 +428,8 @@ struct BMSDraggableOverlay: View {
         let rawX = center.x * canvas.width + dragOffset.width
         let rawY = center.y * canvas.height + dragOffset.height
         let x = min(max(rawX, halfW), canvas.width - halfW)
-        // 纵向徽章估高（含 padding，保守取宽的 0.72），避免拖拽时卡片越出黑框
-        let halfH = (cardWidth * 0.72) / 2
+        // 纵向估高：紧凑横排布局约 0.48 倍宽，留一点余量防拖出黑框
+        let halfH = (cardWidth * 0.52) / 2
         let y = min(max(rawY, halfH), canvas.height - halfH)
         return BMSOverlayCard(
             realtime: realtime,

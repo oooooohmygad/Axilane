@@ -3,7 +3,7 @@ import UIKit
 import Network
 
 /// 极核仪表 PXC 投屏会话。
-/// 并发模型对齐 xmz28/CarWithin 的 PxcConnection / TailingConnection：
+/// 并发模型：
 /// 1) 回连接受与逐条连接服务跑在全局并发队列，绝不与会话等待共用一条串行队列；
 /// 2) 所有跨线程共享状态由一把 NSCondition 保护，状态变更一律 broadcast；
 /// 3) 等协商用 condition.wait(until:)（自动放锁），退出循环后再 checkLocked 复检，
@@ -283,7 +283,7 @@ final class ZeehoMirrorLink {
 
             currentState = .announcing
 
-            // 对齐参考实现 TailingConnection.start()：只发一次探测，
+            // 只发一次探测，
             // phoneType=iOS + 自家包名（Bundle.main.bundleIdentifier），直连仪表 10930。
             // 不再做 mDNS 4 秒发现、4 组包名试探、/24 全段扫描——这些是早期猜测，
             // 实测自家包名 12ms 即通过，其余分支只会拖慢握手。
@@ -325,7 +325,7 @@ final class ZeehoMirrorLink {
             currentState = .negotiating
             log("仪表已接受请求，等待其回连与协商…")
 
-            // CarWithin 式等待：wait(until:) 会释放锁，让回连/身份/开流回调能进来写状态并 broadcast
+            // 等待方式：wait(until:) 会释放锁，让回连/身份/开流回调能进来写状态并 broadcast
             let deadline = Date().addingTimeInterval(20)
             condition.lock()
             while !closed && failure == nil && (signedHUID == nil || videoChannel == nil || !mediaStarted) {
@@ -434,7 +434,7 @@ final class ZeehoMirrorLink {
             condition.unlock()
             handleAuxiliary(channel, port: port)
         default:
-            // 对齐参考实现：视频口回连只保存 channel，绝不启动读取循环。
+            // 视频口回连只保存 channel，绝不启动读取循环。
             // 0x72 由喂帧任务在同一条通道上同步读、随即回帧；这里若另起读者会抢帧，
             // 导致喂帧任务永远看不到 0x72、仪表 10 秒无画面后断链。
             if videoChannel == nil {
@@ -713,7 +713,7 @@ final class ZeehoMirrorLink {
 
     // MARK: - 视频发送
 
-    /// 对齐参考实现 readFrameRequest()：喂帧任务直接在视频通道同步读 0x72 空帧，
+    /// 喂帧任务直接在视频通道同步读 0x72 空帧，
     /// 读到即回一帧，全程同一任务，不与任何其他读者竞争这条通道。
     /// 返回 nil 表示会话已关闭或通道超时，上层据此退出。
     func waitForFrameRequest(timeout: TimeInterval = 5) -> Bool {

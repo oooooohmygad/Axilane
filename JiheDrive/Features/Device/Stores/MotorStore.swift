@@ -86,7 +86,7 @@ final class MotorStore: ObservableObject {
         let frame = MotorProtocol.frame(command)
         appendLog("发送 \(frame.hexString)")
         do {
-            // 对齐小程序 writeBLECharacteristicValue：带响应写入。
+            // 带响应写入。
             // 此前默认 writeWithoutResponse，部分电机固件会静默丢帧 → 「指令无应答」。
             try await ble.write(frame, kind: .shilanLight, useResponse: true)
             if moving {
@@ -157,7 +157,7 @@ final class MotorStore: ObservableObject {
                 retryCount = 0
                 status = "参数已读取"
             case .paramsInvalid:
-                // 设备参数存储损坏/未初始化（如限位 0–241），官方小程序同样判「需要初始化」
+                // 设备参数存储损坏/未初始化（如限位 0–241），官方同样判「需要初始化」
                 retryCount = 0
                 status = "设备参数未初始化（限位异常），到右上角设置里点一次车型预设即可恢复"
             case .unknown(let code):
@@ -250,6 +250,8 @@ final class MotorStore: ObservableObject {
     }
 
     private func appendLog(_ text: String) {
+        // 调试模式关闭时直接丢弃：高频日志的字符串格式化开销平时不发生
+        guard DebugModeStore.isLoggingEnabled else { return }
         logs.append(text)
         if logs.count > 40 { logs.removeFirst(logs.count - 40) }
     }

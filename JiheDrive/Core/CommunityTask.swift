@@ -1,6 +1,6 @@
 import Foundation
 
-/// 社区任务：发帖 → 点赞 → 分享 → 删帖（对齐小程序 communityTask.js）
+/// 社区任务：发帖 → 点赞 → 分享 → 删帖
 /// 发帖只允许手动点一次；今日已发过就不再 create。
 enum CommunityTask {
     private static let base = "/v1.0/social/cfmotoserversocial"

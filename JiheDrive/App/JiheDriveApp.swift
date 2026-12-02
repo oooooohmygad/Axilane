@@ -3,14 +3,11 @@ import UserNotifications
 
 @main
 struct JiheDriveApp: App {
-    @Environment(\.scenePhase) private var scenePhase
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
         ResourceCache.bootstrap()
         UNUserNotificationCenter.current().delegate = NotificationGate.shared
-        // 主线程卡死监测：卡死时自动把时长+事件环写入 Documents/hang_report.log
-        MainThreadHangMonitor.shared.start()
         // 崩溃留痕：异常退出写 crash-report.txt，下次启动并入投屏日志
         MirrorCrashCatcher.install()
     }
@@ -18,9 +15,6 @@ struct JiheDriveApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
-                .onChange(of: scenePhase) { _, phase in
-                    MainThreadHangMonitor.note("场景→\(phase)")
-                }
         }
     }
 }

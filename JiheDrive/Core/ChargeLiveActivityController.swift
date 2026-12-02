@@ -3,6 +3,9 @@ import ActivityKit
 
 #if !WIDGET_EXTENSION
 enum ChargeLiveActivityController {
+    /// 去重：SOC/功率等关键字段没变就不推 ActivityKit，加快节拍后避免被系统限流
+    private static var lastPushKey = ""
+
     static func sync(vehicle: Vehicle, battery: BatteryInfo?) {
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { return }
 
@@ -45,13 +48,20 @@ enum ChargeLiveActivityController {
         }
         let existing = Activity<ChargeActivityAttributes>.activities.filter { $0.attributes.vin == vin }
         if charging {
+            let ampsKey = Int((liveBattery?.current ?? 0) * 10)
+            let powerKey = Int(powerWatts ?? 0)
+            let pushKey = "\(vin)|\(soc)|\(range)|\(eta)|\(ampsKey)|\(powerKey)|\(charging)"
             if let activity = existing.first {
+                guard pushKey != lastPushKey else { return }
+                lastPushKey = pushKey
                 Task { await activity.update(content) }
             } else {
+                lastPushKey = pushKey
                 let attributes = ChargeActivityAttributes(vin: vin)
                 _ = try? Activity.request(attributes: attributes, content: content, pushType: nil)
             }
         } else {
+            lastPushKey = ""
             for activity in Activity<ChargeActivityAttributes>.activities {
                 Task { await activity.end(nil, dismissalPolicy: .immediate) }
             }

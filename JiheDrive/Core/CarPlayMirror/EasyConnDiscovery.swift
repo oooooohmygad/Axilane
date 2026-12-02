@@ -1,7 +1,7 @@
 import Foundation
 import Darwin
 
-/// 仪表 EasyConn mDNS 发现（对齐 xmz28/CarWithin EasyConnDiscovery.swift）：
+/// 仪表 EasyConn mDNS 发现：
 /// 新固件仪表会在本地网络广播 `_EasyConn._tcp` 服务，TXT 记录的 `packagename`
 /// 就是投屏白名单包名，服务端口即 10930 探测口。
 /// 探测帧的 packageName 直接用它，不再猜包名。

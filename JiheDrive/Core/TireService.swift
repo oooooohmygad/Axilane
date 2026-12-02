@@ -55,7 +55,7 @@ enum TireService {
                     reading.rearBar = pressure
                     reading.rearTemp = temperature
                 } else {
-                    // 小程序兜底：非 1/2 位号时按出现顺序填前/后轮
+                    // 兜底：非 1/2 位号时按出现顺序填前/后轮
                     unordered.append((pressure, temperature))
                 }
 
@@ -114,7 +114,7 @@ enum TireService {
         return nil
     }
 
-    /// 0 / 负值不当作有效胎压（对齐小程序 firstNum）
+    /// 0 / 负值不当作有效胎压
     private static func positiveBar(_ raw: Any?) -> Double? {
         guard let value = Vehicle.doubleValue(raw), value > 0.3, value < 6 else { return nil }
         return value

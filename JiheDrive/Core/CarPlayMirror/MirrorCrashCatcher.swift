@@ -2,7 +2,7 @@ import Darwin
 import Foundation
 import UIKit
 
-// MARK: - 崩溃留痕（对齐 CarWithin 1.0.86 的 CrashCatcher）
+// MARK: - 崩溃留痕
 
 /// 「投屏一会闪退且分析日志没有」的对症工具：
 /// 1) NSSetUncaughtExceptionHandler 接住 NSException；
@@ -100,7 +100,7 @@ enum MirrorCrashCatcher {
     }
 }
 
-// MARK: - 内存看护（对齐 CarWithin 1.0.86 的 DashMemory）
+// MARK: - 内存看护
 
 /// 无日志闪退最常见的是内存超限被系统直接杀（JetsamEvent 不在崩溃报告里，
 /// 在「分析数据」的 JetsamEvent-*.ips 里，用户很难找到）。这里把

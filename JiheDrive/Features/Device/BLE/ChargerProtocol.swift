@@ -1,8 +1,6 @@
 import Foundation
 
-// MARK: - 蚂蚁充电机协议（APK 内嵌协议表 charger 3.0.2 实锤）
-// 依据蚂蚁 BMS 安卓 APK（ant.bmsV2 3.5.1）assets/app-service.js 内嵌协议表
-// （zlib+base64 解压产物 wxe7b6244f6461fc6c/apk_embedded_protocols/charger.json）：
+// MARK: - 蚂蚁充电机协议（协议表 charger 3.0.2）
 // - BLE/MQTT/SERIAL 统一 packetConfig：prefix=7EC1 / suffix=AA55 / needCrc=true。
 //   帧格式：[0x7E, addr] FUNC(1) REG_L REG_H(小端) LEN(1) DATA... CRC_L CRC_H(小端) [0xAA, 0x55]
 //   CRC16-Modbus，范围 = addr + FUNC + REG + LEN + DATA（串联子帧的后续段不含 addr）。
@@ -201,7 +199,7 @@ enum ChargerProtocol {
     }
 }
 
-// MARK: - 寄存器定义（charger.json reportDefine / sendCommands 摘录）
+// MARK: - 寄存器定义
 
 struct ChargerRegDef {
     /// 数据在响应 payload 中的字节偏移（协议表 reg 字段小端换算）
@@ -229,7 +227,7 @@ struct ChargerRegDef {
 enum ChargerRealtimeTable {}
 
 /// 实时数据表（reportDefine[11]，62 条；batch read 01000094 → 148 字节全覆盖）
-/// 依据 charger.json reportDefine["11"].details 全量转换，顺序即协议 sort。
+/// 实时帧 0x11 全字段，顺序即协议顺序。
 extension ChargerRealtimeTable {
     static let realtime: [ChargerRegDef] = [
         ChargerRegDef(0x00, 1, 1, "currentAuthRead", "当前权限"),
@@ -558,7 +556,7 @@ final class ChargerFrameDecoder {
     }
 }
 
-// MARK: - 历史监控数据记录（charger_log_analysis_1.0.0.ts 实锤，测试样例 4001980800000000…）
+// MARK: - 历史监控数据记录（测试样例 4001980800000000…）
 
 /// 历史记录 8 字节/条，低 4 bit = dataType：
 /// 0=测量（输入/输出电压电流） 1=保护标志位（64bit 右移 4 位） 2=阶段变化（充电阶段/工作状态）
@@ -618,8 +616,7 @@ extension ChargerProtocol {
 }
 
 // MARK: - 保护/提示标志位文案
-// 提示标识位顺序取自 APK i18n promptFlag 相关条目（index227~234 等充电过程提示）；
-// 保护位表沿小程序 power i18n（index43~77 + index224/225/235/236/55），位序联调日志可校准。
+// 提示/保护位表顺序按协议 i18n 条目排列；位序如对不上可用联调日志校准。
 
 extension ChargerHistoryRecord {
     static let protectionFlags: [String] = [

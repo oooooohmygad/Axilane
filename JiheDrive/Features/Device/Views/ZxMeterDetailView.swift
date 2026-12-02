@@ -187,7 +187,7 @@ struct ZxMeterDetailView: View {
 
     // MARK: - 保护板 BMS 看板
 
-    /// 保护板看板：MOS 状态 + 电压/电流/压差/循环 + 六路温度 + 单体电压列表（对齐小程序 BMS 数据页）
+    /// 保护板看板：MOS 状态 + 电压/电流/压差/循环 + 六路温度 + 单体电压列表
     private func bmsCard(_ b: ZxBmsData) -> some View {
         let maxV = b.cellVoltages.max()
         let minV = b.cellVoltages.min()
@@ -282,7 +282,7 @@ struct ZxMeterDetailView: View {
         .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    /// 单体电压格：最高亮红、最低亮黄（对齐小程序配色）
+    /// 单体电压格：最高亮红、最低亮黄
     private func cellView(index: Int, volt: Double, isMax: Bool, isMin: Bool) -> some View {
         let background = isMax ? Color.red.opacity(0.10) : (isMin ? Color.yellow.opacity(0.16) : Theme.surfaceAlt)
         let foreground = isMax ? Theme.red : (isMin ? Color(hex: 0xB45309) : Theme.label)

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 点睛仪表数据源：对齐点睛小程序的轮询与读取节奏。
+/// 点睛仪表数据源：轮询保活 + 连接补读配置。
 /// 连接后补读配置寄存器（表盘样式 4 / 电量显示 / 时间格式 / 背光 / 能耗单位 /
 /// 磁控 / 轮切声音 / 续航阈值），轮询保活并回读当前样式。
 @MainActor
@@ -14,9 +14,11 @@ final class DianjingStore: ObservableObject {
     /// 当前表盘样式（A01~A04/B01~B03/C01/D01/E01）
     @Published private(set) var dialStyle = ""
     // MARK: 样式自动轮切（寄存器 7）
-    /// 1=单屏显示 2=轮切显示
-    @Published private(set) var autoStyleState: Int = 1
-    /// 轮切间隔（秒）
+    /// `1`=轮切显示，`2`（或非 1）=单屏显示。
+    @Published private(set) var autoStyleState: Int = 2
+    /// 是否处于轮切显示
+    var isAutoStyleRotating: Bool { autoStyleState == 1 }
+    /// 轮切间隔（秒）；官方可选 0/3/5/10/30，0 表示不自动切
     @Published private(set) var autoStyleTime: Int = 0
     /// 参与轮切的主题 ID（A01…E01）
     @Published private(set) var autoStyleStyles: [String] = []
@@ -37,21 +39,26 @@ final class DianjingStore: ObservableObject {
     @Published private(set) var lastAck = ""
     @Published private(set) var isPolling = false
     @Published private(set) var logs: [String] = []
-    /// 轮询间隔（秒）；小程序默认 500ms
-    @Published var pollInterval: TimeInterval = {
-        let stored = UserDefaults.standard.double(forKey: "device.dianjing.pollInterval")
-        return stored >= 0.5 ? stored : 0.5
-    }() {
+    /// 轮询间隔（秒）；默认 500ms
+    @Published var pollInterval: TimeInterval = devicePollInterval(
+        key: "device.dianjing.pollInterval", default: 0.5, max: 5
+    ) {
         didSet {
-            let clamped = min(max(pollInterval, 0.5), 5)
-            if clamped != pollInterval { pollInterval = clamped; return }
-            UserDefaults.standard.set(pollInterval, forKey: "device.dianjing.pollInterval")
+            let next = setDevicePollInterval(pollInterval, key: "device.dianjing.pollInterval", max: 5)
+            if next != pollInterval { pollInterval = next }
         }
     }
     private let decoder = DianjingFrameDecoder()
     private weak var ble: DeviceBLEManager?
-    private var pollTask: Task<Void, Never>?
+    private let pollLoop = DevicePollLoop()
     private var didBootstrap = false
+    /// 写配置进行中：忽略样式/轮切的陈旧 READ，避免勾选被轮询打回
+    private var configWriteDepth = 0
+    /// 乐观写下的表盘样式；SET 成功或读回一致后清除
+    private var pendingDialStyle: String?
+    private var dialStyleHoldUntil = Date.distantPast
+    /// 乐观写下的轮切配置（寄存器 7）保持窗口；窗口内忽略陈旧 READ，SET ACK 后提前结束
+    private var autoStyleHoldUntil = Date.distantPast
 
     func attach(_ ble: DeviceBLEManager) {
         self.ble = ble
@@ -63,30 +70,24 @@ final class DianjingStore: ObservableObject {
 
     func deactivate() {
         ble?.unregisterDataHandler("dianjing")
-        pollTask?.cancel()
-        pollTask = nil
-        isPolling = false
+        stopPolling()
     }
 
     func startPolling() {
-        pollTask?.cancel()
-        isPolling = true
-        pollTask = Task { [weak self] in
-            guard let self else { return }
-            if !self.didBootstrap {
+        pollLoop.start(
+            interval: { [weak self] in self?.pollInterval ?? 0.5 },
+            bootstrap: { [weak self] in
+                guard let self, !self.didBootstrap else { return }
                 self.didBootstrap = true
                 await self.bootstrap()
-            }
-            while !Task.isCancelled {
-                await self.pollOnce()
-                try? await Task.sleep(nanoseconds: UInt64(self.pollInterval * 1_000_000_000))
-            }
-        }
+            },
+            tick: { [weak self] in await self?.pollOnce() }
+        )
+        isPolling = true
     }
 
     func stopPolling() {
-        pollTask?.cancel()
-        pollTask = nil
+        pollLoop.stop()
         isPolling = false
     }
 
@@ -98,9 +99,13 @@ final class DianjingStore: ObservableObject {
         lastAck = ""
         logs = []
         didBootstrap = false
+        pendingDialStyle = nil
+        dialStyleHoldUntil = .distantPast
+        autoStyleHoldUntil = .distantPast
+        configWriteDepth = 0
     }
 
-    /// 连接后补读电池/设备信息/配置（对齐小程序 synchroData 的 connected 阶段）
+    /// 连接后补读电池/设备信息/配置
     private func bootstrap() async {
         guard let ble, ble.isConnected(.dianjingMeter) else { return }
         let targets: [UInt8] = [
@@ -135,14 +140,7 @@ final class DianjingStore: ObservableObject {
         } catch {
             appendLog("读取失败：\(error.localizedDescription)")
         }
-        // 每 8 拍（约 4s）补读一次轮切寄存器，保持单屏/轮切状态与仪表一致
-        pollCount += 1
-        if pollCount % 8 == 0 {
-            try? await ble.write(DianjingProtocol.readFrame(DianjingRegister.autoStyleSwitch), kind: .dianjingMeter)
-        }
     }
-
-    private var pollCount = 0
 
     private func feed(_ data: Data) {
         for frame in decoder.feed(data) {
@@ -155,26 +153,50 @@ final class DianjingStore: ObservableObject {
             case DianjingRegister.deviceID:
                 deviceID = DianjingProtocol.ascii(frame.data)
             case DianjingRegister.dialStyle:
-                // 清洗尾部空白/不可见字符，否则选中主题无法高亮；
-                // SET 应答 target 也是 4 且 data 为空，不能把"使用中"清掉
+                if frame.isSetAck {
+                    let ok = frame.code == DianjingCommand.setSuccess.rawValue
+                    lastAck = ok ? "设置成功" : "设置失败"
+                    appendLog("寄存器 \(frame.target) 应答：\(lastAck)")
+                    if ok {
+                        applyDialStyleRead(pendingDialStyle ?? dialStyle, fromSetAck: true)
+                    } else {
+                        // 设置失败：立即放弃乐观值，跟随设备实况回读，不等窗口过期
+                        pendingDialStyle = nil
+                        dialStyleHoldUntil = .distantPast
+                    }
+                    break
+                }
+                // 清洗尾部空白/不可见字符，否则选中主题无法高亮
                 let raw = DianjingProtocol.ascii(frame.data)
-                let cleaned = raw.filter { $0.isLetter || $0.isNumber }.uppercased()
-                if !cleaned.isEmpty { dialStyle = cleaned }
+                    .filter { $0.isLetter || $0.isNumber }
+                    .uppercased()
+                applyDialStyleRead(raw, fromSetAck: false)
             case DianjingRegister.autoStyleSwitch:
-                // 布局（对齐点睛小程序）：[状态, 主题数, 时间低, 时间高, 主题名ASCII×3字节…]
+                if frame.isSetAck {
+                    lastAck = frame.code == DianjingCommand.setSuccess.rawValue
+                        ? "设置成功" : "设置失败"
+                    appendLog("寄存器 \(frame.target) 应答：\(lastAck)")
+                    // ACK 已回：提前结束保持窗口（失败时实况读回也立即生效）
+                    autoStyleHoldUntil = .distantPast
+                    break
+                }
+                // 布局：[状态, 主题数, 时间低, 时间高, 主题名ASCII×3…]；3 字节均非 0 才算主题名
+                // 写配置/保持窗口内跳过 READ，避免刚下发的轮切状态又被旧包打回
+                guard configWriteDepth == 0, Date() >= autoStyleHoldUntil else { break }
                 let d = frame.data
                 if d.count >= 4 {
                     autoStyleState = Int(d[0])
-                    let count = Int(d[1])
                     autoStyleTime = Int(d[2]) | (Int(d[3]) << 8)
                     var styles: [String] = []
                     var pos = 4
-                    for _ in 0..<min(count, 10) where pos + 3 <= d.count {
-                        if let name = String(bytes: d[pos..<pos + 3], encoding: .ascii)?
-                            .trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
-                            styles.append(name)
-                        }
+                    while pos + 3 <= d.count {
+                        let b0 = d[pos], b1 = d[pos + 1], b2 = d[pos + 2]
                         pos += 3
+                        guard b0 != 0, b1 != 0, b2 != 0 else { continue }
+                        if let name = String(bytes: [b0, b1, b2], encoding: .ascii)?
+                            .trimmingCharacters(in: .whitespacesAndNewlines), !name.isEmpty {
+                            styles.append(name.uppercased())
+                        }
                     }
                     autoStyleStyles = styles
                 }
@@ -206,33 +228,85 @@ final class DianjingStore: ObservableObject {
         }
     }
 
-    // MARK: - 配置下发（对齐点睛小程序设置页）
+    // MARK: - 配置下发（官方 handleSetStyle / openStyleAuto）
 
-    /// 切表盘样式：寄存器 4 写 3 字节样式名 ASCII
-    func setDialStyle(_ id: String) async {
-        let bytes = Array(id.uppercased().utf8.prefix(3))
-        guard bytes.count == 3 else { return }
-        await sendSet(DianjingRegister.dialStyle, content: bytes)
-        dialStyle = id.uppercased()
+    /// 读回 / SET 成功时更新表盘样式；写过程中只接受与乐观值一致的读回。
+    private func applyDialStyleRead(_ raw: String, fromSetAck: Bool) {
+        guard !raw.isEmpty else { return }
+        if fromSetAck {
+            dialStyle = raw
+            pendingDialStyle = nil
+            dialStyleHoldUntil = .distantPast
+            return
+        }
+        let holding = configWriteDepth > 0 || Date() < dialStyleHoldUntil
+        if holding {
+            if let pending = pendingDialStyle, raw == pending {
+                dialStyle = raw
+                pendingDialStyle = nil
+                dialStyleHoldUntil = .distantPast
+            }
+            return
+        }
+        // 保持窗口已过仍没等到 ACK：放弃乐观值，跟随设备实况
+        pendingDialStyle = nil
+        dialStyle = raw
     }
 
-    /// 样式自动轮切（寄存器 7，对齐点睛小程序字节布局）：
+    /// 单屏切主题：重发电量显示 → 寄存器 7 置单屏 → 写表盘样式。
+    func setDialStyle(_ id: String) async {
+        let normalized = id.uppercased()
+        let bytes = Array(normalized.utf8.prefix(3))
+        guard bytes.count == 3 else { return }
+        pendingDialStyle = normalized
+        dialStyle = normalized
+        autoStyleState = 2
+        dialStyleHoldUntil = Date().addingTimeInterval(2.5)
+        let display = max(1, min(3, batteryDisplayMode))
+        await sendSet(DianjingRegister.batteryDisplayMode, content: [UInt8(display)])
+        // 退出轮切后再下发主题，否则仪表仍按轮切列表切走
+        await writeAutoStyleSwitch(
+            state: 2,
+            time: autoStyleTime,
+            styles: autoStyleStyles.isEmpty ? [normalized] : autoStyleStyles
+        )
+        await sendSet(DianjingRegister.dialStyle, content: bytes)
+    }
+
+    /// 开启轮切显示：重发电量显示 + 寄存器 7 `state=1`
+    func enableAutoStyleRotation(time: Int, styles: [String]) async {
+        let display = max(1, min(3, batteryDisplayMode))
+        await sendSet(DianjingRegister.batteryDisplayMode, content: [UInt8(display)])
+        await writeAutoStyleSwitch(state: 1, time: time, styles: styles)
+    }
+
+    /// 样式自动轮切（寄存器 7）字节布局：
     /// [状态, 主题数, 时间低, 时间高, 主题名ASCII×3字节×N 补零到30]
-    /// - Parameter state: 1=单屏显示 2=轮切显示
+    /// - Parameter state: 1=轮切显示 2=单屏显示
     func setAutoStyleSwitch(state: Int, time: Int, styles: [String]) async {
-        var bytes: [UInt8] = [UInt8(max(1, min(2, state))), UInt8(min(10, styles.count))]
+        await writeAutoStyleSwitch(state: state, time: time, styles: styles)
+    }
+
+    private func writeAutoStyleSwitch(state: Int, time: Int, styles: [String]) async {
+        let clampedState = state == 1 ? 1 : 2
+        let chosen = Array(styles.prefix(10).map { $0.uppercased() })
+        var bytes: [UInt8] = [UInt8(clampedState), UInt8(chosen.count)]
         let t = min(65_535, max(0, time))
         bytes += [UInt8(t & 0xFF), UInt8((t >> 8) & 0xFF)]
         var packed: [UInt8] = []
-        for style in styles.prefix(10) {
-            packed += Array(style.uppercased().utf8.prefix(3))
+        for style in chosen {
+            let chunk = Array(style.utf8.prefix(3))
+            packed += chunk
+            while packed.count % 3 != 0 { packed.append(0) }
         }
         while packed.count < 30 { packed.append(0) }
         bytes += packed
-        await sendSet(DianjingRegister.autoStyleSwitch, content: bytes)
-        autoStyleState = min(2, max(1, state))
+        // 乐观值与保持窗口先落地再发 SET：await 挂起期间 feed 可能先收到陈旧 READ
+        autoStyleState = clampedState
         autoStyleTime = t
-        autoStyleStyles = Array(styles.prefix(10))
+        autoStyleStyles = chosen
+        autoStyleHoldUntil = Date().addingTimeInterval(2.5)
+        await sendSet(DianjingRegister.autoStyleSwitch, content: bytes)
     }
 
     /// 电量显示三选一：1=电量格 2=容量 3=电压
@@ -289,6 +363,8 @@ final class DianjingStore: ObservableObject {
 
     private func sendSet(_ target: UInt8, content: [UInt8]) async {
         guard let ble, ble.isConnected(.dianjingMeter) else { return }
+        configWriteDepth += 1
+        defer { configWriteDepth -= 1 }
         do {
             try await ble.write(DianjingProtocol.setFrame(target, content: content), kind: .dianjingMeter)
             appendLog("SET 寄存器 \(target)：\(content.map { String(format: "%02X", $0) }.joined())")
@@ -298,6 +374,8 @@ final class DianjingStore: ObservableObject {
     }
 
     private func appendLog(_ text: String) {
+        // 调试模式关闭时直接丢弃：高频日志的字符串格式化开销平时不发生
+        guard DebugModeStore.isLoggingEnabled else { return }
         logs.append(text)
         if logs.count > 60 { logs.removeFirst(logs.count - 60) }
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 import UIKit
 
-/// 极核记录仪（实验）详情页——布局参考官方 idGoLive：
+/// 极核记录仪（实验）详情页：
 /// 全宽 16:9 实时画面（左上录像计时红标 / 右上 fps）→ 大红录像按钮 →
 /// 设备文件（回放）/ 一键拍照 两入口；右上工具栏进设置与通信日志。
 struct DashcamDetailView: View {

@@ -5,8 +5,7 @@ import UIKit
 import SwiftUI
 
 /// 极核记录仪（实验）：WiFi 直连 Novatek 方案设备（192.168.1.254 / 192.168.169.1）。
-/// HTTP CGI 控制协议来自 idGoLive 逆向（RequestInfo.java 全命令表），
-/// 实时画面走 RTSP（拉流前先发 cmd=2015 开直播流）。
+/// HTTP CGI 控制协议 + RTSP 实时画面（拉流前先发 cmd=2015 开直播流）。
 
 /// 异步互斥闸（仅在主线程使用，无锁）：enter 排队，leave 放行下一个。
 final class CGIRequestGate {
@@ -67,7 +66,7 @@ final class DashcamStore: ObservableObject {
 
     @Published private(set) var logs: [String] = []
 
-    /// Ly 方案默认，Qz 方案备选（idGoLive 按 ping 区分两方案）
+    /// Ly 方案默认，Qz 方案备选
     private let candidateHosts = ["192.168.1.254", "192.168.169.1"]
     private var heartbeatTimer: Timer?
     private var pollTimer: Timer?
@@ -478,7 +477,7 @@ final class DashcamStore: ObservableObject {
         Task {
             // 拉流前先让设备开启直播流：
             // Ly 方案走旧 CGI cmd=2015；Qz 方案对 2015 一律回 Status=-1（8888 也一样），
-            // 官方 idGoLive 的 QzIC.ready2CamLive 序列是 enterrecorder → rec=1，之后 RTSP 才监听 554。
+            // Qz 开流序列：enterrecorder → rec=1，之后 RTSP 才监听 554。
             if scheme == "Qz" {
                 let (enter, enterText) = await rawPost("/app/enterrecorder")
                 if !enter { appendLog("进入录像模式失败：\(enterText)") }
@@ -521,7 +520,7 @@ final class DashcamStore: ObservableObject {
         client?.stop()
         decoder.invalidate()
         Task {
-            // 退出序列对齐官方 leaveRemoteFile：Qz 走 exitrecorder + playback exit，Ly 走 2015 par=0
+            // 退出序列：Qz 走 exitrecorder + playback exit，Ly 走 2015 par=0
             if scheme == "Qz" {
                 _ = await rawPost("/app/exitrecorder")
                 _ = await rawPost("/app/playback?param=exit")

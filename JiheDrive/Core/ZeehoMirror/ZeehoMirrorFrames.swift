@@ -1,6 +1,6 @@
 import Foundation
 
-/// 极核仪表 PXC 投屏协议的帧编解码（对齐 CarWithin 参考实现）。
+/// 极核仪表 PXC 投屏协议的帧编解码。
 /// 控制通道（TCP 10922）：16 字节头 = u32 命令 + u32 长度 + u32 命令⊕长度 + u32 标识符。
 /// 媒体通道（TCP 10921，视频通道 10920 同协议）：8 字节头 = u16 命令 + u16 长度 + u32 token。
 /// 视频流：手机回 [u32 长度][H.264 Annex-B 访问单元]，仪表逐帧用 0x72 拉取。
@@ -84,7 +84,7 @@ enum ZeehoMirrorFrame {
 
     // MARK: - 视频帧
 
-    /// 对齐参考实现 TailingProtocol.h264：首帧在 u32 长度前多写 8 字节零前缀，
+    /// 首帧在 u32 长度前多写 8 字节零前缀，
     /// 后续帧不加。includePrefix 由调用方按「首帧 true、之后 false」传入。
     static func encodeVideo(_ accessUnit: Data, includePrefix: Bool = false) throws -> Data {
         guard accessUnit.count > 4, accessUnit.count <= 8 * 1_024 * 1_024,

@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import UIKit
 
 /// 线程安全的「最新视频帧」槽：CarPlay 收帧线程写入，仪表拉帧线程取走。
@@ -115,25 +116,51 @@ final class CPMirrorController: ObservableObject {
         }
     }
 
-    /// 生成 CarPlay 主屏车辆按钮图标：品牌蓝圆底 + 白色车形，
-    /// 正方形 PNG（192px = 协议上限，显示更清晰），/info 以 prerendered 形式下发。
-    static func vehicleButtonIconPNG(size: CGFloat = 192) -> Data? {
-        let renderer = UIGraphicsImageRenderer(size: CGSize(width: size, height: size))
-        let image = renderer.image { context in
-            let rect = CGRect(x: 0, y: 0, width: size, height: size)
-            UIColor.systemBlue.setFill()
-            context.cgContext.fillEllipse(in: rect.insetBy(dx: 3, dy: 3))
-            let config = UIImage.SymbolConfiguration(pointSize: size * 0.42, weight: .semibold)
-            guard let glyph = UIImage(systemName: "car.fill",
+    /// 生成 CarPlay 主屏车辆按钮图标集：多尺寸标准 PNG（协议上限 192px），
+    /// /info 以 prerendered 形式下发，CarPlay 挑合适尺寸渲染。
+    static func vehicleButtonIconSet() -> [Data] {
+        [48, 96, 120, 180].compactMap { vehicleButtonIconPNG(size: CGFloat($0)) }
+    }
+
+    /// 生成单张正方形图标；scale 固定 1（默认会取屏幕 3x 缩放，尺寸翻三倍
+    /// 全被 192px 上限丢掉）；用 ImageIO 写出标准 PNG，避免 UIImage.pngData()
+    /// 的 CgBI 块导致 /info 的 IHDR 尺寸解析失败——这是图标/名称不显示的根因。
+    static func vehicleButtonIconPNG(size: CGFloat = 128) -> Data? {
+        let pixel = max(1, Int(size.rounded()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        let image = UIGraphicsImageRenderer(size: CGSize(width: pixel, height: pixel),
+                                            format: format).image { context in
+            let rect = CGRect(x: 0, y: 0, width: pixel, height: pixel)
+            // 品牌蓝圆底
+            UIColor(red: 0.10, green: 0.45, blue: 0.95, alpha: 1).setFill()
+            context.cgContext.fillEllipse(in: rect.insetBy(dx: 2, dy: 2))
+            let config = UIImage.SymbolConfiguration(pointSize: CGFloat(pixel) * 0.42, weight: .semibold)
+            guard let glyph = UIImage(systemName: "bolt.car.fill",
                                       withConfiguration: config)?
                 .withTintColor(.white, renderingMode: .alwaysOriginal) else { return }
             let glyphSize = glyph.size
             glyph.draw(in: CGRect(
-                x: (size - glyphSize.width) / 2,
-                y: (size - glyphSize.height) / 2,
+                x: (CGFloat(pixel) - glyphSize.width) / 2,
+                y: (CGFloat(pixel) - glyphSize.height) / 2,
                 width: glyphSize.width, height: glyphSize.height))
         }
-        return image.pngData()
+        return Self.standardPNGData(from: image)
+    }
+
+    /// 写出可被协议正确解析的标准 PNG（跳过 Apple CgBI 私有块）。
+    private static func standardPNGData(from image: UIImage) -> Data? {
+        guard let cgImage = image.cgImage else { return image.pngData() }
+        let data = NSMutableData()
+        guard let destination = CGImageDestinationCreateWithData(
+            data as CFMutableData, "public.png" as CFString, 1, nil
+        ) else { return image.pngData() }
+        CGImageDestinationAddImage(destination, cgImage, [
+            kCGImagePropertyHasAlpha: true,
+        ] as CFDictionary)
+        guard CGImageDestinationFinalize(destination) else { return image.pngData() }
+        return data as Data
     }
 
     func clearLogs() {
@@ -151,7 +178,7 @@ final class CPMirrorController: ObservableObject {
     let pip = CPPictureInPicture()
 
     /// 投屏时保持屏幕常亮（默认开，历史行为）。关闭后投屏中允许自动锁屏——
-    /// 锁屏期间靠静音音频保活 + 画中画维持会话（对齐 CarWithin，人家可以息屏）。
+    /// 锁屏期间靠静音音频保活 + 画中画维持会话。
     static var keepScreenOn: Bool {
         get {
             UserDefaults.standard.object(forKey: "mirror.keepScreenOn") == nil
@@ -253,11 +280,18 @@ final class CPMirrorController: ObservableObject {
         }
 
         var configuration = CPInfo.Configuration.default(deviceID: CPDeviceID.persistent())
-        configuration.name = "JiheDrive"
+        configuration.name = "极核智行"
+        configuration.oemIconLabel = "极核智行"
         configuration.address = localIP
-        // CarPlay 主屏车辆按钮：点按后 iPhone 发 requestUI，App 弹出车辆信息页
-        if configuration.oemIconPNG == nil {
-            configuration.oemIconPNG = Self.vehicleButtonIconPNG()
+        // CarPlay 主屏车辆按钮：多尺寸标准 PNG；点按后 iPhone 发 requestUI，App 弹出车辆信息页
+        let icons = Self.vehicleButtonIconSet()
+        configuration.oemIconSet = icons
+        configuration.oemIconPNG = icons.last
+        if icons.isEmpty {
+            appendLog("车辆按钮图标生成失败，主屏可能不显示 OEM 图标")
+        } else {
+            let sizes = icons.compactMap { CPInfo.vehicleButtonSize(in: $0) }
+            appendLog("车辆按钮图标已就绪：\(sizes.map(String.init).joined(separator: "/"))px · 名称「极核智行」")
         }
         currentConfiguration = configuration
         currentIdentity = identity
@@ -277,24 +311,28 @@ final class CPMirrorController: ObservableObject {
             guard let self else { return }
             // H.264 / H.265 都进转码器：极核只要 H.264，HEVC 会在转码器里解码再重编码
             if self.castToZeeho || self.pip.isActive || self.pipWanted
+                || CPDisplayConfig.autoPiPOnBackground
                 || self.previewServer.hasActiveViewers() {
                 self.transcoder.appendAnnexB(data, codec: codec)
             }
         }
         // 本机预览帧：受接收端背压控制（积压时跳到关键帧），直接吃原始访问单元
         receiver.onLocalVideo = { [weak self] data, codec in
-            guard let self else { return }
+            guard let self, self.startToken == token else { return }
             self.frameHub.publish(.frame(data, codec))
             DispatchQueue.main.async { [weak self] in
-                guard let self, !self.localVideoReceived else { return }
+                // 必须核 token：停止后 receiver 收尾帧若再把 hasVideo/phase 拉回，
+                // 页面会停在「已连接」+ 预览黑屏（无新帧可喂）
+                guard let self, self.startToken == token, self.phase.isRunning,
+                      !self.localVideoReceived else { return }
                 self.localVideoReceived = true
                 self.hasVideo = true
                 // 新会话出画：清掉自动重连的防抖与计数，下次中断还能再自愈
                 self.sessionEndHandled = false
                 self.sessionRestarts = 0
                 self.pip.startFeed()
-                // 画面就绪即允许系统回后台时自动切画中画（先备好音频会话再开自动）
-                self.pip.setAutomatic(true)
+                // 画面就绪即按「后台自动画中画」设置同步系统自动接管开关
+                self.syncAutoPictureInPicturePolicy()
                 self.appendLog("已收到 CarPlay 视频，本地预览与触控可用")
                 self.setPhase(.localStreaming)
                 // 兜底：引导已死/晚连/重连场景下 .controlConnected 可能不会再来，
@@ -399,7 +437,10 @@ final class CPMirrorController: ObservableObject {
         localVideoReceived = false
         // 停止后必须清掉「有画面」标记：回后台自动画中画靠它做守卫，
         // 不清的话停止 CarPlay 后退后台还会弹出冻结在最后一帧的画中画
-        hasVideo = false
+        let clearUI = { [weak self] in
+            self?.hasVideo = false
+        }
+        if Thread.isMainThread { clearUI() } else { DispatchQueue.main.async(execute: clearUI) }
         currentConfiguration = nil
         currentIdentity = nil
         zeehoStatus = "未启用"
@@ -606,7 +647,7 @@ final class CPMirrorController: ObservableObject {
         link.preferredProfile = Self.profile(for: zeehoModelID)
         link.onLog = { [weak self] in self?.appendLog($0) }
         link.onState = { [weak self] state in
-            guard let self else { return }
+            guard let self, self.phase.isRunning else { return }
             switch state {
             case .streaming:
                 self.zeehoStatus = "投屏中"
@@ -668,7 +709,7 @@ final class CPMirrorController: ObservableObject {
                     }
                     guard !Task.isCancelled, !link.isClosed else { return }
 
-                    // 对齐参考实现 ZeehoOutput：先节流，再等 0x72，读到后同任务立即编码回帧。
+                    // 先节流，再等 0x72，读到后同任务立即编码回帧。
                     // 仪表是纯拉帧，绝不主动推流。
                     let fps = max(self.transcoder.fps, 15)
                     let remaining = nextFrameTime - ProcessInfo.processInfo.systemUptime
@@ -849,9 +890,9 @@ final class CPMirrorController: ObservableObject {
     private var didLogFirstTouch = false
 
     /// 预览区触摸回调（归一化 0…1 坐标）→ 槽位管理 → HID 报告回传。
-    /// 坐标换算对齐参考实现：×(尺寸-1) 并取整，落点精确到最末像素。
+    /// 坐标换算：×(尺寸-1) 并取整，落点精确到最末像素。
     ///
-    /// ⚠️ 抬起语义对齐参考 TouchSlots：down=false 的点视同「不在集合中」，
+    /// ⚠️ 抬起语义：down=false 的点视同「不在集合中」，
     /// 槽位判抬起并回一次 down=false。此前把抬起点又写回槽位并按 down:true
     /// 上报——手指永不抬起，两个槽位各卡死一次后 CarPlay 彻底不再响应触摸。
     func touches(_ points: [(id: Int, x: Double, y: Double, down: Bool)]) {
@@ -901,7 +942,7 @@ final class CPMirrorController: ObservableObject {
     /// 画中画是否已激活（回后台自动启动前先查重）。
     var isPictureInPictureActive: Bool { pip.isActive }
 
-    /// 退后台准备自动画中画（对齐 CarWithin）：不主动 startPictureInPicture——
+    /// 退后台准备自动画中画：不主动 startPictureInPicture——
     /// 那会和系统 Home 手势转场打架，实测「回后台不弹画中画」的根源之一；
     /// 只标记等待，由系统从内联画面自动接管。全屏页里按 Home 同样生效。
     func prepareBackgroundPiP() {
@@ -916,7 +957,32 @@ final class CPMirrorController: ObservableObject {
         pip.returnedToForeground()
     }
 
-    // MARK: - 锁屏与后台（后台策略对齐参考实现）
+    /// 同步「后台自动画中画」策略：允许系统从内联画面自动拉起 + 预热喂帧。
+    func syncAutoPictureInPicturePolicy() {
+        let enabled = CPDisplayConfig.autoPiPOnBackground
+        pip.setAutomatic(enabled && phase.isRunning && hasVideo)
+        if enabled, phase.isRunning, hasVideo {
+            pip.startFeed()
+            requestKeyFrame()
+        }
+    }
+
+    /// 进后台兜底：自动画中画开着但系统没接管时（如从弹窗页直接退后台），
+    /// 主动拉起一次。已在画中画则返回 true 不重复启动。
+    @discardableResult
+    func handleSceneGoingBackground() -> Bool {
+        guard CPDisplayConfig.autoPiPOnBackground else { return false }
+        guard phase.isRunning, hasVideo else { return false }
+        guard !pip.isActive else { return true }
+        pipWanted = true
+        syncAutoPictureInPicturePolicy()
+        requestKeyFrame()
+        let started = pip.start()
+        if started { appendLog("后台自动启动画中画") }
+        return started
+    }
+
+    // MARK: - 锁屏与后台
 
     /// 后台存续资格：静音音频保活或画中画，二者有一即可。
     /// 注意画中画不会出现在锁屏上，锁屏真正依赖的是静音音频。
@@ -925,20 +991,22 @@ final class CPMirrorController: ObservableObject {
     }
 
     /// 退后台前（scenePhase .inactive，锁屏也会先走这里）：此刻还拿得到音频会话，先复活。
-    /// 仪表模式照参考实现把本机预览解码与画中画全停，锁屏期间只留仪表转码 + 静音保活，
-    /// 后台不再跑解码与显示层渲染。
+    /// 开了「返回后台自动画中画」时不拆画中画，登记等待系统从内联画面自动接管；
+    /// 否则无论本机/仪表模式都停本机预览解码与画中画，后台只留静音保活（仪表模式另有仪表转码）。
     func willResignActive() {
         guard phase.isRunning else { return }
         CPKeepAlive.shared.start()
         appendLog("[保活] 退后台前：\(CPKeepAlive.shared.diagnose())")
-        guard castToZeeho else {
+        if CPDisplayConfig.autoPiPOnBackground {
             prepareBackgroundPiP()
             return
         }
         pipWanted = false
         pip.stop()
         receiver?.setLocalVideoEnabled(false)
-        appendLog("锁屏/后台：本机预览与画中画已暂停，仪表继续输出")
+        appendLog(castToZeeho
+            ? "锁屏/后台：本机预览与画中画已暂停，仪表继续输出"
+            : "锁屏/后台：本机预览与画中画已暂停（后台自动画中画未开启，仅静音保活）")
     }
 
     /// 真正进入后台：能活就再补一次复活，不能活就收摊——
@@ -966,7 +1034,8 @@ final class CPMirrorController: ObservableObject {
         requestKeyFrame()
         if hasVideo {
             pip.startFeed()
-            pip.setAutomatic(true)
+            // 自动接管开关统一由设置决定，回前台不无条件放开
+            syncAutoPictureInPicturePolicy()
             pip.sourceMayBeReady()
         }
         appendLog("[保活] 回前台：\(CPKeepAlive.shared.diagnose())")
@@ -996,8 +1065,25 @@ final class CPMirrorController: ObservableObject {
     // MARK: - 状态
 
     private func setPhase(_ value: Phase) {
-        DispatchQueue.main.async { [weak self] in
-            self?.phase = value
+        // 已停止/失败后，拒绝迟到回调把状态拽回「连接中/已出画」
+        // （否则停止页会继续显示加载进度 + 预览黑屏）。
+        // 允许 .starting：用户再次点启动要从收尾态进入进度。
+        let apply = { [weak self] in
+            guard let self else { return }
+            if !self.phase.isRunning {
+                switch value {
+                case .idle, .stopped, .failed, .identityMissing, .starting:
+                    break
+                default:
+                    return
+                }
+            }
+            self.phase = value
+        }
+        if Thread.isMainThread {
+            apply()
+        } else {
+            DispatchQueue.main.async(execute: apply)
         }
         // 会话收尾标记：正常停止/失败/缺身份 = 已收尾；其余（运行中）= 未收尾。
         // 进程被击杀时标记停在 false，下次启动据此判定（见 start() 里的检查）
@@ -1010,10 +1096,10 @@ final class CPMirrorController: ObservableObject {
     }
 
     func appendLog(_ message: String) {
+        // 调试模式关闭时不产生任何日志（内存/磁盘都不写），零格式化开销
+        guard DebugModeStore.isLoggingEnabled else { return }
         let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         MirrorLogStore.append(message)
-        // 同步进主线程事件环：卡死报告里能看到卡死时 CarPlay 在干什么
-        MainThreadHangMonitor.note("CP \(message)")
         DispatchQueue.main.async { [weak self] in
             self?.logs.append("[\(stamp)] \(message)")
             if let logs = self?.logs, logs.count > 200 {

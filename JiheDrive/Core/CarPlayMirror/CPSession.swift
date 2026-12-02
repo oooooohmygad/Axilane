@@ -13,7 +13,7 @@ final class CPReceiver {
     private var configuration: CPInfo.Configuration = .default(deviceID: "")
     private var identity: CPAccessoryIdentity?
     private var generation = UUID()
-    /// 发现服务（与 `_airplay._tcp` 一起构成 CarWithin 同款发现层）
+    /// 发现服务（与 `_airplay._tcp` 一起构成发现层）
     /// 注意：不要挂在 NWListener.service 上——Bonjour 授权失败会把整个 TCP 监听一起 failed。
     private var discoveryServices: [NetService] = []
     /// TCP 已就绪后，后续的 Bonjour/权限错误只记日志，不再杀掉接收端。
@@ -441,7 +441,7 @@ final class CPReceiver {
     }
 
     /// 独立发布 Bonjour，不绑 NWListener——授权失败也不会关掉 7000。
-    /// 只发 _tds-carkit._tcp（对齐可用参考实现；多发的 _airplay._tcp 曾在
+    /// 只发 _tds-carkit._tcp（多发的 _airplay._tcp 曾在
     /// 本地网络未授权时干扰监听，且 iPhone 回连发现并不依赖它）。
     private func publishDiscovery(port: UInt16) {
         discoveryServices.forEach { $0.stop() }

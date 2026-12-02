@@ -22,9 +22,13 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var cropMode: String
     /// 是否把 CarPlay 画面转投极核仪表；默认关——先把本机 CarPlay 唤起，再开仪表投屏。
     @Published var castToZeeho: Bool
+    /// App 在前台时：检测到已连上「已保存的 Wi-Fi」则自动启动 CarPlay/投屏。
+    @Published var autoStartOnWiFi: Bool
 
     private let locationManager = CLLocationManager()
     private static let wifiService = "com.qianxu.jihedrive.wifi"
+    /// 同一次连上该 SSID 只自动启动一次；SSID 变化后清零
+    private var autoStartedForSSID: String?
 
     override init() {
         let savedIP = UserDefaults.standard.string(forKey: "mirror.dashboard.ip")
@@ -33,6 +37,7 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
         cropMode = group?.string(forKey: "mirror.crop") == "fit" ? "fit" : "crop"
         // 默认关仪表投屏：避免仪表 IP/热点预检干扰本机 CarPlay 唤起
         castToZeeho = UserDefaults.standard.object(forKey: "mirror.cast.zeeho") as? Bool ?? false
+        autoStartOnWiFi = UserDefaults.standard.bool(forKey: "mirror.autoStart.wifi")
         let presetSSID = UserDefaults.standard.string(forKey: "cp.wifi.ssid") ?? ""
         let presetPassword = UserDefaults.standard.string(forKey: "cp.wifi.password") ?? ""
         wifiSSID = presetSSID
@@ -41,6 +46,40 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
         locationManager.delegate = self
         recheckIdentity()
         detectSSID()
+    }
+
+    // MARK: - 自动投屏（连上已存 Wi-Fi 自动启动）
+
+    func commitAutoStartOnWiFi() {
+        UserDefaults.standard.set(autoStartOnWiFi, forKey: "mirror.autoStart.wifi")
+        if !autoStartOnWiFi { autoStartedForSSID = nil }
+    }
+
+    /// 当前是否已连上已保存的目标 Wi-Fi（手填/预设 SSID）。
+    var isOnSavedWiFi: Bool {
+        let target = resolvedSSID
+        guard !target.isEmpty, let live = currentSSID, !live.isEmpty else { return false }
+        return live.caseInsensitiveCompare(target) == .orderedSame
+    }
+
+    /// 若开启自动启动且刚连上目标 Wi-Fi，返回 true（调用方负责真正 start）。
+    /// 同一 SSID 只触发一次，直到离开该网络。
+    func shouldAutoStartCarPlay(isRunning: Bool) -> Bool {
+        guard autoStartOnWiFi, !isRunning else { return false }
+        guard isOnSavedWiFi, let live = currentSSID else {
+            if currentSSID == nil { autoStartedForSSID = nil }
+            else if let marked = autoStartedForSSID,
+                    currentSSID?.caseInsensitiveCompare(marked) != .orderedSame {
+                autoStartedForSSID = nil
+            }
+            return false
+        }
+        if autoStartedForSSID?.caseInsensitiveCompare(live) == .orderedSame { return false }
+        return true
+    }
+
+    func markAutoStartTriggered() {
+        autoStartedForSSID = currentSSID
     }
 
     // MARK: - SSID 检测（需要定位权限，iOS 13+ 系统要求）

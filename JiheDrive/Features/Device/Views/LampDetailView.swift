@@ -162,15 +162,11 @@ struct LampDetailView: View {
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.label)
                         .lineLimit(1)
-                    HStack(spacing: 6) {
-                        Text(store.transport?.title ?? "未识别通道")
-                        if store.catalogProductName != nil {
-                            Text("· 已识别")
-                                .foregroundStyle(Theme.green)
-                        }
+                    if store.catalogProductName != nil {
+                        Text("已识别产品")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.green)
                     }
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(Theme.secondary)
                 }
                 Spacer(minLength: 8)
                 StatusPill(
@@ -622,7 +618,6 @@ struct LampDetailView: View {
                                 columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
                                 spacing: 8
                             ) {
-                                StatusTile(icon: "cable.connector", title: "通道", value: store.transport?.title ?? "未识别")
                                 StatusTile(icon: "paintpalette.fill", title: "产品",
                                            value: store.catalogProductName ?? "未匹配目录")
                                 StatusTile(icon: "square.grid.2x2.fill", title: "模式库",

@@ -8,7 +8,7 @@ import UIKit
 /// - 微信赞赏 / 抖音合作码均无公开跳转协议，页内展示二维码，保存后到对应 App 扫码识别。
 enum DonateConfig {
     static let alipayURL = "https://qr.alipay.com/fkx11615ev4yznfkzz6fff4"
-    static let douyinURL = ""
+    static let douyinURL = "https://v.douyin.com/eJGlfLIYxQw/?utm_campaign=client_share&app=aweme&utm_medium=ios&tt_from=more&utm_source=more"
     static let douyinID = "JBTing_"
     static let douyinName = "蒋不听_"
 }
@@ -32,7 +32,7 @@ struct DonateEntryCard: View {
                         Text("支持开发者")
                             .font(.system(size: 17))
                             .foregroundStyle(Theme.label)
-                        Text("请开发者喝杯咖啡 · 微信 / 支付宝 / 抖音")
+                        Text("微信 / 支付宝 / 抖音")
                             .font(.system(size: 12))
                             .foregroundStyle(Theme.secondary)
                     }
@@ -71,7 +71,6 @@ struct DonateView: View {
                     heroCard
                     qrGrid
                     partnerSection
-                    footerNote
                 }
                 .padding(.horizontal, Theme.page)
                 .padding(.top, 4)
@@ -122,14 +121,9 @@ struct DonateView: View {
                     .frame(width: 64, height: 64)
                     .background(Color.white.opacity(0.16), in: Circle())
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
-                Text("请开发者喝杯咖啡")
+                Text("支持开发者")
                     .font(.system(size: 21, weight: .bold))
                     .foregroundStyle(.white)
-                Text("JiheDrive 无广告 · 无订阅 · 无内购\n你的赞赏是咖啡因，也是更新日志的燃料")
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(.white.opacity(0.85))
-                    .multilineTextAlignment(.center)
-                    .lineSpacing(3)
             }
             .padding(.vertical, 22)
         }
@@ -337,12 +331,4 @@ struct DonateView: View {
         }
     }
 
-    // MARK: 尾注
-
-    private var footerNote: some View {
-        Text("每一杯咖啡都记在更新日志里 ☕️")
-            .font(.system(size: 12, weight: .medium))
-            .foregroundStyle(Theme.tertiary)
-            .frame(maxWidth: .infinity)
-    }
 }

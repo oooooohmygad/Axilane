@@ -3,7 +3,7 @@ import Foundation
 // MARK: - 蓝宝计量模块协议（BlueBabe 电量计，自定义 Modbus 变体）
 // 帧: FA 50 [dst=0x28] [src=0xA0] [cmd] [plen] [matchCode×6] [payload...] [CRC16×2] E5
 // 命令: 0x15 读参数 / 0x18 写数据 / 0x20 写系统数据 / 0x31 操作命令
-// CRC16: 初值 0xFFFF，右移异或 0xC328（utils/modbus/crc.js crcCheck）
+// CRC16: 初值 0xFFFF，右移异或 0xC328
 // 读响应数据域从第 16 字节开始（7 帧头域 + 6 匹配码 + 3 前导），到倒数第 3 字节。
 
 enum BlueBabeCommand {
@@ -93,7 +93,7 @@ struct BlueBabeTable2 {
 }
 
 enum BlueBabeMeterProtocol {
-    /// 默认匹配码（小程序 app.js: [6,6,6,6,6,6]，ASCII "666666"）
+    /// 默认匹配码 [6,6,6,6,6,6]，ASCII "666666"
     static let defaultMatchCode: [UInt8] = [0x36, 0x36, 0x36, 0x36, 0x36, 0x36]
 
     static func matchCode(from password: String) -> [UInt8] {
@@ -101,7 +101,7 @@ enum BlueBabeMeterProtocol {
         return digits.count == 6 ? digits.map { $0 + 0x30 } : defaultMatchCode
     }
 
-    /// CRC16 变体（crc.js crcCheck，poly 0xC328）
+    /// CRC16 变体（poly 0xC328）
     static func crc(_ bytes: [UInt8]) -> UInt16 {
         var value: UInt16 = 0xFFFF
         for byte in bytes {
@@ -128,7 +128,7 @@ enum BlueBabeMeterProtocol {
     }
 
     /// 写系统数据帧（电压/电流校准）：FA 50 28 A0 20 00 [plen] [match] [dn] [value...] [crc] E5
-    /// plen = 6 匹配码 + 1 dataNumber + len(valueArray)，与小程序 writeLength 一致
+    /// plen = 6 匹配码 + 1 dataNumber + len(valueArray)
     static func writeSystemFrame(dataNumber: UInt8, value: UInt32, byteCount: Int, matchCode: [UInt8]) -> Data {
         var valueArray: [UInt8] = []
         for shift in stride(from: (byteCount - 1) * 8, through: 0, by: -8) {

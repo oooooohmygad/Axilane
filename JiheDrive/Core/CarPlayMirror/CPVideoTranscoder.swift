@@ -118,7 +118,7 @@ final class CPVideoTranscoder {
 
     // MARK: - 输入：CarPlay Annex-B 访问单元
 
-    // 解码背压（对齐 CarWithin FrameQueue 的 gateClosed/dropUntilKey）：
+    // 解码背压（gateClosed/dropUntilKey）：
     // 串行解码队列积压超阈值后只放行关键帧作重新同步锚点，其余丢弃。
     // 没有这道闸，解码跟不上时（硬解被锁屏回收/软解偏慢）队列每秒堆积
     // 数 MB 压缩帧，几分钟内内存超限被系统直接杀——正是「投屏一会闪退且
@@ -160,29 +160,6 @@ final class CPVideoTranscoder {
             self.backlogLock.lock()
             self.backlogCount -= 1
             self.backlogLock.unlock()
-        }
-    }
-
-    /// 输入：本地渲染的驾驶舱画面（BGRA 像素缓冲，直接入库，不经解码管线）。
-    func append(pixelBuffer: CVPixelBuffer) {
-        store(imageBuffer: pixelBuffer)
-    }
-
-    /// 输入：广播扩展的系统编码帧（带格式描述的 CMSampleBuffer）。
-    func append(sampleBuffer: CMSampleBuffer) {
-        guard CMSampleBufferGetNumSamples(sampleBuffer) > 0 else { return }
-        // ReplayKit 广播给的常常已经是解码后的像素缓冲，直接入库；
-        // 再走一次性 VT 解码是纯浪费（每帧多几毫秒，录屏就卡了）。
-        if let pixel = CMSampleBufferGetImageBuffer(sampleBuffer) {
-            store(imageBuffer: pixel)
-            return
-        }
-        guard let format = CMSampleBufferGetFormatDescription(sampleBuffer) else { return }
-        decodeQueue.async { [weak self] in
-            guard let self else { return }
-            autoreleasepool {
-                self.decode(sampleBuffer: sampleBuffer, format: format as CMVideoFormatDescription)
-            }
         }
     }
 
@@ -673,7 +650,7 @@ final class CPVideoTranscoder {
             throw CPError.malformed("创建编码会话失败（\(status)）")
         }
         // 压缩属性须在创建后通过 VTSessionSetProperties 设置
-        // DataRateLimits 对齐 CarWithin NinebotH264Encoder：1 秒窗口 1.5 倍码率上限，
+        // DataRateLimits：1 秒窗口 1.5 倍码率上限，
         // 防止 RealTime 下编码器把瞬时码率压扁导致画面发糊
         let byteLimit = max(1, bitrate * 3 / 2 / 8)
         let properties: [CFString: Any] = [
