@@ -37,11 +37,9 @@ struct SettingsView: View {
 
                 DonateEntryCard { showDonate = true }.staggerIn(5)
 
-                debugCard.staggerIn(6)
-
                 logoutButton
                     .padding(.top, 16)
-                    .staggerIn(7)
+                    .staggerIn(6)
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, 8)
@@ -176,48 +174,6 @@ struct SettingsView: View {
     }
 
     // MARK: - 调试与日志
-
-    /// 日志总开关：项目全部模块的日志都走 MirrorLogStore，
-    /// 这里关掉后不写任何日志文件（投屏页「运行日志」仍显示内存里的最近 200 条）。
-    private var debugCard: some View {
-        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 12) {
-                    Image(systemName: "antenna.radiowaves.left.and.right")
-                        .font(.system(size: 15, weight: .medium))
-                        .foregroundStyle(Theme.teal)
-                        .frame(width: 28, height: 28)
-
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("调试模式（写日志文件）")
-                            .font(.system(size: 17))
-                            .foregroundStyle(Theme.label)
-                        Text("排障用 · 默认关闭")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondary)
-                    }
-
-                    Spacer(minLength: 6)
-
-                    Toggle("", isOn: Binding(
-                        get: { debugMode.isEnabled },
-                        set: { debugMode.isEnabled = $0 }
-                    ))
-                        .labelsHidden()
-                        .tint(Theme.brand)
-                }
-
-                Text("关闭时全部模块不写日志文件（投屏页「运行日志」也随调试模式显隐）。需要导出日志排查问题时再打开，或直接点右上角瓢虫图标。")
-                    .font(.system(size: 12))
-                    .foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-        .onChange(of: debugMode.isEnabled) { _, on in
-            MirrorLogStore.append(on ? "调试模式已开启：全部日志开始落盘"
-                                    : "调试模式已关闭：全部日志停止落盘")
-        }
-    }
 
     // MARK: - 账号
 

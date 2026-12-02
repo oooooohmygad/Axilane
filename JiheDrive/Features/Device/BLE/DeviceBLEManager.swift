@@ -352,6 +352,43 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     }
 
     /// 启动时回连上次各类设备
+    /// 车辆页蓝牙钥匙图标「手动连车」：依次回连记忆档里的每台设备。
+    /// 与 autoConnectSavedDevice 的区别：不受「每启动一次」限制，也不看自动回连开关
+    /// （用户点图标是显式请求）。返回连上/已连的台数。
+    @MainActor
+    func manualConnectSavedDevices() async -> Int {
+        ensureCentral()
+        guard let central, central.state == .poweredOn else { return 0 }
+        var archives: [[String: String]] = []
+        if let all = UserDefaults.standard.dictionary(forKey: Self.archiveKey) as? [String: [String: String]] {
+            archives = Array(all.values)
+        } else if let one = UserDefaults.standard.dictionary(forKey: "device.last.connection") as? [String: String] {
+            archives = [one]
+        }
+        var ok = 0
+        for archive in archives {
+            guard let idString = archive["id"],
+                  let id = UUID(uuidString: idString),
+                  let kindRaw = archive["kind"],
+                  let kind = DeviceKind(rawValue: kindRaw) else { continue }
+            if isConnected(kind) { ok += 1; continue }
+            let name = archive["name"] ?? ""
+            let brand = archive["brand"].flatMap { BMSBrand(rawValue: $0) }
+                ?? (kind == .bms ? BMSBrand.detect(name: name) : nil)
+            let lampTransport = archive["lampTransport"].flatMap { LampTransport(rawValue: $0) }
+                ?? (kind == .lamp ? LampTransport.detect(name: name) : nil)
+            let device = BLEDevice(id: id, name: name, rssi: 0, kind: kind, bmsBrand: brand, lampTransport: lampTransport)
+            log("蓝牙钥匙手动连车：\(device.displayName)")
+            do {
+                try await connectCore(device, enableReconnect: true)
+                ok += 1
+            } catch {
+                log("连车失败（\(kind.shortTitle)）：\(error.localizedDescription)")
+            }
+        }
+        return ok
+    }
+
     func autoConnectSavedDevice() {
         guard Self.autoReconnectEnabled else { return }   // 设备设置里关了自动回连
         ensureCentral()
@@ -401,8 +438,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                             self.log("App 已退后台，停止自动回连\(kind.shortTitle)")
                             return
                         }
-                    }
-                    do {
+                    }                    do {
                         try await self.connect(device)
                         self.log("自动连接\(kind.shortTitle)成功")
                         return

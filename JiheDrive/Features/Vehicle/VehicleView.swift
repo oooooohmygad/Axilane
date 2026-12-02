@@ -105,34 +105,41 @@ struct VehicleView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .overlay(alignment: .top) {
-                // 切换车辆那一块固定在屏幕顶部，不随整页滚动
+                // 切换车辆那一块固定在屏幕顶部，不随整页滚动；
+                // 第二行右侧是蓝牙钥匙连车图标（VehicleView+Bluetooth.swift）
                 if let vehicle = model.selectedVehicle {
-                    HeroTopBar(
-                        vehicle: vehicle,
-                        selection: themeStore.selection,
-                        videoURL: themeStore.resolvedVideoURL(local: videoStore.url),
-                        canSwitchVehicle: model.vehicles.count > 1,
-                        onPickVehicle: {
-                            if model.vehicles.count > 1 {
-                                showPicker = true
-                            } else {
-                                showToast("当前账号只有一台车辆")
-                            }
-                        },
-                        onOpenTheme: {
-                            themeFocus = .theme
-                            showTheme = true
-                        },
-                        onOpenDashboardWallpaper: {
-                            if vehicle.isCarMaster {
-                                showDashboardWallpaper = true
-                            } else {
-                                showToast("分享车辆暂不支持仪表壁纸")
-                            }
-                        },
-                        onOpenMessages: { showMessages = true },
-                        unreadCount: messages.unreadCount
-                    )
+                    VStack(spacing: 8) {
+                        HeroTopBar(
+                            vehicle: vehicle,
+                            selection: themeStore.selection,
+                            videoURL: themeStore.resolvedVideoURL(local: videoStore.url),
+                            canSwitchVehicle: model.vehicles.count > 1,
+                            onPickVehicle: {
+                                if model.vehicles.count > 1 {
+                                    showPicker = true
+                                } else {
+                                    showToast("当前账号只有一台车辆")
+                                }
+                            },
+                            onOpenTheme: {
+                                themeFocus = .theme
+                                showTheme = true
+                            },
+                            onOpenDashboardWallpaper: {
+                                if vehicle.isCarMaster {
+                                    showDashboardWallpaper = true
+                                } else {
+                                    showToast("分享车辆暂不支持仪表壁纸")
+                                }
+                            },
+                            onOpenMessages: { showMessages = true },
+                            unreadCount: messages.unreadCount
+                        )
+                        HStack {
+                            Spacer(minLength: 0)
+                            bluetoothKeyButton()
+                        }
+                    }
                     .padding(.horizontal, 18)
                     .padding(.top, bar + 8)
                 }
@@ -551,7 +558,6 @@ struct VehicleView: View {
                 sharedHint
             }
             duoCards(vehicle)
-            bluetoothCard()
             ridingCard(vehicle)
 
             if let error = model.errorMessage {
@@ -825,7 +831,8 @@ struct VehicleView: View {
         }
     }
 
-    private func showToast(_ text: String) {
+    /// internal：蓝牙钥匙扩展（VehicleView+Bluetooth.swift）也要弹 toast
+    func showToast(_ text: String) {
         withAnimation(Motion.spring) { toast = text }
         Task {
             try? await Task.sleep(nanoseconds: 2_200_000_000)

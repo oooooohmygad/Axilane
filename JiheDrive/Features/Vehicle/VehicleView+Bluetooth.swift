@@ -1,147 +1,98 @@
 import SwiftUI
 
-/// VehicleView 的蓝牙外设状态卡：
-/// 汇总设备页的 BLE 连接情况（已连设备 / 蓝牙开关 / 上次连接记忆），
-/// 灵感来自 Z-Link 的蓝牙钥匙状态面板 —— 车辆页一眼看到「手机和车边的蓝牙链路」。
-/// 本文件的视图成员全部 internal（extension 加不了 private 存储，样式工具保持私有）。
+/// 车辆页右上角第二行的「蓝牙钥匙」连车图标（不放内容卡，避免加一栏）：
+/// - 已连外设：实心蓝牙圆 + 品牌蓝，多台时右上角带台数角标；
+/// - 连接中：呼吸动画；
+/// - 蓝牙关闭：斜杠灰色。
+/// 点击 = 一键回连记忆设备；已连时跳设备页，没连上也引导去设备页。
 extension VehicleView {
 
-    // MARK: - 蓝牙状态卡
+    // MARK: - 蓝牙钥匙图标
 
-    /// 已连设备 chip 的展示条目（ForEach 数据；元组不能做 KeyPath id，结构化一下）
-    struct ConnectedChip: Identifiable {
-        let id: String
-        let title: String
-        let icon: String
-        let tint: Color
-    }
-
-    func bluetoothCard() -> some View {
-        let connected: [ConnectedChip] = DeviceKind.primaryKinds.compactMap { kind in
-            guard let device = ble.connectedDevices[kind] else { return nil }
-            return ConnectedChip(
-                id: kind.rawValue,
-                title: device.displayName,
-                icon: kind.icon,
-                tint: kind.accent
-            )
+    func bluetoothKeyButton() -> some View {
+        let connectedCount = ble.connectedDevices.count
+        let isConnecting = ble.connectionStates.values.contains {
+            $0 == .connecting || $0 == .discovering
         }
-        let archived = Self.archivedConnections()
         let bluetoothOn = ble.powerState == .poweredOn
-        let connectedCount = connected.count
 
         return Button {
-            NotificationCenter.default.post(name: .openDeviceTab, object: nil)
+            handleBluetoothKeyTap(
+                connectedCount: connectedCount,
+                isConnecting: isConnecting,
+                bluetoothOn: bluetoothOn
+            )
         } label: {
-            VStack(alignment: .leading, spacing: 9) {
-                HStack(spacing: 6) {
-                    Image(systemName: bluetoothOn
-                        ? (connected.isEmpty ? "dot.radiowaves.left.and.right" : "antenna.radiowaves.left.and.right")
-                        : "antenna.radiowaves.left.and.right.slash")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(bluetoothOn ? Theme.brand : Theme.tertiary)
-                    Text("蓝牙外设")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(Theme.label)
-                    Spacer(minLength: 0)
-                    HStack(spacing: 5) {
-                        Circle()
-                            .fill(statusColor(connectedCount: connectedCount, bluetoothOn: bluetoothOn))
-                            .frame(width: 7, height: 7)
-                        Text(statusText(connectedCount: connectedCount, bluetoothOn: bluetoothOn))
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Theme.secondary)
+            Image(systemName: icon(connectedCount: connectedCount, isConnecting: isConnecting, bluetoothOn: bluetoothOn))
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(iconTint(connectedCount: connectedCount, isConnecting: isConnecting, bluetoothOn: bluetoothOn))
+                .symbolEffect(.pulse, isActive: isConnecting)
+                .frame(width: 38, height: 38)
+                .background(Circle().fill(Color.white.opacity(0.55)))
+                .shadow(color: Color.black.opacity(0.06), radius: 6, y: 1)
+                .overlay(alignment: .trailing) {
+                    // 已连台数小角标
+                    if connectedCount > 1 {
+                        Text("\(connectedCount)")
+                            .font(.system(size: 9, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 4)
+                            .padding(.vertical, 1)
+                            .background(Capsule().fill(Theme.brand))
+                            .offset(x: 4, y: -4)
                     }
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 10, weight: .bold))
-                        .foregroundStyle(Theme.tertiary)
                 }
-
-                if !connected.isEmpty {
-                    // 已连设备 chips：类型图标 + 名称
-                    ScrollView(.horizontal, showsIndicators: false) {
-                        HStack(spacing: 7) {
-                            ForEach(connected) { chip in
-                                HStack(spacing: 5) {
-                                    Image(systemName: chip.icon)
-                                        .font(.system(size: 10, weight: .semibold))
-                                        .foregroundStyle(chip.tint)
-                                    Text(chip.title)
-                                        .font(.system(size: 11.5, weight: .semibold))
-                                        .foregroundStyle(Theme.label)
-                                        .lineLimit(1)
-                                }
-                                .padding(.horizontal, 9)
-                                .padding(.vertical, 5)
-                                .background(
-                                    Capsule().fill(chip.tint.opacity(0.10))
-                                )
-                                .overlay(
-                                    Capsule().strokeBorder(chip.tint.opacity(0.28), lineWidth: 0.5)
-                                )
-                            }
-                        }
-                        .padding(.vertical, 1)
-                    }
-                } else if bluetoothOn, !archived.isEmpty {
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text("未连接设备")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Theme.secondary)
-                        Text("上次连接：" + archived.joined(separator: " · "))
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.tertiary)
-                            .lineLimit(2)
-                    }
-                } else {
-                    Text(bluetoothOn ? "扫描或连接一台蓝牙外设" : "蓝牙未开启，去设备页查看")
-                        .font(.system(size: 12, weight: .medium))
-                        .foregroundStyle(Theme.secondary)
-                }
-            }
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Theme.surface)
-            }
-            .overlay {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .strokeBorder(Theme.separator.opacity(0.45), lineWidth: 0.5)
-            }
-            .shadow(color: Theme.cardShadow, radius: 12, x: 0, y: 4)
-            .contentShape(Rectangle())
+                .contentShape(Circle())
+                .accessibilityLabel(connectedCount > 0 ? "蓝牙已连接" : "蓝牙连车")
         }
-        .buttonStyle(PressableStyle(scale: 0.985, brightness: 0))
-        .transaction { $0.animation = nil } // 高频通知刷新时不抖动整卡
+        .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
+        .transaction { $0.animation = nil } // 高频 BLE 状态刷新不抖动
     }
 
-    private func statusColor(connectedCount: Int, bluetoothOn: Bool) -> Color {
-        if connectedCount > 0 { return Color(hex: 0x30D158) }
+    private func handleBluetoothKeyTap(
+        connectedCount: Int,
+        isConnecting: Bool,
+        bluetoothOn: Bool
+    ) {
+        guard bluetoothOn else {
+            showToast("蓝牙未开启，请在系统设置打开")
+            return
+        }
+        if isConnecting {
+            showToast("正在连车…")
+            return
+        }
+        if connectedCount > 0 {
+            showToast("蓝牙已连 \(connectedCount) 台外设")
+            NotificationCenter.default.post(name: .openDeviceTab, object: nil)
+            return
+        }
+        showToast("正在连车…")
+        Task {
+            let ok = await ble.manualConnectSavedDevices()
+            if ok > 0 {
+                showToast("已连上 \(ok) 台外设")
+            } else {
+                showToast("附近没找到记忆设备，去设备页扫描连接")
+                NotificationCenter.default.post(name: .openDeviceTab, object: nil)
+            }
+        }
+    }
+
+    private func icon(connectedCount: Int, isConnecting: Bool, bluetoothOn: Bool) -> String {
+        if !bluetoothOn { return "bluetooth.slash" }
+        // 统一用 bluetooth 字形（DeviceSharedViews 已在用，避免新字形版本风险），靠颜色区分状态
+        return "bluetooth"
+    }
+
+    private func iconTint(connectedCount: Int, isConnecting: Bool, bluetoothOn: Bool) -> Color {
         if !bluetoothOn { return Theme.tertiary }
-        return ble.isScanning ? Theme.brand : Color(hex: 0xFF9F0A)
-    }
-
-    private func statusText(connectedCount: Int, bluetoothOn: Bool) -> String {
-        if connectedCount == 1 { return "已连 1 台" }
-        if connectedCount > 1 { return "已连 \(connectedCount) 台" }
-        if !bluetoothOn { return "蓝牙关闭" }
-        return ble.isScanning ? "扫描中" : "待连接"
-    }
-
-    /// 连接记忆（device.last.connections）：按设备页主类顺序取「上次连接」名称
-    static func archivedConnections() -> [String] {
-        let archive = UserDefaults.standard.dictionary(forKey: "device.last.connections")
-            as? [String: [String: String]] ?? [:]
-        return DeviceKind.primaryKinds.compactMap { kind in
-            guard let entry = archive[kind.rawValue] else { return nil }
-            let name = entry["name"] ?? ""
-            return name.isEmpty ? nil : "\(kind.shortTitle)·\(name)"
-        }
+        if connectedCount > 0 { return Theme.brand }
+        return Theme.label
     }
 }
 
 extension Notification.Name {
-    /// 车辆页蓝牙卡点击 → 主 Tab 切到设备页（MainTabView 监听）
+    /// 车辆页蓝牙钥匙点击 → 主 Tab 切到设备页（MainTabView 监听）
     static let openDeviceTab = Notification.Name("jiheDrive.openDeviceTab")
 }
