@@ -659,7 +659,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         }
         clearConnectionArchive()
         cbPeripherals.removeAll()
-        discovered = []
+        discovery.reset()
         logs = []
         setLastError(nil)
         autoConnectAttempted = false
