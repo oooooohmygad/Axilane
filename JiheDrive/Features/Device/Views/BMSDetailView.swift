@@ -23,7 +23,8 @@ struct BMSDetailView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 8) {
-                headerRow
+                // 蓝牙标题栏（设备名+已连接胶囊）已去掉（2026-12-04 用户指令）：
+                // 导航栏标题 + 状态栏内的连接状态足够定位
                 heroCard
                 if connected { statusBar }
                 if connected { chargeCard }
@@ -145,23 +146,6 @@ struct BMSDetailView: View {
         case "放电中": return Color(hex: 0x0EA5E9)
         case "均衡中": return Theme.orange
         default: return Theme.secondary
-        }
-    }
-
-    // MARK: - Header
-
-    private var headerRow: some View {
-        HStack(alignment: .center, spacing: 12) {
-            Text(ble.connectedDevice(for: source.kind)?.displayName ?? source.cardTitle)
-                .font(.system(size: 24, weight: .bold))
-                .foregroundStyle(Theme.label)
-                .lineLimit(1)
-            Spacer(minLength: 8)
-            StatusPill(
-                text: connected ? "已连接" : "未连接",
-                color: connected ? Theme.green : Theme.secondary,
-                pulsing: connected
-            )
         }
     }
 

@@ -42,7 +42,7 @@ struct BlueBabeTable1 {
     var socEstimate: Double?         // 6-7    ×0.1 %
     var batteryStatus: String?       // 8-11   1空载/2充电/4放电
     var currentTemperature: Double?  // 14     有符号 °C
-    var remainCapacity: Double?      // 15-19  ×1e5 mAh
+    var remainCapacity: Double?      // 15-18  ×1e-5·Ah（实测帧 009BA3C0→102.0Ah；曾误当 mAh 又÷1000 显示 0.10Ah）
     var remainFullChargeTime: Double?// 12-13  /60 h
     var remainingMileage: Double?    // 37-38  km
     var recoveredEnergy: Double?     // 39-42  wh
@@ -264,7 +264,8 @@ enum BlueBabeMeterProtocol {
         let statusRaw = uint(slice(hex, start: 8, length: 4))
         t.batteryStatus = statusRaw == 2 ? "充电" : statusRaw == 4 ? "放电" : statusRaw == 1 ? "空载" : "--"
         t.currentTemperature = value(slice(hex, start: 14, length: 1), places: 0, signed: true)
-        t.remainCapacity = value(slice(hex, start: 15, length: 4), places: 5, signed: false) / 1000 // mAh→Ah
+        // 字段本身已是安时（×1e-5）：102Ah 的包实测 009BA3C0 → 102.0，再 ÷1000 会变 0.10
+        t.remainCapacity = value(slice(hex, start: 15, length: 4), places: 5, signed: false)
         t.realtimePower = value(slice(hex, start: 19, length: 4), places: 0, signed: true)
         t.vehicleCommStatus = uint(slice(hex, start: 23, length: 1)) == 1 ? "已连接" : "未连接"
         let chargerRaw = uint(slice(hex, start: 24, length: 1))

@@ -487,6 +487,10 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                 continue
             }
             if isConnected(kind) { continue }
+            // 保护板与计量模块互斥：记忆里两个都存时只回连先到的一条，
+            // 不让后到的把先到的顶掉（connectCore 里的互斥只兜手动连接路径）
+            if kind == .bms, DeviceKind.meterKinds.contains(where: { isConnected($0) }) { continue }
+            if DeviceKind.meterKinds.contains(kind), isConnected(.bms) { continue }
             let name = archive["name"] ?? ""
             // 旧档可能 brand 为空（落档竞态 bug）：按名字再识别一次，避免彦阳被当成蚂蚁
             let brand = archive["brand"].flatMap { BMSBrand(rawValue: $0) }
@@ -586,6 +590,21 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         // 同类已连另一台 → 先断旧的（不同类互不影响）
         if let existing = sessionByKind[device.kind], existing.device.id != device.id {
             disconnectSession(existing, keepArchive: false, announce: true)
+        }
+        // 保护板与计量模块互斥（2026-12-04 用户指令）：两套电量计同时在线会各自报
+        // 一份容量/SOC，面板与叠画的数据源歧义。连任一方先断另一方。
+        if device.kind == .bms {
+            for meter in DeviceKind.meterKinds {
+                if let existing = sessionByKind[meter] {
+                    log("计量模块与保护板互斥：断开 \(existing.device.displayName)")
+                    disconnectSession(existing, keepArchive: true, announce: true)
+                }
+            }
+        } else if DeviceKind.meterKinds.contains(device.kind) {
+            if let existing = sessionByKind[.bms] {
+                log("计量模块与保护板互斥：断开 \(existing.device.displayName)")
+                disconnectSession(existing, keepArchive: true, announce: true)
+            }
         }
 
         let cb = cbPeripherals[device.id]

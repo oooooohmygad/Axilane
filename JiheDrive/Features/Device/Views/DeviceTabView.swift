@@ -133,8 +133,16 @@ struct DeviceTabView: View {
                     DeviceScanSheet(
                         filter: scanFilter,
                         onConnected: { device in
-                            // 计量模块按广播名自动识别 kind，连接成功直接进对应详情页
-                            onConnectedKind(device.kind)
+                            // 先收 sheet，等退场动画结束后再 push 详情页。
+                            // 连接成功回调发生在 sheet 还在屏上时，此刻 path.append
+                            // 会在 iOS 17.0-17.2 把 NavigationStack 的推送机制卡死：
+                            // 之后整页（行/工具栏图标/二级页）点了没反应，底栏因为
+                            // 在栈外不受影响，切 app 场景重激活偶尔恢复——正是
+                            // 「设备页点不进去、重复切 app 才行」的根因。
+                            showScan = false
+                            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                                onConnectedKind(device.kind)
+                            }
                         },
                         autoConnectName: scanAutoConnectName,
                         meterGroupOnly: scanMeterGroupOnly

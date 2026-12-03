@@ -199,7 +199,9 @@ final class BMSStore: ObservableObject {
         if now.timeIntervalSince(lastNotifyLogAt) >= 5 {
             lastNotifyLogAt = now
             let stats = antDecoder.rejectSummary()
-            appendLog("通知 ×\(notifyCount)，最近 \(data.count) 字节：\(data.hexString.prefix(64))\(stats)")
+            // 全帧落日志（400 hex ≈ 200 字节，盖住 178 字节实时帧）：容量字段在帧内
+            // 98-110、电池型号在 142-144，旧 prefix(64) 只够帧头，这两个字段永远抓不到
+            appendLog("通知 ×\(notifyCount)，最近 \(data.count) 字节：\(data.hexString.prefix(400))\(stats)")
             // 拒绝计数随摘要清零：它是本窗口的体检指标。不清零会一直累计，
             // 日志永远挂着开连那几次拒绝（本次排障就被恒定的「尾不匹配4/CRC错8」
             // 带偏过——稳态其实一帧没拒，帧全在解析层丢的）

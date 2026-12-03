@@ -20,6 +20,9 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     /// 蓝宝计量模块（BlueBabe 电量计，FA 50 Modbus 变体协议）
     case meterBlueBabe
 
+    /// 两类计量模块：与保护板互斥（同一时间只允许一方在线）
+    static let meterKinds: Set<DeviceKind> = [.meterZX, .meterBlueBabe]
+
     var id: String { rawValue }
 
     var title: String {
