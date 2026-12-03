@@ -200,10 +200,7 @@ struct UpdateSheet: View {
     var close: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var fileMissingHint = false
-    @State private var showServerEditor = false
-    @State private var serverURL = AppUpdateService.serverBaseURL
     @State private var selectedSource: UpdateSource = AppUpdateService.updateSource
-    @State private var giteeRepoInput = AppUpdateService.giteeRepo
 
     /// 清单在检查到新版后全程保留（下载/下载完成阶段也展示版本信息）
     private var manifest: AppUpdateManifest? { updater.currentManifest }
@@ -213,11 +210,6 @@ struct UpdateSheet: View {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 16) {
                     statusHeader
-                        .onLongPressGesture(minimumDuration: 0.6) {
-                            // 隐藏入口：长按状态区才能改服务器地址（日常不显示）
-                            showServerEditor = true
-                            serverURL = AppUpdateService.serverBaseURL
-                        }
                     if let manifest { notesSection(manifest) }
                     actionSection
                     serverSection
@@ -491,7 +483,8 @@ struct UpdateSheet: View {
 
     private var serverSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            // 源三选：自动（GitHub 失败换 Gitee）/ 锁定 GitHub / 锁定 Gitee
+            // 源三选：自动（GitHub 失败换 Gitee，下载也有双源镜像兜底）/ 锁定 GitHub / 锁定 Gitee。
+            // 不展示任何仓库地址——仓库对 App 是内置配置，用户只管选源。
             HStack(spacing: 8) {
                 Text("更新源")
                     .font(.system(size: 13, weight: .semibold))
@@ -504,17 +497,6 @@ struct UpdateSheet: View {
                         .padding(.vertical, 2)
                         .background(Capsule().fill(Theme.brand.opacity(0.10)))
                 }
-                Spacer()
-                Button {
-                    showServerEditor.toggle()
-                    serverURL = AppUpdateService.serverBaseURL
-                    giteeRepoInput = AppUpdateService.giteeRepo
-                } label: {
-                    Image(systemName: showServerEditor ? "chevron.up" : "chevron.down")
-                        .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(Theme.tertiary)
-                }
-                .buttonStyle(.plain)
             }
             HStack(spacing: 8) {
                 ForEach(UpdateSource.allCases, id: \.rawValue) { source in
@@ -534,32 +516,6 @@ struct UpdateSheet: View {
                     }
                     .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
                 }
-            }
-            if showServerEditor {
-                Text("GitHub Releases API 根（默认公开仓库，一般不用改）")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.tertiary)
-                TextField("https://api.github.com/repos/用户/仓库", text: $serverURL)
-                    .textFieldStyle(.roundedBorder)
-                    .keyboardType(.URL)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .font(.system(size: 13, design: .monospaced))
-                Text("Gitee 下载仓库（owner/repo，国内直连用）")
-                    .font(.system(size: 11))
-                    .foregroundStyle(Theme.tertiary)
-                TextField("用户/jihe-drive-releases", text: $giteeRepoInput)
-                    .textFieldStyle(.roundedBorder)
-                    .autocorrectionDisabled()
-                    .textInputAutocapitalization(.never)
-                    .font(.system(size: 13, design: .monospaced))
-                Button("保存并重新检查") {
-                    AppUpdateService.serverBaseURL = serverURL
-                    AppUpdateService.giteeRepo = giteeRepoInput
-                    Task { await updater.manualCheck() }
-                }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(Theme.brand)
             }
         }
         .padding(.top, 6)

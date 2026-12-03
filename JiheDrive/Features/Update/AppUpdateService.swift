@@ -157,8 +157,6 @@ final class AppUpdateService: ObservableObject {
     /// 本次检查实际生效的更新源（auto 模式下 GitHub 失败会切 Gitee，UI 显示用）
     @Published private(set) var activeSourceLabel: String?
 
-    /// 最新 Release 的 IPA 附件直链（检查成功后保存，下载时使用）
-    private var latestAssetURL: URL?
     private var downloadTask: Task<Void, Never>?
     private var pendingManifest: AppUpdateManifest?
     private let policy = AppUpdatePolicy()
@@ -169,8 +167,10 @@ final class AppUpdateService: ObservableObject {
 
     // MARK: 配置
 
+    private static let githubRepo = "SerendipityBro/jihe-drive-releases"
+
     /// 默认更新源：GitHub 下载仓库的 API 根（公开仓库匿名可读）
-    private static let githubAPIBase = "https://api.github.com/repos/SerendipityBro/jihe-drive-releases"
+    private static let githubAPIBase = "https://api.github.com/repos/\(githubRepo)"
 
     /// Gitee 下载仓库（owner/repo，公开）。默认 ChenYuLong6/jihe-drive-releases；
     /// 不同账号在更新页「更新源 → 高级」里改，存 UserDefaults，无需重新编译。
@@ -238,12 +238,6 @@ final class AppUpdateService: ObservableObject {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-"
     }
 
-    /// 兜底下载地址：GitHub latest 附件固定名直链（302 到 release-assets）。
-    /// 仅 GitHub 源有此固定名机制；Gitee 必须用检查时拿到的附件直链。
-    private static var fallbackIPAURL: URL {
-        URL(string: "https://github.com/SerendipityBro/jihe-drive-releases/releases/latest/download/JiheDrive.ipa")!
-    }
-
     // MARK: 检查
 
     /// 启动自动检查：受 24h 节奏 + 忽略版本约束，发现新版弹全局更新页
@@ -285,15 +279,12 @@ final class AppUpdateService: ObservableObject {
                 if manifest.build > Self.installedBuild {
                     currentManifest = manifest
                     phase = .available(manifest)
-                    // 下载直链（GitHub/Gitee 都取 Release 附件 browser_download_url）
-                    latestAssetURL = manifest.assetURL.flatMap(URL.init(string:))
                     // 自动检查且用户没忽略过这个版本 → 弹全局更新页；手动检查不打扰
                     if !manual, !policy.isIgnored(build: manifest.build) {
                         offerSheet = true
                     }
                 } else {
                     currentManifest = nil
-                    latestAssetURL = nil
                     phase = .upToDate(local: Self.installedBuild, remote: manifest.build)
                 }
                 return
@@ -419,18 +410,34 @@ final class AppUpdateService: ObservableObject {
 
     // MARK: 下载
 
+    /// 按当前生效源排优先级的镜像下载列表：同一 tag 在 GitHub/Gitee 两个源都有
+    /// 固定路径直链，可由 manifest 直接构造；检查源的附件直链最优先。
+    private func mirrorURLs(for manifest: AppUpdateManifest) -> [URL] {
+        let tag = "v\(manifest.version)-b\(manifest.build)"
+        let github = URL(string: "https://github.com/\(githubRepo)/releases/download/\(tag)/\(manifest.ipaName)")
+        let gitee = URL(string: "https://gitee.com/\(giteeRepo)/releases/download/\(tag)/\(manifest.ipaName)")
+        var urls: [URL] = []
+        if let primary = manifest.assetURL.flatMap(URL.init(string:)) {
+            urls.append(primary)
+        }
+        urls += [gitee, github].compactMap { $0 }
+        // 首选顺序：检查时生效的源排前，其余镜像兜底；按 URL 去重
+        if activeSourceLabel == "GitHub" {
+            urls = [github, gitee].compactMap { $0 } + urls
+        }
+        var seen = Set<String>()
+        return urls.filter { seen.insert($0.absoluteString).inserted }
+    }
+
     func startDownload() {
         guard case .available(let manifest) = phase, downloadTask == nil else { return }
-        // 优先用 Release 附件直链；缺失时退到 latest 固定名地址
-        let url = latestAssetURL ?? Self.fallbackIPAURL
         pendingManifest = manifest
         phase = .downloading(progress: 0, received: 0, total: manifest.size)
         downloadTask = Task { [weak self] in
-            await self?.performDownload(url: url, manifest: manifest)
+            await self?.performDownload(manifest: manifest)
             self?.downloadTask = nil
         }
     }
-
     func cancelDownload() {
         downloadTask?.cancel()
         downloadTask = nil
@@ -447,28 +454,37 @@ final class AppUpdateService: ObservableObject {
         phase = .available(manifest)
     }
 
-    /// 后台可续的下载：切后台/锁屏也继续下，下完再统一校验 + 落盘
-    private func performDownload(url: URL, manifest: AppUpdateManifest) async {
-        do {
-            let file = try await AppUpdateDownloader.shared.download(url: url) { [weak self] received, total in
-                let expected = total > 0 ? total : manifest.size
-                Task { @MainActor in
-                    guard let self, case .downloading = self.phase else { return }
-                    self.phase = .downloading(
-                        progress: expected > 0 ? min(1, Double(received) / Double(expected)) : 0,
-                        received: received,
-                        total: expected)
+    /// 镜像下载：按 mirrorURLs 顺序尝试，当前源失败（连不上/校验不符）自动换下一个镜像；
+    /// 用户取消则直接回退到可用状态。
+    private func performDownload(manifest: AppUpdateManifest) async {
+        let mirrors = Self.mirrorURLs(for: manifest)
+        var lastError: Error?
+        for url in mirrors {
+            do {
+                let file = try await AppUpdateDownloader.shared.download(url: url) { [weak self] received, total in
+                    let expected = total > 0 ? total : manifest.size
+                    Task { @MainActor in
+                        guard let self, case .downloading = self.phase else { return }
+                        self.phase = .downloading(
+                            progress: expected > 0 ? min(1, Double(received) / Double(expected)) : 0,
+                            received: received,
+                            total: expected)
+                    }
                 }
+                let target = try await Task.detached(priority: .utility) {
+                    try Self.verifyAndStore(file, manifest: manifest)
+                }.value
+                phase = .downloaded(fileURL: target, manifest: manifest)
+                return
+            } catch is CancellationError {
+                phase = pendingManifest.map { Phase.available($0) } ?? .idle
+                return
+            } catch {
+                lastError = error
+                // 当前镜像失败：继续试下一个镜像
             }
-            let target = try await Task.detached(priority: .utility) {
-                try Self.verifyAndStore(file, manifest: manifest)
-            }.value
-            phase = .downloaded(fileURL: target, manifest: manifest)
-        } catch is CancellationError {
-            phase = pendingManifest.map { Phase.available($0) } ?? .idle
-        } catch {
-            phase = .failed(error.localizedDescription)
         }
+        phase = .failed(lastError?.localizedDescription ?? "所有镜像均下载失败")
     }
 
     /// 校验：ZIP 头 / 字节数 / SHA-256（Release 无 SHA 元数据时跳过哈希比对），
