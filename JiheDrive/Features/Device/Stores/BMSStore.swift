@@ -9,6 +9,8 @@ final class BMSStore: ObservableObject {
     @Published private(set) var brand: BMSBrand = .ant
     @Published private(set) var channel: BMSChannel = .ffe1
     @Published private(set) var channelStatus = "尚未检测"
+    /// 通道诊断进行中（自动或手动），UI 用它禁用按钮
+    @Published private(set) var isDiagnosing = false
     @Published private(set) var lastAck = ""
     @Published private(set) var isPolling = false
     @Published private(set) var logs: [String] = []
@@ -55,6 +57,13 @@ final class BMSStore: ObservableObject {
     /// 实时帧发布节流：设备可能不管轮询间隔地连续推 0x11。realtime 是 @Published，
     /// 每帧发布都会让投屏页/设备页整棵树重算，投屏期间必须压到 ~3Hz。
     private var lastRealtimeAt = Date.distantPast
+    /// 蚂蚁通道自动诊断任务：轮询启动后短时间内无 0x11 实时帧 → 自动轮换 GATT 通道
+    private var autoDiagTask: Task<Void, Never>?
+    private var lastAutoDiagAt = Date.distantPast
+    /// ANT 通讯地址探测：非 nil 表示正在等 0x12/0x02C2 应答
+    private var pendingAddressProbe: UInt16?
+    /// ANT 通信地址寄存器（func 02 读 / 0x12 应答），默认值 0xA1
+    private static let antComAddressRegister: UInt16 = 0x02C2
 
     func attach(_ ble: DeviceBLEManager) {
         self.ble = ble
@@ -80,6 +89,8 @@ final class BMSStore: ObservableObject {
     func deactivate() {
         ble?.unregisterDataHandler("bms")
         pollLoop.stop()
+        autoDiagTask?.cancel()
+        autoDiagTask = nil
         isPolling = false
     }
 
@@ -94,6 +105,7 @@ final class BMSStore: ObservableObject {
             },
             tick: { [weak self] in await self?.pollOnce() }
         )
+        scheduleAutoChannelDiagnosis()
     }
 
     func stopPolling() {
@@ -101,6 +113,8 @@ final class BMSStore: ObservableObject {
         guard !castKeepAlive else { return }
         pollLoop.stop()
         isPolling = false
+        autoDiagTask?.cancel()
+        autoDiagTask = nil
     }
 
     /// CarPlay 投屏开关联动：开启时持续轮询喂叠画，关闭后交还设备页管理
@@ -194,6 +208,11 @@ final class BMSStore: ObservableObject {
                         realtimeTick += 1
                         if channelStatus != "实时通信正常" { channelStatus = "实时通信正常" }
                     }
+                case 0x12:
+                    // 参数读应答：目前只接 ANT 通讯地址探测（0x02C2）
+                    if frame.address == Self.antComAddressRegister, frame.data.count >= 2 {
+                        pendingAddressProbe = UInt16(frame.data[0]) | (UInt16(frame.data[1]) << 8)
+                    }
                 case 0x61:
                     lastAck = BMSProtocol.ackMessage(frame.data)
                     appendLog("控制应答：\(lastAck)")
@@ -236,10 +255,13 @@ final class BMSStore: ObservableObject {
             channelStatus = "彦阳固定 FFE1/FFE2，无需通道诊断"
             return
         }
+        guard !isDiagnosing else { return }
         guard let ble, ble.isConnected(.bms) else {
             channelStatus = "请先连接设备"
             return
         }
+        isDiagnosing = true
+        defer { isDiagnosing = false }
         stopPolling()
         defer { startPolling() }
 
@@ -262,6 +284,64 @@ final class BMSStore: ObservableObject {
             appendLog("\(option.title) 未收到实时数据")
         }
         channelStatus = "所有通道均无法通信"
+        // 恢复默认通道：地址探测与后续轮询都落在 FFE1，避免停在无回应的备通道上
+        do { try await ble.selectBMSChannel(.ffe1) } catch {
+            appendLog("恢复默认通道失败：\(error.localizedDescription)")
+        }
+        await probeAntComAddress()
+    }
+
+    /// 蚂蚁固件分三组 GATT 通道（FFE1 / FFF3-FFF4 / FFF5-FFF6），官方 App 在默认通道
+    /// 收不到实时帧时会自动轮换。这里对齐：轮询启动 4 秒仍无 0x11 → 自动跑一次通道诊断。
+    /// 60 秒节流，避免「地址被改」这类全通道失败场景反复断订/重订。
+    private func scheduleAutoChannelDiagnosis() {
+        guard brand == .ant else { return }
+        autoDiagTask?.cancel()
+        autoDiagTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 4_000_000_000)
+            guard !Task.isCancelled, let self else { return }
+            await self.maybeAutoDiagnoseChannel()
+        }
+    }
+
+    private func maybeAutoDiagnoseChannel() async {
+        guard !Task.isCancelled else { return }
+        // 已通（实时正常/诊断命中）或已判死因（通讯地址异常）都不再自动重试；
+        // 地址异常的板子重试必然全失败，只留日志提示
+        let isAlive = channelStatus == "实时通信正常" || channelStatus.hasPrefix("可用：")
+        let isAddressDead = channelStatus.hasPrefix("通讯地址异常")
+        guard !isAlive, !isAddressDead else { return }
+        guard Date().timeIntervalSince(lastAutoDiagAt) >= 60 else { return }
+        lastAutoDiagAt = Date()
+        appendLog("4 秒无实时帧，自动轮换通道诊断")
+        await diagnoseChannels()
+    }
+
+    /// 读 ANT 通信地址（func 02 @ 0x02C2，应答 0x12）。默认 0xA1；
+    /// 地址被改过的板子对 0xA1 寻址一概不应答，是「连接正常但读不到数」的第二种实锤场景。
+    private func probeAntComAddress() async {
+        guard let ble, ble.isConnected(.bms) else { return }
+        pendingAddressProbe = nil
+        let frame = BMSProtocol.frame(funcCode: 0x02, address: Self.antComAddressRegister, readLength: 0x02)
+        do {
+            try await ble.write(frame, kind: .bms)
+        } catch {
+            appendLog("通讯地址探测发送失败：\(error.localizedDescription)")
+            return
+        }
+        for _ in 0..<15 {
+            if pendingAddressProbe != nil { break }
+            try? await Task.sleep(nanoseconds: 100_000_000)
+        }
+        guard let value = pendingAddressProbe else {
+            appendLog("通讯地址探测无应答")
+            return
+        }
+        let low = UInt8(value & 0xFF)
+        if low != 0xA1 {
+            channelStatus = String(format: "通讯地址异常（0x%02X），请在官方 App 恢复 A1", low)
+        }
+        appendLog(String(format: "ANT 通讯地址 = 0x%02X（默认 A1）", low))
     }
 
     private func waitForRealtime(seconds: Double) async -> Bool {

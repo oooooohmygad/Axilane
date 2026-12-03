@@ -1,7 +1,15 @@
 import Foundation
 
 /// 社区任务：发帖 → 点赞 → 分享 → 删帖
-/// 发帖只允许手动点一次；今日已发过就不再 create。
+/// 发帖只允许每天一发；今日已发过就不再 create。
+///
+/// 闸门规则（2026-12-03 重构，修「发帖成功但帖子永远删不掉」）：
+/// - 旧版发帖成功就立刻 markDone 落全链闸门，之后查帖/点赞/分享/删帖任何一步失败
+///   都不会再有重试机会——帖子永久残留；
+/// - 现在拆成两道闸：「发帖闸」由服务端事实兜住（今天已有帖子就不补发），
+///   「全链闸」只在删帖成功后落；中途任何失败都不落闸，下次刷新自动补跑删帖链；
+/// - 删帖目标只认内容匹配任务文案的帖子，绝不碰用户手动发的其他内容；
+///   主链成功后顺带清理历史残留的同文案旧帖（每天最多 5 条）。
 enum CommunityTask {
     private static let base = "/v1.0/social/cfmotoserversocial"
     private static let mine = "/v1.0/mine/cfmotoservermine"
@@ -64,16 +72,17 @@ enum CommunityTask {
         defaults?.synchronize()
     }
 
-    /// 今日社区是否完成：本地日期标记 → 积分明细 → 今日已有帖。任一命中都不再发帖。
+    /// 今日社区是否完成：全链完成标记 → 积分已齐且今日无任务帖残留。
+    /// 「今天发过帖」不再当完成——发帖成功但删帖没走完的帖子要靠后续触发补删。
     static func resolveDone(userId: String) async -> Bool {
         if isDoneToday(userId: userId) { return true }
         if await doneFromIntegral(userId: userId) {
-            markDone(userId: userId)
-            return true
-        }
-        if await postedToday(userId: userId) {
-            markDone(userId: userId)
-            return true
+            if await findTaskPost(userId: userId) == nil {
+                markDone(userId: userId)
+                return true
+            }
+            // 有残留任务帖：不放行，让后续触发补跑删帖链
+            return false
         }
         return false
     }
@@ -97,6 +106,11 @@ enum CommunityTask {
         var summary: String
     }
 
+    /// 今日任务帖定位结果
+    struct TaskPost {
+        let articleId: String
+    }
+
     static func run(userId: String) async -> Result {
         await lock.run {
             await runLocked(userId: userId)
@@ -104,83 +118,168 @@ enum CommunityTask {
     }
 
     private static func runLocked(userId: String) async -> Result {
-        if await resolveDone(userId: userId) {
+        if isDoneToday(userId: userId) {
             return Result(success: true, summary: "今日社区已完成")
         }
         var steps: [String] = []
         do {
-            let create = try await ZeehoClient.shared.post(
-                "\(base)/commonArticle",
-                body: ["postcontent": postContent]
-            )
-            let createCode = ZeehoClient.codeString(create["code"])
-            let createMsg = "\(create["message"] ?? create["msg"] ?? "")"
-            let createOK = createCode == "10000"
-            let createAlready = createMsg.contains("重复")
-                || createMsg.contains("上限")
-                || createMsg.contains("已发")
-                || createMsg.contains("已完成")
-                || createMsg.contains("频繁")
-                || createMsg.contains("过多")
-                || createMsg.contains("次数")
-            steps.append(createOK ? "发帖:OK" : (createAlready ? "发帖:已做" : "发帖:FAIL"))
-            // 发帖成功或今日额度已用：立刻落闸门，避免后续失败导致反复发帖
-            if createOK || createAlready {
-                markDone(userId: userId)
-            }
-            if createAlready, !createOK {
-                return Result(success: true, summary: steps.joined(separator: " | "))
-            }
-
-            try await Task.sleep(nanoseconds: 350_000_000)
-            let mineRes = try await ZeehoClient.shared.get(
-                "\(base)/community/mineArticleInfo",
-                query: ["userId": userId, "page": "1", "pageSize": "10"]
-            )
-            var postId = firstID(mineRes["data"]) ?? firstID(create["data"])
-            var articleId = firstID(mineRes["data"], keys: ["articleId", "articleID", "tuuid", "uuid", "postId", "id"])
-                ?? postId
-
-            if postId == nil {
-                let feed = try await ZeehoClient.shared.get(
-                    "\(base)/community/qbTzInfoNewV2",
-                    query: ["page": "1", "pageSize": "20", "postModule": "2", "slidingType": "1"]
+            // 先查今天的任务帖，再决定要不要发
+            var task: TaskPost? = await findTaskPost(userId: userId)
+            if task == nil {
+                if await anyPostToday(userId: userId) {
+                    // 今天已有帖子但不是任务文案（用户手动发的）：不补发也不清理，视为完成
+                    markDone(userId: userId)
+                    return Result(success: true, summary: "今日已有帖子")
+                }
+                let create = try await ZeehoClient.shared.post(
+                    "\(base)/commonArticle",
+                    body: ["postcontent": postContent]
                 )
-                postId = ownPostID(feed["data"], userId: userId)
-                articleId = postId
+                let createCode = ZeehoClient.codeString(create["code"])
+                let createMsg = "\(create["message"] ?? create["msg"] ?? "")"
+                let createOK = createCode == "10000"
+                let createAlready = createMsg.contains("重复")
+                    || createMsg.contains("上限")
+                    || createMsg.contains("已发")
+                    || createMsg.contains("已完成")
+                    || createMsg.contains("频繁")
+                    || createMsg.contains("过多")
+                    || createMsg.contains("次数")
+                steps.append(createOK ? "发帖:OK" : (createAlready ? "发帖:已做" : "发帖:FAIL"))
+                if createAlready {
+                    // 服务端判今日不能再发且没有本任务帖：没东西可清理，视为完成
+                    markDone(userId: userId)
+                    return Result(success: true, summary: steps.joined(separator: " | "))
+                }
+                guard createOK else {
+                    // 发帖失败：不落闸门，下次刷新重试
+                    return Result(success: false, summary: steps.joined(separator: " | "))
+                }
+                // 新帖进「我的文章」列表有索引延迟：500ms/1s/2s 三次重查
+                task = await waitForTaskPost(userId: userId)
             }
 
-            guard let postId else {
+            guard let post = task else {
+                // 帖子发了但列表迟迟查不到：不落闸门，下次刷新补跑点赞/分享/删帖
+                steps.append("查帖:未找到")
                 return Result(success: false, summary: steps.joined(separator: " | "))
             }
 
             try await Task.sleep(nanoseconds: 300_000_000)
             let like = try await ZeehoClient.shared.post(
                 "\(base)/socialCommu/likeFavoriteInfo",
-                body: ["postId": postId, "kindFlag": "0"]
+                body: ["postId": post.articleId, "kindFlag": "0"]
             )
-            steps.append(ZeehoClient.codeString(like["code"]) == "10000" ? "点赞:OK" : "点赞:FAIL")
+            steps.append(ZeehoClient.codeString(like["code"]) == "10000" ? "点赞:OK" : "点赞:跳过")
 
             try await Task.sleep(nanoseconds: 300_000_000)
-            let share = try await ZeehoClient.shared.put("\(base)/article/share/\(postId)")
-            steps.append(ZeehoClient.codeString(share["code"]) == "10000" ? "分享:OK" : "分享:FAIL")
+            let share = try await ZeehoClient.shared.put("\(base)/article/share/\(post.articleId)")
+            steps.append(ZeehoClient.codeString(share["code"]) == "10000" ? "分享:OK" : "分享:跳过")
             _ = try? await ZeehoClient.shared.get("\(mine)/integral/adjustByShare")
 
-            if let articleId, !articleId.isEmpty {
-                try await Task.sleep(nanoseconds: 300_000_000)
-                let del = try await ZeehoClient.shared.delete(
-                    "\(base)/commonArticle/deleteArticle?articleId=\(articleId)&postType=0"
-                )
-                steps.append(ZeehoClient.codeString(del["code"]) == "10000" ? "删除:OK" : "删除:跳过")
+            // 删帖：query 必须走参数通道参与签名——旧版把 articleId 拼在 path 里，
+            // 签名按空 query 计算，服务端校验必挂（30121），删除从来就没成功过
+            try await Task.sleep(nanoseconds: 300_000_000)
+            let del = try await ZeehoClient.shared.delete(
+                "\(base)/commonArticle/deleteArticle",
+                query: ["articleId": post.articleId, "postType": "0"]
+            )
+            let delOK = ZeehoClient.codeString(del["code"]) == "10000"
+            steps.append(delOK ? "删除:OK" : "删除:FAIL")
+            if delOK {
+                markDone(userId: userId)
+                await sweepLeftovers(userId: userId)
+                return Result(success: true, summary: steps.joined(separator: " | "))
             }
-
-            markDone(userId: userId)
-            return Result(success: true, summary: steps.joined(separator: " | "))
+            // 删除失败：不落闸门，下次刷新补删（发帖闸由「今天已有任务帖」兜住，不会重复发）
+            return Result(success: false, summary: steps.joined(separator: " | "))
         } catch {
             steps.append(error.localizedDescription)
             return Result(success: false, summary: steps.joined(separator: " | "))
         }
     }
+
+    // MARK: - 帖子定位
+
+    /// 「我的文章」里今天发的、内容匹配任务文案的帖子（删帖目标只认它）
+    static func findTaskPost(userId: String) async -> TaskPost? {
+        guard let res = try? await ZeehoClient.shared.get(
+            "\(base)/community/mineArticleInfo",
+            query: ["userId": userId, "page": "1", "pageSize": "10"]
+        ) else { return nil }
+        for item in articleList(res["data"]) {
+            let when = "\(item["createDate"] ?? item["createTime"] ?? item["updateDate"] ?? "")"
+            guard dayKey(when) == todayKey() else { continue }
+            let text = "\(item["postcontent"] ?? item["content"] ?? item["postContent"] ?? "")"
+            guard text.contains(postContent) else { continue }
+            if let id = postID(item) { return TaskPost(articleId: id) }
+        }
+        return nil
+    }
+
+    /// 发帖后列表索引有延迟：500ms/1s/2s 三次重查
+    private static func waitForTaskPost(userId: String) async -> TaskPost? {
+        let delays: [UInt64] = [500_000_000, 1_000_000_000, 2_000_000_000]
+        for delay in delays {
+            try? await Task.sleep(nanoseconds: delay)
+            if let post = await findTaskPost(userId: userId) { return post }
+        }
+        return nil
+    }
+
+    /// 今天是否已有任何帖子（含手动发的）：有就不补发任务帖
+    static func anyPostToday(userId: String) async -> Bool {
+        guard let res = try? await ZeehoClient.shared.get(
+            "\(base)/community/mineArticleInfo",
+            query: ["userId": userId, "page": "1", "pageSize": "10"]
+        ) else { return false }
+        return articleList(res["data"]).contains { item in
+            let when = "\(item["createDate"] ?? item["createTime"] ?? item["updateDate"] ?? "")"
+            return dayKey(when) == todayKey()
+        }
+    }
+
+    /// 历史残留清理：内容匹配任务文案的旧帖（每天最多清 5 条，best effort）
+    private static func sweepLeftovers(userId: String) async {
+        guard let res = try? await ZeehoClient.shared.get(
+            "\(base)/community/mineArticleInfo",
+            query: ["userId": userId, "page": "1", "pageSize": "30"]
+        ) else { return }
+        var removed = 0
+        for item in articleList(res["data"]) {
+            guard removed < 5 else { break }
+            let text = "\(item["postcontent"] ?? item["content"] ?? item["postContent"] ?? "")"
+            guard text.contains(postContent) else { continue }
+            let when = "\(item["createDate"] ?? item["createTime"] ?? item["updateDate"] ?? "")"
+            guard dayKey(when) != todayKey() else { continue }  // 今天的已在主链处理
+            guard let id = postID(item) else { continue }
+            if (try? await ZeehoClient.shared.delete(
+                "\(base)/commonArticle/deleteArticle",
+                query: ["articleId": id, "postType": "0"]
+            )) != nil {
+                removed += 1
+                try? await Task.sleep(nanoseconds: 300_000_000)
+            }
+        }
+    }
+
+    private static func postID(_ item: [String: Any]) -> String? {
+        for key in ["postId", "postid", "uuid", "tuuid", "id", "articleId", "articleID"] {
+            let text = "\(item[key] ?? "")".trimmingCharacters(in: .whitespaces)
+            if !text.isEmpty, text != "<null>" { return text }
+        }
+        return nil
+    }
+
+    private static func articleList(_ data: Any?) -> [[String: Any]] {
+        if let arr = data as? [[String: Any]] { return arr }
+        if let map = data as? [String: Any] {
+            return (map["list"] as? [[String: Any]]) ?? (map["records"] as? [[String: Any]]) ?? []
+        }
+        return []
+    }
+
+    // MARK: - 积分层面判定
 
     static func doneFromIntegral(userId: String) async -> Bool {
         guard let res = try? await ZeehoClient.shared.get(
@@ -193,11 +292,12 @@ enum CommunityTask {
         for item in list {
             let name = "\(item["name"] ?? item["integralName"] ?? item["ruleName"] ?? item["title"] ?? "")"
             let remarks = "\(item["remarks"] ?? "")"
-            if (name + remarks).contains("社区任务") { return true }
             let when = "\(item["createDate"] ?? item["updateDate"] ?? item["createTime"] ?? "")"
             let key = dayKey(when)
             let todayHit = key == today || (quotaFull(remarks) && (key == nil || key == today))
+            // 只认今天的积分记录：旧版这条不加日期过滤，历史「社区任务」记录会让任务永远判已完成
             guard todayHit else { continue }
+            if (name + remarks).contains("社区任务") { return true }
             if name.contains("发帖") || name.contains("帖子") || name.contains("发布") { post = true }
             else if name.contains("点赞") { like = true }
             else if name.contains("分享") { share = true }
@@ -205,29 +305,6 @@ enum CommunityTask {
         }
         // 今天已经拿过发帖分，就视为做过，绝不再 create
         return post || (like && share)
-    }
-
-    /// 我的帖子里今天已经有文，同样视为已发过
-    static func postedToday(userId: String) async -> Bool {
-        guard let res = try? await ZeehoClient.shared.get(
-            "\(base)/community/mineArticleInfo",
-            query: ["userId": userId, "page": "1", "pageSize": "10"]
-        ) else { return false }
-        let list: [[String: Any]]
-        if let arr = res["data"] as? [[String: Any]] {
-            list = arr
-        } else if let map = res["data"] as? [String: Any] {
-            list = (map["list"] as? [[String: Any]]) ?? (map["records"] as? [[String: Any]]) ?? []
-        } else {
-            list = []
-        }
-        let today = todayKey()
-        return list.contains { item in
-            let when = "\(item["createDate"] ?? item["createTime"] ?? item["updateDate"] ?? "")"
-            guard dayKey(when) == today else { return false }
-            let text = "\(item["postcontent"] ?? item["content"] ?? item["postContent"] ?? "")"
-            return text.contains("生尽欢") || text.isEmpty == false
-        }
     }
 
     /// remarks 形如「每日上限1次  (1/1)」表示今日额度已用完
@@ -254,43 +331,6 @@ enum CommunityTask {
             }
         }
         return []
-    }
-
-    private static func firstID(_ data: Any?, keys: [String] = ["postId", "postid", "uuid", "tuuid", "id", "articleId"]) -> String? {
-        let item: [String: Any]?
-        if let list = data as? [[String: Any]] {
-            item = list.first
-        } else if let map = data as? [String: Any] {
-            if let list = map["list"] as? [[String: Any]] ?? map["records"] as? [[String: Any]] {
-                item = list.first
-            } else {
-                item = map
-            }
-        } else {
-            item = nil
-        }
-        guard let item else { return nil }
-        for key in keys {
-            let text = "\(item[key] ?? "")".trimmingCharacters(in: .whitespaces)
-            if !text.isEmpty, text != "<null>" { return text }
-        }
-        return nil
-    }
-
-    private static func ownPostID(_ data: Any?, userId: String) -> String? {
-        let list: [[String: Any]]
-        if let array = data as? [[String: Any]] {
-            list = array
-        } else if let map = data as? [String: Any] {
-            list = (map["list"] as? [[String: Any]]) ?? (map["records"] as? [[String: Any]]) ?? []
-        } else {
-            list = []
-        }
-        let own = list.first { item in
-            let uid = "\(item["userId"] ?? item["createBy"] ?? item["uid"] ?? "")"
-            return uid == userId
-        }
-        return firstID(own)
     }
 }
 

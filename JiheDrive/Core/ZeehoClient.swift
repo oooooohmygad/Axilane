@@ -94,8 +94,9 @@ final class ZeehoClient {
         try await send("PUT", path, query: [:], body: body ?? [:], isLogin: false)
     }
 
-    func delete(_ path: String) async throws -> [String: Any] {
-        try await send("DELETE", path, query: [:], body: nil, isLogin: false)
+    /// query 走参数通道才会参与签名；把查询串拼在 path 里签名会按空算，服务端校验必挂
+    func delete(_ path: String, query: [String: String] = [:]) async throws -> [String: Any] {
+        try await send("DELETE", path, query: query, body: nil, isLogin: false)
     }
 
     /// multipart 按字段顺序交错上传（仪表壁纸 save 接口依赖顺序）
