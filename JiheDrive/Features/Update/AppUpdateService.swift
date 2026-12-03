@@ -414,8 +414,8 @@ final class AppUpdateService: ObservableObject {
     /// 固定路径直链，可由 manifest 直接构造；检查源的附件直链最优先。
     private func mirrorURLs(for manifest: AppUpdateManifest) -> [URL] {
         let tag = "v\(manifest.version)-b\(manifest.build)"
-        let github = URL(string: "https://github.com/\(githubRepo)/releases/download/\(tag)/\(manifest.ipaName)")
-        let gitee = URL(string: "https://gitee.com/\(giteeRepo)/releases/download/\(tag)/\(manifest.ipaName)")
+        let github = URL(string: "https://github.com/\(Self.githubRepo)/releases/download/\(tag)/\(manifest.ipaName)")
+        let gitee = URL(string: "https://gitee.com/\(Self.giteeRepo)/releases/download/\(tag)/\(manifest.ipaName)")
         var urls: [URL] = []
         if let primary = manifest.assetURL.flatMap(URL.init(string:)) {
             urls.append(primary)
@@ -457,7 +457,7 @@ final class AppUpdateService: ObservableObject {
     /// 镜像下载：按 mirrorURLs 顺序尝试，当前源失败（连不上/校验不符）自动换下一个镜像；
     /// 用户取消则直接回退到可用状态。
     private func performDownload(manifest: AppUpdateManifest) async {
-        let mirrors = Self.mirrorURLs(for: manifest)
+        let mirrors = mirrorURLs(for: manifest)
         var lastError: Error?
         for url in mirrors {
             do {
