@@ -120,9 +120,28 @@ enum BMSProtocol {
 }
 
 /// 通知分片 → 完整帧。找到头后校验帧尾与 CRC，失败则逐字节后移继续扫描。
+/// 2026-12-03 实机日志实锤：蚂蚁响应帧**不带 AA55 尾**（0x12 应答实测 10 字节
+/// `7EA1 12 C202 02 A1 00 0881`，CRC=0x0881 精确命中，覆盖含 LEN 字节，与官方小程序
+/// CheckCrc16(u,1,5+o[5]) 公式一致；官方查表 CRC = byteswap(标准 CRC16-Modbus)，
+/// 200/200 随机样本验证）。旧解码器强制要求 AA55 → 一条帧都切不出来 → watchdog 误判
+/// 「无实时帧」→ 白白轮换通道 + 地址探测误报无应答。现改为双格式：先试带尾，再试无尾。
 final class BMSFrameDecoder {
     private var buffer: [UInt8] = []
     private let capacity = 4096
+    /// 解码拒绝计数（诊断用）：带尾失败 / 无尾失败
+    private(set) var tailRejects = 0
+    private(set) var crcRejects = 0
+
+    /// 日志摘要：拒绝计数非 0 时才附加，如「解码拒绝:尾不匹配12/CRC错3」
+    func rejectSummary() -> String {
+        guard tailRejects > 0 || crcRejects > 0 else { return "" }
+        return "，解码拒绝:尾不匹配\(tailRejects)/CRC错\(crcRejects)"
+    }
+
+    func resetStats() {
+        tailRejects = 0
+        crcRejects = 0
+    }
 
     func feed(_ chunk: Data) -> [BMSFrame] {
         buffer.append(contentsOf: chunk)
@@ -130,37 +149,72 @@ final class BMSFrameDecoder {
 
         var frames: [BMSFrame] = []
         var index = 0
-        while index + 10 <= buffer.count {
+        while index + 6 <= buffer.count {
             guard buffer[index] == 0x7E, buffer[index + 1] == 0xA1 else {
                 index += 1
                 continue
             }
             let length = Int(buffer[index + 5])
-            let total = 10 + length
-            if index + total > buffer.count { break }
-            guard buffer[index + 8 + length] == 0xAA,
-                  buffer[index + 9 + length] == 0x55 else {
-                index += 1
-                continue
+
+            // 格式一（带尾）：[7EA1][func][addr2][LEN][data LEN][crc2][AA55]
+            // 格式二（无尾，蚂蚁响应实测）：[7EA1][func][addr2][LEN][data LEN][crc2]
+            // 两种格式的 CRC 位置与覆盖完全相同（覆盖含 LEN 字节），带尾帧在无尾分支同样命中。
+            let tailTotal = 10 + length
+            let bareTotal = 8 + length
+            let tailAvail = index + tailTotal <= buffer.count
+            let bareAvail = index + bareTotal <= buffer.count
+            if !tailAvail {
+                if !bareAvail {
+                    // 两种格式长度都不够 → 数据没到齐，保住帧头等下一包（不能滑丢）
+                    break
+                }
+                // 无尾已够而带尾不够：先按无尾试 CRC，命中则直接出帧
+                let expected = Int(buffer[index + 6 + length]) | (Int(buffer[index + 7 + length]) << 8)
+                let crcRange = Array(buffer[index + 1...index + 5 + length])
+                if Int(BMSProtocol.crc16(crcRange)) == expected {
+                    frames.append(makeFrame(index: index, length: length, rawCount: bareTotal))
+                    index += bareTotal
+                    continue
+                }
+                crcRejects += 1
+                break
             }
-            // 帧内 CRC 低字节在前
+
+            if buffer[index + 8 + length] == 0xAA, buffer[index + 9 + length] == 0x55 {
+                let expected = Int(buffer[index + 6 + length]) | (Int(buffer[index + 7 + length]) << 8)
+                let crcRange = Array(buffer[index + 1...index + 5 + length])
+                if Int(BMSProtocol.crc16(crcRange)) == expected {
+                    frames.append(makeFrame(index: index, length: length, rawCount: tailTotal))
+                    index += tailTotal
+                    continue
+                }
+                crcRejects += 1
+            } else {
+                tailRejects += 1
+            }
+
+            // 无尾尝试（不要求 AA55）
             let expected = Int(buffer[index + 6 + length]) | (Int(buffer[index + 7 + length]) << 8)
             let crcRange = Array(buffer[index + 1...index + 5 + length])
-            guard Int(BMSProtocol.crc16(crcRange)) == expected else {
-                index += 1
+            if Int(BMSProtocol.crc16(crcRange)) == expected {
+                frames.append(makeFrame(index: index, length: length, rawCount: bareTotal))
+                index += bareTotal
                 continue
             }
-            let frame = BMSFrame(
-                funcCode: buffer[index + 2],
-                address: UInt16(buffer[index + 3]) | (UInt16(buffer[index + 4]) << 8),
-                data: Array(buffer[index + 6..<(index + 6 + length)]),
-                raw: Array(buffer[index..<(index + total)])
-            )
-            frames.append(frame)
-            index += total
+            crcRejects += 1
+            index += 1
         }
         if index > 0 { buffer.removeFirst(index) }
         return frames
+    }
+
+    private func makeFrame(index: Int, length: Int, rawCount: Int) -> BMSFrame {
+        BMSFrame(
+            funcCode: buffer[index + 2],
+            address: UInt16(buffer[index + 3]) | (UInt16(buffer[index + 4]) << 8),
+            data: Array(buffer[index + 6..<(index + 6 + length)]),
+            raw: Array(buffer[index..<(index + rawCount)])
+        )
     }
 }
 

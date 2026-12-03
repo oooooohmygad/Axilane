@@ -22,6 +22,9 @@ struct Vehicle: Identifiable, Hashable {
     /// 车型名（vehicleTypeName / modelName）
     let modelName: String?
     let soc: Int
+    /// 接口明确给了 soc 字段（含真实 0%）时为 true；false 表示响应里没有 soc，0 只是默认值。
+    /// 0 电量的车必须能显示 0%，不能被当"缺数据"回退旧值（曾导致 0 电显示 100%）。
+    let socKnown: Bool
     let rangeKm: Int
     let totalMileKm: Double
     let isOnline: Bool
@@ -71,6 +74,7 @@ struct Vehicle: Identifiable, Hashable {
             name: name,
             modelName: modelName,
             soc: soc,
+            socKnown: socKnown,
             rangeKm: rangeKm,
             totalMileKm: totalMileKm,
             isOnline: isOnline,
@@ -113,7 +117,8 @@ struct Vehicle: Identifiable, Hashable {
             vinNo: vinNo,
             name: name,
             modelName: modelName,
-            soc: battery.level > 0 ? battery.level : soc,
+            soc: battery.levelKnown ? battery.level : soc,
+            socKnown: battery.levelKnown || socKnown,
             rangeKm: (battery.rangeKm ?? 0) > 0 ? (battery.rangeKm ?? rangeKm) : rangeKm,
             totalMileKm: totalMileKm,
             isOnline: isOnline,
@@ -163,7 +168,8 @@ struct Vehicle: Identifiable, Hashable {
             vinNo: vinNo,
             name: detail.name == "我的车辆" ? name : detail.name,
             modelName: detail.modelName ?? modelName,
-            soc: detail.soc > 0 ? detail.soc : soc,
+            soc: detail.socKnown ? detail.soc : soc,
+            socKnown: detail.socKnown || socKnown,
             rangeKm: detail.rangeKm > 0 ? detail.rangeKm : rangeKm,
             totalMileKm: detail.totalMileKm > 0 ? detail.totalMileKm : totalMileKm,
             // 在线：详情明确给出才覆盖；锁态：详情 headLockState / lockStatus 为准
@@ -270,6 +276,7 @@ extension Vehicle {
         self.name = Self.firstString(json, keys: ["vehicleName", "deviceName", "name"]) ?? "我的车辆"
         self.modelName = Self.firstString(json, keys: ["vehicleTypeName", "modelName", "vehicleType"])
         self.soc = Self.intValue(json["bmssoc"] ?? iot["BMSSOC"] ?? iot["bmssoc"])
+        self.socKnown = (json["bmssoc"] ?? iot["BMSSOC"] ?? iot["bmssoc"]) != nil
         self.rangeKm = Self.intValue(
             json["hmiRidableMile"]
                 ?? iot["HMIRidableMile"]

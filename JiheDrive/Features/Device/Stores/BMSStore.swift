@@ -54,6 +54,9 @@ final class BMSStore: ObservableObject {
     /// 改成每 5 秒一条摘要（带计数与最近一帧样本），排查「有回包但解析不出」依旧够用。
     private var notifyCount = 0
     private var lastNotifyLogAt = Date.distantPast
+    /// 最近一条通知到达时刻：区分「链路活着但解码不出帧」与「链路真静默」。
+    /// 前者轮换通道纯属帮倒忙（通道明明在推数据），只该查解码层。
+    private var lastNotifyAt = Date.distantPast
     /// 实时帧发布节流：设备可能不管轮询间隔地连续推 0x11。realtime 是 @Published，
     /// 每帧发布都会让投屏页/设备页整棵树重算，投屏期间必须压到 ~3Hz。
     private var lastRealtimeAt = Date.distantPast
@@ -191,10 +194,12 @@ final class BMSStore: ObservableObject {
         // 原始通知日志：5 秒一条摘要（含计数 + 最近一帧样本），供「发送有、无回包」排查。
         // 不再逐条入库——每条都写会让 @Published logs 高频变更，投屏期间拖垮主线程。
         notifyCount += 1
+        lastNotifyAt = Date()
         let now = Date()
         if now.timeIntervalSince(lastNotifyLogAt) >= 5 {
             lastNotifyLogAt = now
-            appendLog("通知 ×\(notifyCount)，最近 \(data.count) 字节：\(data.hexString.prefix(64))")
+            let stats = antDecoder.rejectSummary()
+            appendLog("通知 ×\(notifyCount)，最近 \(data.count) 字节：\(data.hexString.prefix(64))\(stats)")
             notifyCount = 0
         }
         switch brand {
@@ -312,8 +317,15 @@ final class BMSStore: ObservableObject {
         let isAddressDead = channelStatus.hasPrefix("通讯地址异常")
         guard !isAlive, !isAddressDead else { return }
         guard Date().timeIntervalSince(lastAutoDiagAt) >= 60 else { return }
+        // 通知仍在流入 = 链路活着，无实时帧是解码层问题，轮换通道只会帮倒忙
+        // （实测：蚂蚁板根本没有 FFF3-FFF6 备用服务，瞎切只会「特征不匹配」刷屏甚至掉线）
+        if Date().timeIntervalSince(lastNotifyAt) < 3 {
+            lastAutoDiagAt = Date()
+            appendLog("4 秒无实时帧，但通道仍有数据流入（解码层问题），不轮换通道")
+            return
+        }
         lastAutoDiagAt = Date()
-        appendLog("4 秒无实时帧，自动轮换通道诊断")
+        appendLog("4 秒无实时帧且通道静默，自动轮换通道诊断")
         await diagnoseChannels()
     }
 
