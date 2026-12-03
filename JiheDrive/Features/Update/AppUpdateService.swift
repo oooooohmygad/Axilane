@@ -50,7 +50,9 @@ private struct GitHubReleasePayload: Decodable {
 
     struct Asset: Decodable {
         let name: String
-        let size: Int64
+        /// GitHub 有、Gitee 没有（Gitee assets 只回 name + browser_download_url），
+        /// 缺失时从 body 的机器可读元数据解析
+        let size: Int64?
         let browserDownloadURL: String
 
         enum CodingKeys: String, CodingKey {
@@ -359,6 +361,14 @@ final class AppUpdateService: ObservableObject {
             let cleaned = hex.trimmingCharacters(in: .whitespaces).lowercased()
             if cleaned.count == 64 { sha = cleaned }
         }
+        // Gitee 的 assets 不带 size：从 body 元数据解析（gh_release.py / gitee_release.py 写入）
+        var size = asset.size ?? 0
+        if size == 0, let range = body.range(of: #"size:\s*(\d+)"#,
+                                             options: .regularExpression) {
+            let text = body[range].replacingOccurrences(of: "size:", with: "")
+                .trimmingCharacters(in: .whitespaces)
+            size = Int64(text) ?? 0
+        }
         // 展示用 notes：剥掉机器可读元数据注释
         var notes = body
         if let range = notes.range(of: #"<!--\s*JiheDrive build metadata[\s\S]*?-->"#,
@@ -374,7 +384,7 @@ final class AppUpdateService: ObservableObject {
             build: build,
             minimumOSVersion: "-",
             ipaName: asset.name,
-            size: asset.size,
+            size: size,
             sha256: sha,
             notes: notes,
             publishedAt: payload.publishedAt,
