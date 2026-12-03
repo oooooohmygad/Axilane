@@ -93,12 +93,23 @@ struct BlueBabeTable2 {
 }
 
 enum BlueBabeMeterProtocol {
-    /// 默认匹配码 [6,6,6,6,6,6]，ASCII "666666"
-    static let defaultMatchCode: [UInt8] = [0x36, 0x36, 0x36, 0x36, 0x36, 0x36]
+    /// 默认匹配码 [6,6,6,6,6,6] —— 原始数值字节 0x06（非 ASCII 0x36！
+    /// 官方校验每个字节 ≤ 9，ASCII 编码会直接被拒并回 0x12 匹配码错误。
+    /// 依据：小程序原版 9723C9D4...js 第 14 行 p=[6,6,6,6,6,6] + V() 无偏移拼接；
+    /// 安卓版 bluebabe_protocol.dart 第 31/59 行 charCodeAt-0x30 同口径）
+    static let defaultMatchCode: [UInt8] = [0x06, 0x06, 0x06, 0x06, 0x06, 0x06]
 
     static func matchCode(from password: String) -> [UInt8] {
         let digits = password.compactMap { $0.isNumber ? UInt8(String($0)) : nil }
-        return digits.count == 6 ? digits.map { $0 + 0x30 } : defaultMatchCode
+        return digits.count == 6 ? digits : defaultMatchCode
+    }
+
+    /// 设备首包：恰好 6 字节且每个字节 ≤ 9 → 匹配码（原始数值），自动捕获。
+    /// 对齐 bluebabe_protocol.dart onNotify L156 / miniapp lanbao.js L276。
+    static func capturedMatchCode(from data: Data) -> [UInt8]? {
+        let bytes = [UInt8](data)
+        guard bytes.count == 6, bytes.allSatisfy({ $0 <= 9 }) else { return nil }
+        return bytes
     }
 
     /// CRC16 变体（poly 0xC328）

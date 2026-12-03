@@ -59,7 +59,7 @@ final class BlueBabeMeterStore: ObservableObject {
     @Published private(set) var lastError: String?
     @Published private(set) var isPolling = false
     @Published private(set) var logs: [String] = []
-    /// 6 位匹配码（设备密码），持久化；错码时设备回 0x41
+    /// 6 位匹配码（设备密码），持久化；错码时设备回 0x12（原版错误码表 18=匹配码错误）
     @Published var matchCodeText: String = {
         let stored = UserDefaults.standard.string(forKey: "device.bluebabe.matchCode") ?? ""
         return stored.isEmpty ? "666666" : stored
@@ -138,6 +138,16 @@ final class BlueBabeMeterStore: ObservableObject {
     }
 
     private func feed(_ data: Data) {
+        // 设备首包自动捕获：连上后设备推 6 字节（每字节 ≤ 9）= 匹配码原始值。
+        // 必须在进帧缓冲前处理——6 字节小包不含 FA 帧头，会被下方「对齐帧头」当杂散字节清掉。
+        if let captured = BlueBabeMeterProtocol.capturedMatchCode(from: data) {
+            let text = captured.map { String($0) }.joined()
+            if text != matchCodeText {
+                matchCodeText = text
+                appendLog("已从设备首包捕获匹配码 \(text)，后续指令自动使用")
+            }
+            return
+        }
         rxBuffer.append(data)
         var searchStart = rxBuffer.startIndex
         // 帧尾 E5 分帧：CRC 不符时 E5 可能是数据字节，继续向后找

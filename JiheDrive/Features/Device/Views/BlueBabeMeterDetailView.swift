@@ -505,7 +505,7 @@ struct BlueBabeMeterDetailView: View {
     private var matchCodeSheet: some View {
         NavigationStack {
             VStack(spacing: 16) {
-                Text("输入设备的 6 位数字匹配码（出厂默认 666666）")
+                Text("输入设备的 6 位数字匹配码（出厂默认 666666）。连接后设备会主动推送匹配码首包并自动捕获覆盖")
                     .font(.system(size: 13))
                     .foregroundStyle(Theme.secondary)
                     .multilineTextAlignment(.center)
