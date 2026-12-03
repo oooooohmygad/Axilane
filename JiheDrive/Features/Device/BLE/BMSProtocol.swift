@@ -229,8 +229,9 @@ enum BMSBrand: String, CaseIterable, Identifiable {
         if upper.hasPrefix("ANT") || upper.contains("ANT-BMS") || trimmed.contains("蚂蚁") {
             return .ant
         }
-        // 极空：JK- / JK_ 前缀，裸 JK 不认避免误伤
-        if upper.hasPrefix("JK-") || upper.hasPrefix("JK_") || trimmed.contains("极空") {
+        // 极空：JK 开头即认（对齐官方小程序 /^JK/i；原 JK-/JK_ 限制会漏掉
+        // JK02_24S / JK02_32S / JKBMS 这类裸 JK 型号广播名），另认 JIKONG / 中文极空
+        if upper.hasPrefix("JK") || upper.contains("JIKONG") || trimmed.contains("极空") {
             return .jikong
         }
         // 嘉佰达：JBD / 小象 / 常见型号前缀

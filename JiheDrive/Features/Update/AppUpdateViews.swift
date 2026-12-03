@@ -202,6 +202,8 @@ struct UpdateSheet: View {
     @State private var fileMissingHint = false
     @State private var showServerEditor = false
     @State private var serverURL = AppUpdateService.serverBaseURL
+    @State private var selectedSource: UpdateSource = AppUpdateService.updateSource
+    @State private var giteeRepoInput = AppUpdateService.giteeRepo
 
     /// 清单在检查到新版后全程保留（下载/下载完成阶段也展示版本信息）
     private var manifest: AppUpdateManifest? { updater.currentManifest }
@@ -218,6 +220,7 @@ struct UpdateSheet: View {
                         }
                     if let manifest { notesSection(manifest) }
                     actionSection
+                    serverSection
                     historySection
                 }
                 .padding(20)
@@ -487,32 +490,72 @@ struct UpdateSheet: View {
     }
 
     private var serverSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button {
-                showServerEditor.toggle()
-                serverURL = AppUpdateService.serverBaseURL
-            } label: {
-                HStack {
-                    Text("更新源（GitHub Releases API 根）")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(Theme.secondary)
-                    Spacer()
+        VStack(alignment: .leading, spacing: 10) {
+            // 源三选：自动（GitHub 失败换 Gitee）/ 锁定 GitHub / 锁定 Gitee
+            HStack(spacing: 8) {
+                Text("更新源")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.secondary)
+                if let active = updater.activeSourceLabel {
+                    Text("当前：\(active)")
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 2)
+                        .background(Capsule().fill(Theme.brand.opacity(0.10)))
+                }
+                Spacer()
+                Button {
+                    showServerEditor.toggle()
+                    serverURL = AppUpdateService.serverBaseURL
+                    giteeRepoInput = AppUpdateService.giteeRepo
+                } label: {
                     Image(systemName: showServerEditor ? "chevron.up" : "chevron.down")
                         .font(.system(size: 12, weight: .semibold))
                         .foregroundStyle(Theme.tertiary)
                 }
-                .contentShape(Rectangle())
+                .buttonStyle(.plain)
             }
-            .buttonStyle(.plain)
+            HStack(spacing: 8) {
+                ForEach(UpdateSource.allCases, id: \.rawValue) { source in
+                    let selected = selectedSource == source
+                    Button {
+                        guard selectedSource != source else { return }
+                        selectedSource = source
+                        AppUpdateService.updateSource = source
+                        Task { await updater.manualCheck() }
+                    } label: {
+                        Text(source.title)
+                            .font(.system(size: 12, weight: .semibold))
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 6)
+                            .background(Capsule().fill(selected ? Theme.brand : Theme.surfaceAlt))
+                            .foregroundStyle(selected ? Color.white : Theme.secondary)
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
+                }
+            }
             if showServerEditor {
+                Text("GitHub Releases API 根（默认公开仓库，一般不用改）")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.tertiary)
                 TextField("https://api.github.com/repos/用户/仓库", text: $serverURL)
                     .textFieldStyle(.roundedBorder)
                     .keyboardType(.URL)
                     .autocorrectionDisabled()
                     .textInputAutocapitalization(.never)
                     .font(.system(size: 13, design: .monospaced))
-                Button("保存地址并重新检查") {
+                Text("Gitee 下载仓库（owner/repo，国内直连用）")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.tertiary)
+                TextField("用户/jihe-drive-releases", text: $giteeRepoInput)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .font(.system(size: 13, design: .monospaced))
+                Button("保存并重新检查") {
                     AppUpdateService.serverBaseURL = serverURL
+                    AppUpdateService.giteeRepo = giteeRepoInput
                     Task { await updater.manualCheck() }
                 }
                 .font(.system(size: 13, weight: .semibold))

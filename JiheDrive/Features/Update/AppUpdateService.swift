@@ -21,6 +21,9 @@ struct AppUpdateManifest: Codable, Equatable {
     let sha256: String
     let notes: String
     let publishedAt: String?
+    /// IPA 附件直链（GitHub/Gitee 的 browser_download_url；下载优先用这个，
+    /// GitHub 源另有 latest 固定名直链兜底，Gitee 无固定直链机制必须有它）
+    let assetURL: String?
 
     var isValid: Bool {
         guard schemaVersion == 1, product == "JiheDrive", build > 0 else { return false }
@@ -62,6 +65,30 @@ private struct GitHubReleasePayload: Decodable {
         case publishedAt = "published_at"
         case assets
     }
+}
+
+// MARK: - 更新源
+
+/// 更新源：自动（GitHub 失败自动换 Gitee）/ 锁定 GitHub / 锁定 Gitee（国内直连快）。
+/// Gitee 源 = 公开仓库的 Releases（API v5 字段与 GitHub 对齐，解析复用同一套）。
+enum UpdateSource: String, CaseIterable {
+    case auto
+    case github
+    case gitee
+
+    var title: String {
+        switch self {
+        case .auto: return "自动"
+        case .github: return "GitHub"
+        case .gitee: return "Gitee（国内快）"
+        }
+    }
+}
+
+/// 单个更新源端点（Releases API 根，匿名可读）
+struct UpdateEndpoint {
+    let label: String
+    let apiBase: String
 }
 
 // MARK: - 检查节奏（24h 一次自动检查；失败 15 分钟后重试；可忽略某版本）
@@ -125,6 +152,8 @@ final class AppUpdateService: ObservableObject {
     @Published private(set) var history: [AppUpdateManifest] = []
     /// 自动检查发现新版时置 true，RootView 据此弹更新页（手动检查不打扰）
     @Published var offerSheet = false
+    /// 本次检查实际生效的更新源（auto 模式下 GitHub 失败会切 Gitee，UI 显示用）
+    @Published private(set) var activeSourceLabel: String?
 
     /// 最新 Release 的 IPA 附件直链（检查成功后保存，下载时使用）
     private var latestAssetURL: URL?
@@ -139,10 +168,48 @@ final class AppUpdateService: ObservableObject {
     // MARK: 配置
 
     /// 默认更新源：GitHub 下载仓库的 API 根（公开仓库匿名可读）
-    private static let defaultSource = "https://api.github.com/repos/SerendipityBro/jihe-drive-releases"
+    private static let githubAPIBase = "https://api.github.com/repos/SerendipityBro/jihe-drive-releases"
 
-    /// 更新源地址（长按更新页状态区可改，无需重新编译）。
+    /// Gitee 下载仓库（owner/repo，公开）。默认与 GitHub 同名；不同账号在
+    /// 更新页「更新源 → 高级」里改，存 UserDefaults，无需重新编译。
+    static var giteeRepo: String {
+        get {
+            let stored = UserDefaults.standard.string(forKey: "app.update.gitee.repo")?
+                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+            return stored.isEmpty ? "SerendipityBro/jihe-drive-releases" : stored
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "app.update.gitee.repo") }
+    }
+
+    private static var giteeAPIBase: String {
+        "https://gitee.com/api/v5/repos/\(giteeRepo)"
+    }
+
+    /// 用户选定的更新源（auto/github/gitee，存 UserDefaults）
+    static var updateSource: UpdateSource {
+        get {
+            UpdateSource(rawValue: UserDefaults.standard.string(forKey: "app.update.source") ?? "") ?? .auto
+        }
+        set { UserDefaults.standard.set(newValue.rawValue, forKey: "app.update.source") }
+    }
+
+    /// 按选定源组成端点尝试序列；auto = GitHub 优先、失败换 Gitee。
+    /// GitHub 端点走 serverBaseURL（默认官方地址，长按更新页可自定义 API 根）。
+    private static var endpoints: [UpdateEndpoint] {
+        switch updateSource {
+        case .github:
+            return [UpdateEndpoint(label: "GitHub", apiBase: serverBaseURL)]
+        case .gitee:
+            return [UpdateEndpoint(label: "Gitee", apiBase: giteeAPIBase)]
+        case .auto:
+            return [UpdateEndpoint(label: "GitHub", apiBase: serverBaseURL),
+                    UpdateEndpoint(label: "Gitee", apiBase: giteeAPIBase)]
+        }
+    }
+
+    /// 自定义 GitHub API 根（长按更新页状态区可改，无需重新编译）。
     /// 旧版曾存 8.141.3.227 自建服务器地址：服务器已退役，读到旧值直接迁移回默认。
+    /// 注意：这是「锁定 GitHub 源时的 API 根」高级配置；Gitee 仓库另有 giteeRepo 配置。
     static var serverBaseURL: String {
         get {
             let defaults = UserDefaults.standard
@@ -157,7 +224,7 @@ final class AppUpdateService: ObservableObject {
                 // 旧服务器地址等历史脏数据：清掉，回归默认 GitHub 源
                 defaults.removeObject(forKey: "app.update.server")
             }
-            return defaultSource
+            return githubAPIBase
         }
         set { UserDefaults.standard.set(newValue, forKey: "app.update.server") }
     }
@@ -169,18 +236,8 @@ final class AppUpdateService: ObservableObject {
         Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "-"
     }
 
-    private static var releasesBase: String {
-        serverBaseURL.trimmingCharacters(in: .whitespaces)
-    }
-    /// 最新 Release（GitHub API，无鉴权）
-    private static var latestReleaseURL: URL {
-        URL(string: releasesBase.appending("/releases/latest"))!
-    }
-    /// 历史版本（GitHub API，最近 15 条）
-    private static var historyReleaseURL: URL {
-        URL(string: releasesBase.appending("/releases?per_page=15"))!
-    }
-    /// 兜底下载地址：latest 附件固定名直链（302 到 release-assets）
+    /// 兜底下载地址：GitHub latest 附件固定名直链（302 到 release-assets）。
+    /// 仅 GitHub 源有此固定名机制；Gitee 必须用检查时拿到的附件直链。
     private static var fallbackIPAURL: URL {
         URL(string: "https://github.com/SerendipityBro/jihe-drive-releases/releases/latest/download/JiheDrive.ipa")!
     }
@@ -216,47 +273,62 @@ final class AppUpdateService: ObservableObject {
         // 下载中不打断；已知新版时手动检查改为重新校验清单
         if case .downloading = phase { return }
         phase = .checking
-        do {
-            var request = URLRequest(url: Self.latestReleaseURL,
-                                     cachePolicy: .reloadIgnoringLocalCacheData,
-                                     timeoutInterval: 15)
-            request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
-            request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
-            let (data, response) = try await URLSession.shared.data(for: request)
-            guard let http = response as? HTTPURLResponse else {
-                throw AppUpdateError.invalid("响应异常")
-            }
-            guard http.statusCode == 200 else {
-                throw AppUpdateError.invalid("GitHub 返回 \(http.statusCode)")
-            }
-            guard data.count <= 512 * 1024 else {
-                throw AppUpdateError.invalid("版本信息异常")
-            }
-            let manifest = try Self.manifest(fromReleaseJSON: data)
-            policy.recordSuccess()
-            if manifest.build > Self.installedBuild {
-                currentManifest = manifest
-                phase = .available(manifest)
-                // 自动检查且用户没忽略过这个版本 → 弹全局更新页；手动检查不打扰
-                if !manual, !policy.isIgnored(build: manifest.build) {
-                    offerSheet = true
+        var lastFailure = ""
+        // auto 模式依次试 GitHub → Gitee；锁定单源时只有一个端点
+        for endpoint in Self.endpoints {
+            do {
+                let manifest = try await Self.fetchLatest(endpoint: endpoint)
+                policy.recordSuccess()
+                activeSourceLabel = endpoint.label
+                if manifest.build > Self.installedBuild {
+                    currentManifest = manifest
+                    phase = .available(manifest)
+                    // 下载直链（GitHub/Gitee 都取 Release 附件 browser_download_url）
+                    latestAssetURL = manifest.assetURL.flatMap(URL.init(string:))
+                    // 自动检查且用户没忽略过这个版本 → 弹全局更新页；手动检查不打扰
+                    if !manual, !policy.isIgnored(build: manifest.build) {
+                        offerSheet = true
+                    }
+                } else {
+                    currentManifest = nil
+                    latestAssetURL = nil
+                    phase = .upToDate(local: Self.installedBuild, remote: manifest.build)
                 }
-            } else {
-                currentManifest = nil
-                phase = .upToDate(local: Self.installedBuild, remote: manifest.build)
+                return
+            } catch let error as AppUpdateError {
+                lastFailure = error.localizedDescription
+            } catch {
+                lastFailure = "连接更新源失败：\(error.localizedDescription)"
             }
-        } catch let error as AppUpdateError {
-            policy.recordFailure()
-            phase = .failed(error.localizedDescription)
-        } catch {
-            policy.recordFailure()
-            phase = .failed("连接更新源失败：\(error.localizedDescription)")
         }
+        policy.recordFailure()
+        activeSourceLabel = nil
+        phase = .failed(lastFailure.isEmpty ? "所有更新源都不可用" : lastFailure)
     }
 
     // MARK: Release → 清单
 
-    /// GitHub Release JSON → AppUpdateManifest
+    /// 从单个源端点拉取 latest Release 并解析为清单
+    nonisolated private static func fetchLatest(endpoint: UpdateEndpoint) async throws -> AppUpdateManifest {
+        var request = URLRequest(url: URL(string: endpoint.apiBase.appending("/releases/latest"))!,
+                                 cachePolicy: .reloadIgnoringLocalCacheData,
+                                 timeoutInterval: 15)
+        request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
+        let (data, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse else {
+            throw AppUpdateError.invalid("响应异常")
+        }
+        guard http.statusCode == 200 else {
+            throw AppUpdateError.invalid("\(endpoint.label) 返回 \(http.statusCode)")
+        }
+        guard data.count <= 512 * 1024 else {
+            throw AppUpdateError.invalid("版本信息异常")
+        }
+        return try manifest(fromReleaseJSON: data)
+    }
+
+    /// GitHub/Gitee Release JSON → AppUpdateManifest
     nonisolated private static func manifest(fromReleaseJSON data: Data) throws -> AppUpdateManifest {
         try manifest(from: JSONDecoder().decode(GitHubReleasePayload.self, from: data))
     }
@@ -305,7 +377,8 @@ final class AppUpdateService: ObservableObject {
             size: asset.size,
             sha256: sha,
             notes: notes,
-            publishedAt: payload.publishedAt)
+            publishedAt: payload.publishedAt,
+            assetURL: asset.browserDownloadURL)
         guard manifest.isValid else {
             throw AppUpdateError.invalid("版本信息无效（\(tag)）")
         }
@@ -314,13 +387,14 @@ final class AppUpdateService: ObservableObject {
 
     // MARK: 历史版本
 
-    /// 拉取历史版本（GitHub Releases 最近 15 条；失败静默；每次进入更新页都刷新）
+    /// 拉取历史版本（当前首选源最近 15 条；失败静默；每次进入更新页都刷新）
     func loadHistory() async {
-        var request = URLRequest(url: Self.historyReleaseURL,
+        guard let endpoint = Self.endpoints.first else { return }
+        var request = URLRequest(url: URL(string: endpoint.apiBase.appending("/releases?per_page=15"))!,
                                  cachePolicy: .reloadIgnoringLocalCacheData,
                                  timeoutInterval: 12)
         request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
-        request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+        request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse, http.statusCode == 200,
