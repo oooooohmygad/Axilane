@@ -72,6 +72,9 @@ struct LampDetailView: View {
             ScrollView(showsIndicators: true) {
                 VStack(spacing: 8) {
                     productCard
+                    if store.authStatusText != nil || store.unconfirmedHint != nil {
+                        lampHintBanner
+                    }
                     colorCard
                     levelSliderCard(icon: "sun.max.fill", title: "灯光亮度", value: $brightness,
                                     caption: "0–255；设备回报值会自动同步到滑块", kind: .brightness)
@@ -148,6 +151,29 @@ struct LampDetailView: View {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             withAnimation(Motion.quick) { toast = nil }
         }
+    }
+
+    // MARK: - 状态提示条（GAUT/NAUT 认证状态 + 指令无回报警示）
+
+    /// 「连上调不了」的原因提示：灯具推送的认证状态 + 指令无回报警示
+    private var lampHintBanner: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            if let auth = store.authStatusText {
+                Label(auth, systemImage: "lock.shield.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.orange)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if let hint = store.unconfirmedHint {
+                Label(hint, systemImage: "questionmark.circle.fill")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Theme.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
     // MARK: - 产品卡（产品 + 通道 + 状态 + 断开；无大标题行）

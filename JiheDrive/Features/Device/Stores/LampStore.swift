@@ -28,6 +28,14 @@ final class LampStore: ObservableObject {
     @Published private(set) var lastAckedCommand: UInt8?
     /// 回显来源：nil=无 / "设备回报" / "上次下发（本地记忆）"
     @Published private(set) var echoSource: String?
+    /// 灯具认证状态（FFE2 通知里的 GAUT/NAUT ASCII 推送，官方 App 同款判定）：
+    /// GAUT=已被官方 App 激活/绑定（只认 SM4 加密指令，明文帧会被静默忽略）；
+    /// NAUT=未认证（明文透传可用）。「连上调不了」时的首要线索。
+    @Published private(set) var authStatusText: String?
+    /// 指令已发出但 1.5s 内无任何设备回报的行内提示
+    @Published private(set) var unconfirmedHint: String?
+    private var echoCounter = 0
+    private var ackWatchdog: Task<Void, Never>?
 
     private let decoder = LampFrameDecoder()
     private weak var ble: DeviceBLEManager?
@@ -51,6 +59,11 @@ final class LampStore: ObservableObject {
         }
         serial = 0
         commandBusy = false
+        authStatusText = nil
+        unconfirmedHint = nil
+        echoCounter = 0
+        ackWatchdog?.cancel()
+        ackWatchdog = nil
         restoreEchoCache()
         ble.registerDataHandler("lamp") { [weak self] data in
             Task { @MainActor in self?.feed(data) }
@@ -60,6 +73,8 @@ final class LampStore: ObservableObject {
 
     func deactivate() {
         ble?.unregisterDataHandler("lamp")
+        ackWatchdog?.cancel()
+        ackWatchdog = nil
     }
 
     /// 清空缓存数据（日志/错误），不动产品识别结果
@@ -67,6 +82,7 @@ final class LampStore: ObservableObject {
         logs = []
         lastError = ""
         commandBusy = false
+        unconfirmedHint = nil
     }
 
     // MARK: - 组帧下发
@@ -130,9 +146,24 @@ final class LampStore: ObservableObject {
             }
             appendLog("\(label)：\(frame.hexString)")
             lastError = ""
+            startAckWatchdog()
         } catch {
             lastError = error.localizedDescription
             appendLog("发送失败：\(error.localizedDescription)")
+        }
+    }
+
+    /// 指令写出去但 1.5 秒内灯没有任何回报：多半是灯不认明文帧（已认证 GAUT 状态）
+    /// 或通道/帧型不匹配——给行内提示而不是静默，让「连上调不了」看得到方向
+    private func startAckWatchdog() {
+        ackWatchdog?.cancel()
+        let baseline = echoCounter
+        ackWatchdog = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 1_500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            guard self.echoCounter == baseline else { return }
+            self.unconfirmedHint = "指令已发出，灯具无回报确认——调节若无效，多为灯具处于「已认证(GAUT)」加密状态（用官方 App 解绑/恢复出厂可退回明文透传），或当前通道与帧型不匹配"
+            appendLog("指令 1.5s 无回报（可能 GAUT 加密状态或帧型不匹配）")
         }
     }
 
@@ -190,6 +221,17 @@ final class LampStore: ObservableObject {
     // MARK: - 回包处理
 
     private func feed(_ data: Data) {
+        // GAUT/NAUT 是灯具主动推送的认证状态 ASCII（官方 App 同款判定），不是 5A A5/A1 帧，
+        // 帧解析器会静默丢弃——先识别再进帧解析。「有时连上调不了」时这里直接给出原因。
+        if let text = String(data: data, encoding: .ascii) {
+            if text.contains("GAUT") {
+                authStatusText = "灯具上报：已认证（GAUT）——被官方 App 激活过的灯只收加密指令，明文调节会被忽略"
+                appendLog("灯具认证状态：GAUT（已认证，明文指令可能被忽略）")
+            } else if text.contains("NAUT") {
+                authStatusText = "灯具上报：未认证（NAUT）——明文透传可用，正常调节"
+                appendLog("灯具认证状态：NAUT（未认证，透传可用）")
+            }
+        }
         for frame in decoder.feed(data) {
             switch frame.kind {
             case .standard(_, let serial, let fields):
@@ -204,6 +246,8 @@ final class LampStore: ObservableObject {
 
     /// 回包 TLV → 设备状态回显：颜色(02)/亮度(03)/速度(04)/模式(08 或原命令 85)
     private func applyEcho(command: UInt8, data: [UInt8]) {
+        echoCounter &+= 1
+        unconfirmedHint = nil
         switch command {
         case 0x02, 0x80 where data.count >= 3:
             if data.count >= 3 {
