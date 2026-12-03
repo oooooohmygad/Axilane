@@ -129,6 +129,13 @@ enum BMSProtocol {
 
     static func batteryTypeText(_ value: UInt16) -> String {
         switch value {
+        // 蚂蚁新固件编码 = 0xFB00|类型（官方 APK batteryType() 逐值实锤：64241=0xFB01 三元）
+        case 64241: return "三元锂"
+        case 64242: return "磷酸铁锂"
+        case 64243: return "钛酸锂"
+        case 64246: return "钠电"
+        case 64247: return "磷酸锰铁锂"
+        // 旧固件小值编码（彦阳等协议赋 1/2/3）
         case 1: return "三元锂"
         case 2: return "磷酸铁锂"
         case 3: return "钛酸锂"
