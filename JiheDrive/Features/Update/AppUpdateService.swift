@@ -172,13 +172,13 @@ final class AppUpdateService: ObservableObject {
     /// 默认更新源：GitHub 下载仓库的 API 根（公开仓库匿名可读）
     private static let githubAPIBase = "https://api.github.com/repos/SerendipityBro/jihe-drive-releases"
 
-    /// Gitee 下载仓库（owner/repo，公开）。默认与 GitHub 同名；不同账号在
-    /// 更新页「更新源 → 高级」里改，存 UserDefaults，无需重新编译。
+    /// Gitee 下载仓库（owner/repo，公开）。默认 ChenYuLong6/jihe-drive-releases；
+    /// 不同账号在更新页「更新源 → 高级」里改，存 UserDefaults，无需重新编译。
     static var giteeRepo: String {
         get {
             let stored = UserDefaults.standard.string(forKey: "app.update.gitee.repo")?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return stored.isEmpty ? "SerendipityBro/jihe-drive-releases" : stored
+            return stored.isEmpty ? "ChenYuLong6/jihe-drive-releases" : stored
         }
         set { UserDefaults.standard.set(newValue, forKey: "app.update.gitee.repo") }
     }
