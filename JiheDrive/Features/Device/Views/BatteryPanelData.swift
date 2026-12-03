@@ -108,7 +108,8 @@ extension BatteryPanelData {
         if !rt.protectNames.isEmpty {
             data.alarms = rt.protectNames
         } else {
-            data.alarms = BMSProtocol.flagNames(rt.warningFlags, table: BMSProtocol.warningFlags)
+            // 告警位先滤掉状态类位（MOS 开/待机/均衡…），否则健康板每帧都报假警
+            data.alarms = BMSProtocol.displayWarningNames(rt.warningFlags)
                 + BMSProtocol.flagNames(rt.protectFlags, table: BMSProtocol.protectFlags)
         }
     }

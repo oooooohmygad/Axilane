@@ -10,6 +10,8 @@ struct VehicleView: View {
     @EnvironmentObject private var seatLinkage: SeatLinkageStore
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.activeMainTab) private var activeMainTab
+    /// 主界面翻页拖动/落定中：背景视频与 3D 静帧，拖动窗口不参与逐帧合成
+    @Environment(\.pageTransitioning) private var pageTransitioning
 
     @StateObject private var model3D = VehicleModelLoader()
     @State private var heroGLB: URL?
@@ -342,7 +344,7 @@ struct VehicleView: View {
                 glbLoadFailed = false
                 Task { await loadHeroModel() }
             },
-            screenActive: activeMainTab == .vehicle,
+            screenActive: activeMainTab == .vehicle && !pageTransitioning,
             lightsOn: appearance.resolvedScheme == .dark,
             liveCharging: model.liveBatteryOfSelected?.isLiveCharging,
             batteryLoading: model.batteryLoading,

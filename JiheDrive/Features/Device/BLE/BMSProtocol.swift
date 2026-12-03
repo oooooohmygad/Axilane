@@ -81,6 +81,23 @@ enum BMSProtocol {
         "蚂蚁充电连接", "均衡等待", "测试模式", "内部通信不稳定"
     ]
 
+    /// 告警域 17 起多为「运行状态」位（MOS 开/待机/均衡是健康板常态，真机帧常置 23/24/26）：
+    /// 不进告警列表，否则待机的健康板每帧都报假警。位集对照 maibms BitDict.stateBits
+    /// （两版官方小程序界面层逐位校对的结论）；保护域无状态位，不用过滤。
+    static let warningStateBits: Set<Int> = [
+        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+        35, 36, 37, 39, 40, 41, 42, 45, 48, 50, 51, 52,
+    ]
+
+    /// 面板告警列表用：过滤状态位后的真实告警名
+    static func displayWarningNames(_ mask: UInt64) -> [String] {
+        var result: [String] = []
+        for index in 0..<min(warningFlags.count, 64) where !warningStateBits.contains(index) {
+            if (mask & (UInt64(1) << UInt64(index))) != 0 { result.append(warningFlags[index]) }
+        }
+        return result
+    }
+
     static let protectFlags: [String] = [
         "设置电芯类型", "单体过压保护", "单体二级过压", "总压过压保护", "单体欠压保护",
         "单体二级欠压", "总压欠压保护", "单体压差保护", "充电高温保护", "放电高温保护",
@@ -95,13 +112,17 @@ enum BMSProtocol {
         "采集 Boot 模式"
     ]
 
+    /// 电池状态字（0x11 DATA[1]）。对齐 maibms docs/05：真机 state=3 与告警位 26
+    /// （待机状态）互证锁定。旧映射 1=充电中/3=放电中整体错一位——静置的板子
+    /// 会被显示成「充电中」（2026-12-03 用户帧实测 state=01，按旧表正是这个误报）。
     static func batteryStateText(_ value: UInt8) -> String {
         switch value {
-        case 0: return "静止"
-        case 1: return "充电中"
-        case 2: return "待机中"
-        case 3: return "放电中"
-        case 4: return "异常"
+        case 0: return "无状态"
+        case 1: return "静止"
+        case 2: return "充电中"
+        case 3: return "待机中"
+        case 4: return "放电中"
+        case 5: return "异常"
         default: return "未知(\(value))"
         }
     }
@@ -378,6 +399,9 @@ private struct ByteReader {
     var offset = 0
     var failed = false
 
+    /// 剩余未读字节数：0x11 扩展段固件可选（14B/24B 两种都有实机），越界前先看它
+    var remaining: Int { bytes.count - offset }
+
     mutating func u8() -> UInt8 {
         guard offset < bytes.count else { failed = true; return 0 }
         let value = bytes[offset]
@@ -409,6 +433,19 @@ private struct ByteReader {
         let b4 = u8(), b5 = u8(), b6 = u8(), b7 = u8()
         return UInt64(b0) | (UInt64(b1) << 8) | (UInt64(b2) << 16) | (UInt64(b3) << 24)
             | (UInt64(b4) << 32) | (UInt64(b5) << 40) | (UInt64(b6) << 48) | (UInt64(b7) << 56)
+    }
+
+    /// 可选字段读取：剩余不足时不动游标、不置 failed，字段保持默认 0
+    mutating func skipU32IfAvailable() {
+        if remaining >= 4 { offset += 4 }
+    }
+
+    mutating func u16IfAvailable() -> UInt16 {
+        remaining >= 2 ? u16() : 0
+    }
+
+    mutating func i16IfAvailable() -> Int16 {
+        remaining >= 2 ? i16() : 0
     }
 }
 
@@ -469,18 +506,23 @@ extension BMSProtocol {
         value.batteryType = reader.u16()
         _ = reader.u32() // 累计放电容量
         _ = reader.u32() // 累计充电容量
-        _ = reader.u32() // 累计放电时间
-        _ = reader.u32() // 累计充电时间
-        _ = reader.u32() // 本次充电时长
-        _ = reader.u32() // 上次充电间隔
-        value.chargeRemainingMinutes = reader.u16()
-        value.dischargeRemainingMinutes = reader.u16()
-        value.highSpeedCurrent = Double(reader.i16()) / 10.0
-        _ = reader.u16() // 有效期
-        _ = reader.u16() // 采集故障
-        value.chargerVoltage = Double(reader.u16()) / 10.0
-        value.chargerCurrent = Double(reader.u16()) / 10.0
-        value.chargerState = reader.u16()
+        // ↓ t0+70 起为可选扩展区（对齐 maibms RealtimeDecoder）：实机固件扩展段有
+        // 14B / 24B 两种，2026-12-03 蚂蚁 20 串板实测 LEN=0xA8=168（14B 段）。旧代码
+        // 按 24B 全量无条件读，「有效期」处游标越界 → failed → 整帧 return nil →
+        // 「通知一直在收、数据永远上不了屏」的根因。现按剩余长度逐字段取，缺的按 0；
+        // 核心段（到累计充电容量）不足仍整体拒绝。
+        reader.skipU32IfAvailable() // 累计放电时间
+        reader.skipU32IfAvailable() // 累计充电时间
+        reader.skipU32IfAvailable() // 本次充电时长
+        reader.skipU32IfAvailable() // 上次充电间隔
+        value.chargeRemainingMinutes = reader.u16IfAvailable()
+        value.dischargeRemainingMinutes = reader.u16IfAvailable()
+        value.highSpeedCurrent = Double(reader.i16IfAvailable()) / 10.0
+        _ = reader.u16IfAvailable() // 有效期
+        _ = reader.u16IfAvailable() // 采集故障
+        value.chargerVoltage = Double(reader.u16IfAvailable()) / 10.0
+        value.chargerCurrent = Double(reader.u16IfAvailable()) / 10.0
+        value.chargerState = reader.u16IfAvailable()
 
         guard !reader.failed else { return nil }
         value.rawHex = data.map { String(format: "%02X", $0) }.joined()

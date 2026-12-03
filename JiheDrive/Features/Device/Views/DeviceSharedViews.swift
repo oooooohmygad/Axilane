@@ -196,6 +196,9 @@ private enum DeviceScanFilter: Hashable {
 
 struct DeviceScanSheet: View {
     @EnvironmentObject private var ble: DeviceBLEManager
+    /// 发现列表走 manager 的独立小对象（BLEDiscoveryStore）：RSSI 风暴只重算本 sheet，
+    /// 不再连累常驻的设备页/详情页；ble 仍提供 isScanning/lastError/连接操作
+    @ObservedObject private var discovery = DeviceBLEManager.shared.discovery
     @Environment(\.dismiss) private var dismiss
     let filter: DeviceKind?
     let onConnected: (BLEDevice) -> Void
@@ -219,7 +222,7 @@ struct DeviceScanSheet: View {
     ]
 
     private var visibleDevices: [BLEDevice] {
-        let base = ble.discovered.filter { device in
+        let base = discovery.devices.filter { device in
             // 无名设备 + 手机/穿戴等杂设备全部隐藏
             guard !device.name.trimmingCharacters(in: .whitespaces).isEmpty else { return false }
             let lower = device.name.lowercased()
@@ -245,7 +248,7 @@ struct DeviceScanSheet: View {
         guard let name = autoConnectName else { return nil }
         let remembered = name.trimmingCharacters(in: .whitespaces)
         guard remembered.count >= 3 else { return nil }
-        return ble.discovered.first { device in
+        return discovery.devices.first { device in
             let advertised = device.name.trimmingCharacters(in: .whitespaces)
             guard !advertised.isEmpty else { return false }
             if let allowedKinds, !allowedKinds.contains(device.kind) { return false }
@@ -329,7 +332,7 @@ struct DeviceScanSheet: View {
                 ble.startScan()
             }
             .onAppear { tryRememberedConnect() }
-            .onChange(of: ble.discovered) { _, _ in tryRememberedConnect() }
+            .onChange(of: discovery.devices) { _, _ in tryRememberedConnect() }
             .onDisappear { ble.stopScan() }
         }
     }
@@ -580,8 +583,9 @@ struct DeviceScanSheet: View {
     /// 用户把广播名反馈进来即可加白名单。
     @ViewBuilder
     private var unknownDevicesSection: some View {
-        if activeFilter == .all && !ble.unrecognizedDevices.isEmpty {
-            let items = ble.unrecognizedDevices.sorted { $0.rssi > $1.rssi }
+        if activeFilter == .all && !discovery.unrecognized.isEmpty {
+            // 落库时已按 RSSI 排好并截尾 30 台，这里直接用
+            let items = discovery.unrecognized
             VStack(alignment: .leading, spacing: 10) {
                 Text("其他蓝牙设备（\(items.count)）")
                     .font(.system(size: 13, weight: .semibold))

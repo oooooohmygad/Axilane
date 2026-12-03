@@ -200,6 +200,10 @@ final class BMSStore: ObservableObject {
             lastNotifyLogAt = now
             let stats = antDecoder.rejectSummary()
             appendLog("通知 ×\(notifyCount)，最近 \(data.count) 字节：\(data.hexString.prefix(64))\(stats)")
+            // 拒绝计数随摘要清零：它是本窗口的体检指标。不清零会一直累计，
+            // 日志永远挂着开连那几次拒绝（本次排障就被恒定的「尾不匹配4/CRC错8」
+            // 带偏过——稳态其实一帧没拒，帧全在解析层丢的）
+            antDecoder.resetStats()
             notifyCount = 0
         }
         switch brand {

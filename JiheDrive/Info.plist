@@ -19,8 +19,12 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.6.5</string>
 	<key>CFBundleVersion</key>
-	<string>324</string>
+	<string>325</string>
 	<key>LSRequiresIPhoneOS</key>
+	<true/>
+	<!-- ProMotion 高刷：不声明此 key 时 iOS 15+ 一律把 App 钳在 60fps（120Hz 机型也是），
+	     声明后系统才允许按需跑到 120。低配真机需回归视频背景+3D 页的 GPU 压力。 -->
+	<key>CADisableMinimumFrameDurationOnPhone</key>
 	<true/>
 	<key>UILaunchScreen</key>
 	<dict>

@@ -21,6 +21,98 @@ private final class PendingWrite {
     }
 }
 
+/// 扫描发现列表（已识别设备 / 未识别广播）的落库器：独立 ObservableObject，
+/// 只有扫描 sheet 观察它。此前两个数组直接挂在 manager 上，每条 RSSI 广播
+/// 都要「原地改 + 排序」两次发布，而 manager 的观察者一大片（常驻设备页、
+/// 所有详情页）——马路边一开扫描就是每秒 10-30 次整页重算，翻页时尤其卡。
+/// 现在 didDiscover 只改私有工作副本，0.5 秒合并一拍、单次赋值发布；
+/// 首台设备立即落库，扫描页第一行不用等，记忆设备自动重连也不延迟。
+/// 未识别广播按 RSSI 截尾 30 台：人流密集区 15 秒能攒上百台，全量发布没有意义。
+/// 仅在主线程调用（CoreBluetooth 回调在 main queue，与 manager 同纪律）。
+final class BLEDiscoveryStore: ObservableObject {
+    @Published private(set) var devices: [BLEDevice] = []
+    @Published private(set) var unrecognized: [UnrecognizedDevice] = []
+
+    /// 「其他蓝牙设备」区上限（按 RSSI 截尾）
+    private static let unrecognizedCap = 30
+    /// RSSI/改名合并落库窗口：信号格 2Hz 刷新绰绰有余
+    private static let flushInterval: TimeInterval = 0.5
+
+    private var workDevices: [UUID: BLEDevice] = [:]
+    private var workUnrecognized: [UUID: UnrecognizedDevice] = [:]
+    private var flushScheduled = false
+
+    /// 开始新扫描：清空两层列表与工作副本
+    func reset() {
+        workDevices = [:]
+        workUnrecognized = [:]
+        flushScheduled = false
+        devices = []
+        unrecognized = []
+    }
+
+    /// 记录/更新一台已识别设备；返回 true 表示本次是首次发现
+    @discardableResult
+    func register(_ device: BLEDevice) -> Bool {
+        let isNew = workDevices[device.id] == nil
+        if var old = workDevices[device.id] {
+            old.rssi = device.rssi
+            if old.name.isEmpty, !device.name.isEmpty { old.name = device.name }
+            workDevices[device.id] = old
+        } else {
+            workDevices[device.id] = device
+        }
+        if isNew, devices.isEmpty {
+            flush()
+        } else {
+            scheduleFlush()
+        }
+        return isNew
+    }
+
+    /// 记录/更新一台白名单外广播；返回 true 表示首次见到（只对它落日志）
+    @discardableResult
+    func registerUnrecognized(id: UUID, name: String, rssi: Int) -> Bool {
+        if var old = workUnrecognized[id] {
+            old.rssi = rssi
+            if old.name.isEmpty { old.name = name }
+            workUnrecognized[id] = old
+            scheduleFlush()
+            return false
+        }
+        workUnrecognized[id] = UnrecognizedDevice(id: id, name: name, rssi: rssi)
+        scheduleFlush()
+        return true
+    }
+
+    /// 手动改归类（低频用户操作，直接落库）
+    func setKind(_ kind: DeviceKind, for id: UUID) {
+        guard var device = workDevices[id] else { return }
+        device.kind = kind
+        workDevices[id] = device
+        flush()
+    }
+
+    private func scheduleFlush() {
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.flushInterval) { [weak self] in
+            self?.flush()
+        }
+    }
+
+    /// 单次赋值 = 单次发布；两层列表已在落库时排好序
+    private func flush() {
+        flushScheduled = false
+        devices = workDevices.values.sorted { $0.rssi > $1.rssi }
+        unrecognized = Array(
+            workUnrecognized.values
+                .sorted { $0.rssi > $1.rssi }
+                .prefix(Self.unrecognizedCap)
+        )
+    }
+}
+
 /// 设备页统一蓝牙中心：扫描、连接、服务发现、特征读写、通知分发、断线重连。
 /// 每类设备（DeviceKind）可同时各连一台；同类再连会替换旧的。
 /// 所有 CoreBluetooth 回调都在 main queue 上，UI 可直接观察 @Published 状态。
@@ -63,7 +155,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     @Published private(set) var powerState: CBManagerState = .unknown
     @Published private(set) var isScanning = false
-    @Published private(set) var discovered: [BLEDevice] = []
+    /// 扫描发现列表走独立小对象（见 BLEDiscoveryStore）：RSSI 风暴只重算扫描 sheet，
+    /// 不再连累本 manager 的所有观察者（设备页/详情页）
+    let discovery = BLEDiscoveryStore()
     /// 每类已连接设备（同时多类）
     @Published private(set) var connectedDevices: [DeviceKind: BLEDevice] = [:]
     /// 每类连接状态
@@ -87,9 +181,6 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     /// 自动连接防重入：一次开机只尝试一次存档
     private var autoConnectAttempted = false
     private var scanKinds: Set<DeviceKind> = Set(DeviceKind.primaryKinds)
-    /// 白名单外、有名字且非手机类杂设备的广播（设备改过名就会落在这里）：
-    /// 不进扫描主列表，但保留给扫描页「其他蓝牙设备」区展示 + 蓝牙日志
-    @Published private(set) var unrecognizedDevices: [UnrecognizedDevice] = []
     /// 收包诊断日志限速：每 kind 最近一次落日志时间
     private var lastRXLogAt: [DeviceKind: Date] = [:]
 
@@ -445,8 +536,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             return
         }
         stopScan()
-        discovered = []
-        unrecognizedDevices = []
+        discovery.reset()
         setLastError(nil)
         scanKinds = kinds ?? Set(DeviceKind.primaryKinds)
         isScanning = true
@@ -456,7 +546,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isScanning else { return }
             self.stopScan()
-            self.log("扫描结束 · 发现 \(self.discovered.count) 台")
+            self.log("扫描结束 · 发现 \(self.discovery.devices.count) 台")
         }
         scanTimeout = work
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: work)
@@ -470,8 +560,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     }
 
     func setKind(_ kind: DeviceKind, for id: UUID) {
-        guard let index = discovered.firstIndex(where: { $0.id == id }) else { return }
-        discovered[index].kind = kind
+        discovery.setKind(kind, for: id)
     }
 
     // MARK: - 连接
@@ -968,14 +1057,9 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
                             "realme", "pixel", "sm-g", "sm-a", "watch", "buds", "band",
                             "手环", "手机", "耳机", "平板", "电视", "音箱"]
                 if !junk.contains(where: { lower.contains($0) }) {
-                    log("广播未识别（已过滤）：\(trimmed)（\(RSSI.intValue) dBm）")
-                    if let idx = unrecognizedDevices.firstIndex(where: { $0.id == peripheral.identifier }) {
-                        unrecognizedDevices[idx].rssi = RSSI.intValue
-                        if unrecognizedDevices[idx].name.isEmpty { unrecognizedDevices[idx].name = trimmed }
-                    } else {
-                        unrecognizedDevices.append(
-                            UnrecognizedDevice(id: peripheral.identifier, name: trimmed, rssi: RSSI.intValue)
-                        )
+                    // 首次见到才落日志；后续 RSSI 更新合并进下一拍落库，不再逐条发布
+                    if discovery.registerUnrecognized(id: peripheral.identifier, name: trimmed, rssi: RSSI.intValue) {
+                        log("广播未识别（已过滤）：\(trimmed)（\(RSSI.intValue) dBm）")
                     }
                 }
             }
@@ -995,15 +1079,8 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
             bmsBrand: kind == .bms ? BMSBrand.detect(name: name) : nil,
             lampTransport: kind == .lamp ? LampTransport.detect(name: name) : nil
         )
-        if let index = discovered.firstIndex(where: { $0.id == device.id }) {
-            var old = discovered[index]
-            old.rssi = device.rssi
-            if old.name.isEmpty, !device.name.isEmpty { old.name = device.name }
-            discovered[index] = old
-            discovered.sort { $0.rssi > $1.rssi }
-        } else {
-            discovered.append(device)
-            discovered.sort { $0.rssi > $1.rssi }
+        // 落库走 discovery（工作副本合并 0.5s 一拍、单次赋值发布）；首次发现才落日志
+        if discovery.register(device) {
             log("发现 \(device.kind.shortTitle)：\(device.displayName)（\(device.rssi) dBm）")
         }
     }

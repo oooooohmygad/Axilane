@@ -55,6 +55,11 @@ struct MainTabView: View {
     @State private var settingsMounted = false
     /// 翻页动画结束后再卸「我的」，避免滑出动画中途闪空
     @State private var settingsUnloadTask: Task<Void, Never>?
+    /// 翻页拖动/动画窗口冻结重层：背景视频与 3D WebGL 在窗口内静帧（松手落定后恢复）。
+    /// 高帧（120fps）后每帧预算减半，拖动窗口内最贵的合成参与者就是这两层。
+    @State private var pageTransitioning = false
+    @State private var pageTransitionHold: Task<Void, Never>?
+    @State private var pageTransitionArmAt: TimeInterval = 0
 
     private var tabs: [MainTab] { MainTab.allCases }
     private var index: Int { tabs.firstIndex(of: tab) ?? 0 }
@@ -111,6 +116,7 @@ struct MainTabView: View {
             .frame(width: geo.size.width, height: geo.size.height)
         }
         .environment(\.activeMainTab, tab)
+        .environment(\.pageTransitioning, pageTransitioning)
         .onPreferenceChange(DeviceDetailActiveKey.self) { active in
             // 手势被临时摘掉（进详情 / 切到 CarPlay 页）时 onEnded 不会来，
             // 状态必须在这里收尾，否则 isDragging 卡住会让后续翻页永远没有动画、
@@ -127,6 +133,8 @@ struct MainTabView: View {
         .onChange(of: tab) { _, newTab in
             // 点底栏切页时清掉残留位移，避免和翻页动画叠在一起抖一下
             if !isDragging { dragOffset = 0 }
+            // 底栏点按/拖动落定都带 0.35s 翻页 spring：窗口内冻结重层
+            holdPageTransitionFreeze()
             applyStatusBar()
             // 「我的」挂载管理：进入即挂载；切走等翻页动画（0.35s spring）结束后再卸
             if newTab == .settings {
@@ -148,6 +156,21 @@ struct MainTabView: View {
     /// 其余页是浅色底，用系统默认（浅色模式黑字 / 深色模式白字）。
     private func applyStatusBar() {
         UIApplication.shared.statusBarStyle = (tab == .vehicle) ? .lightContent : .default
+    }
+
+    /// 冻结租约：拖动事件至多每 0.25s 续一次（手指按多久都不断租），
+    /// 最后一次续租后 0.55s 解冻——覆盖 Motion.page（0.35/0.88 spring）落定全程。
+    private func holdPageTransitionFreeze() {
+        pageTransitioning = true
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - pageTransitionArmAt >= 0.25 else { return }
+        pageTransitionArmAt = now
+        pageTransitionHold?.cancel()
+        pageTransitionHold = Task {
+            try? await Task.sleep(nanoseconds: 550_000_000)
+            guard !Task.isCancelled else { return }
+            pageTransitioning = false
+        }
     }
 
     @ViewBuilder
@@ -209,6 +232,9 @@ struct MainTabView: View {
                 // 纵向：不碰 dragOffset，让 ScrollView 自己滚
                 guard panAxis == .horizontal else { return }
 
+                // 拖动窗口内冻结视频/3D（租约按 0.25s 续，见 holdPageTransitionFreeze）
+                holdPageTransitionFreeze()
+
                 var offset = dx
                 // 首尾再往外拖时给阻尼，拖不动但有余量
                 if (index == 0 && offset > 0) || (index == tabs.count - 1 && offset < 0) {
@@ -221,6 +247,8 @@ struct MainTabView: View {
                 let horizontal = panAxis == .horizontal
                 panAxis = nil
                 isDragging = false
+                // 松手后的落定动画（回弹或翻页）也走冻结窗口
+                if horizontal { holdPageTransitionFreeze() }
 
                 // 纵向手势直接放弃，不做任何翻页动作
                 guard horizontal else {
@@ -505,6 +533,17 @@ extension EnvironmentValues {
         get { self[ActiveMainTabKey.self] }
         set { self[ActiveMainTabKey.self] = newValue }
     }
+
+    /// 主界面翻页拖动/落定动画进行中：车辆页据此把背景视频与 3D WebGL 静帧，
+    /// 拖动窗口内不参与逐帧合成（VehicleView 折进 screenActive）。
+    var pageTransitioning: Bool {
+        get { self[PageTransitioningKey.self] }
+        set { self[PageTransitioningKey.self] = newValue }
+    }
+}
+
+private struct PageTransitioningKey: EnvironmentKey {
+    static let defaultValue: Bool = false
 }
 
 extension Motion {
