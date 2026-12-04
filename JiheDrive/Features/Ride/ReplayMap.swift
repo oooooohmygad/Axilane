@@ -609,10 +609,11 @@ final class ReplayTrackOverlay: NSObject, MKOverlay {
 
 // draw(_:zoomScale:) 只在 MKOverlayPathRenderer 上可覆写，MKOverlayRenderer 没有这个方法
 final class ReplayTrackRenderer: MKOverlayPathRenderer {
-    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale) {
+    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
         guard let route = overlay as? ReplayTrackOverlay else { return }
         let coords = route.coordinates
-        guard coords.count > 1, let ctx = UIGraphicsGetCurrentContext() else { return }
+        guard coords.count > 1 else { return }
+        let ctx = context
 
         let unit = MKRoadWidthAtZoomScale(zoomScale)
         let core = max(3.4, min(8.0, unit * 0.20))
