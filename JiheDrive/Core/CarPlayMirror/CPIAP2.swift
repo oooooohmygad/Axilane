@@ -158,6 +158,7 @@ enum CPIAP2 {
     struct WiFiInfo {
         let ssid: String
         let password: String
+        /// 0 = 未知。家里路由常是 2.4G，写死 36 会让 iOS 切 5G 信道掉线。
         let channel: UInt8
     }
 
@@ -172,11 +173,15 @@ enum CPIAP2 {
             return Parameter(id: 0, value: try inner.encoded())
         }()]
         if let wifi {
-            let group1 = try [
+            var inner: [Parameter] = [
                 string(0, wifi.ssid), string(1, wifi.password),
-                Parameter(id: 2, value: Data([wifi.channel])), string(3, address),
-                Parameter(id: 4, value: Data([wifi.password.isEmpty ? 0 : 2])),
-            ].reduce(into: Data()) { $0.append(try $1.encoded()) }
+            ]
+            if wifi.channel > 0 {
+                inner.append(Parameter(id: 2, value: Data([wifi.channel])))
+            }
+            inner.append(string(3, address))
+            inner.append(Parameter(id: 4, value: Data([wifi.password.isEmpty ? 0 : 2])))
+            let group1 = try inner.reduce(into: Data()) { $0.append(try $1.encoded()) }
             fields.append(Parameter(id: 1, value: group1))
         }
         fields += [

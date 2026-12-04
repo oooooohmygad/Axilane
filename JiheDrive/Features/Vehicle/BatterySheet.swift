@@ -1,9 +1,10 @@
 import SwiftUI
 
-/// 电池详情：V2 骨架 + batteryInfo 实时电气。布局对齐极核车辆信息页——大电量、工况格、充电/健康卡片，无本地曲线。
+/// 电池详情：深色电量主视觉 + 工况/健康分栏，无 SOC 曲线。
 struct BatterySheet: View {
     @EnvironmentObject private var model: AppModel
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     let vehicle: Vehicle
 
     @State private var refreshing = false
@@ -134,92 +135,107 @@ struct BatterySheet: View {
     // MARK: - Hero
 
     private var hero: some View {
-        VStack(spacing: 16) {
-            HStack(alignment: .center, spacing: 16) {
-                socRing
-                VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 8) {
-                        Text(statusLabel)
-                            .font(.system(size: 12, weight: .bold))
-                            .foregroundStyle(charging ? heroAccent : Theme.secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Capsule().fill(heroAccent.opacity(charging ? 0.16 : 0.08)))
-                        if battery?.isOnline == false {
-                            Text("离线")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Theme.tertiary)
-                        }
+        VStack(alignment: .leading, spacing: 22) {
+            HStack {
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(heroAccent)
+                        .frame(width: 7, height: 7)
+                    Text(statusLabel)
+                        .font(.system(size: 12, weight: .bold))
+                    if battery?.isOnline == false {
+                        Text("· 离线")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Color.white.opacity(0.55))
                     }
-                    HStack(alignment: .firstTextBaseline, spacing: 4) {
-                        Text("\(rangeKm)")
-                            .font(.system(size: 34, weight: .bold, design: .rounded))
-                            .foregroundStyle(Theme.label)
-                            .monospacedDigit()
-                        Text("km")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.secondary)
-                    }
-                    Text(charging && !etaText.isEmpty ? "充满还需 \(etaText)" : "剩余续航")
-                        .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.tertiary)
                 }
+                .foregroundStyle(.white)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 6)
+                .background(Capsule().fill(Color.white.opacity(0.14)))
                 Spacer(minLength: 0)
+                if charging {
+                    Image(systemName: "bolt.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Color(hex: 0xBBF7D0))
+                }
             }
 
+            HStack(alignment: .lastTextBaseline, spacing: 6) {
+                Text("\(soc)")
+                    .font(.system(size: 64, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .monospacedDigit()
+                    .minimumScaleFactor(0.6)
+                Text("%")
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(Color.white.opacity(0.55))
+                    .padding(.bottom, 8)
+                Spacer(minLength: 8)
+                VStack(alignment: .trailing, spacing: 2) {
+                    Text("\(rangeKm)")
+                        .font(.system(size: 28, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .monospacedDigit()
+                    Text(charging && !etaText.isEmpty ? "充满 \(etaText)" : "km 续航")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Color.white.opacity(0.55))
+                }
+            }
+
+            batteryGlyph
+        }
+        .padding(20)
+        .background {
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: charging
+                            ? [Color(hex: 0x14532D), Color(hex: 0x166534), Color(hex: 0x052E16)]
+                            : [Color(hex: 0x0F172A), Color(hex: 0x1E293B), Color(hex: 0x0B1220)],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+        }
+        .overlay(alignment: .topTrailing) {
+            Circle()
+                .fill(heroAccent.opacity(0.28))
+                .frame(width: 160, height: 160)
+                .blur(radius: 46)
+                .offset(x: 40, y: -50)
+                .allowsHitTesting(false)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 28, style: .continuous))
+        .shadow(color: heroAccent.opacity(0.28), radius: 24, y: 10)
+    }
+
+    private var batteryGlyph: some View {
+        HStack(spacing: 6) {
             GeometryReader { geo in
                 let pct = CGFloat(soc) / 100
                 ZStack(alignment: .leading) {
-                    Capsule().fill(Theme.surfaceAlt)
-                    Capsule()
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
+                        .fill(Color.white.opacity(0.12))
+                    RoundedRectangle(cornerRadius: 8, style: .continuous)
                         .fill(
                             LinearGradient(
                                 colors: charging
-                                    ? [Color(hex: 0x4ADE80), Color(hex: 0x22C55E)]
-                                    : [heroAccent.opacity(0.55), heroAccent],
+                                    ? [Color(hex: 0x86EFAC), Color(hex: 0x22C55E)]
+                                    : [heroAccent.opacity(0.75), heroAccent],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
                         )
-                        .frame(width: max(8, geo.size.width * pct))
+                        .frame(width: max(10, (geo.size.width - 4) * pct))
+                        .padding(2)
                 }
             }
-            .frame(height: 8)
+            .frame(height: 22)
+            RoundedRectangle(cornerRadius: 2, style: .continuous)
+                .fill(Color.white.opacity(0.35))
+                .frame(width: 4, height: 10)
         }
-        .padding(18)
-        .background(Theme.surface)
-        .clipShape(RoundedRectangle(cornerRadius: 22, style: .continuous))
-        .shadow(color: Color.black.opacity(0.06), radius: 16, y: 6)
-    }
-
-    private var socRing: some View {
-        ZStack {
-            Circle()
-                .stroke(Theme.surfaceAlt, lineWidth: 8)
-            Circle()
-                .trim(from: 0, to: CGFloat(soc) / 100)
-                .stroke(
-                    AngularGradient(colors: [heroAccent.opacity(0.4), heroAccent], center: .center),
-                    style: StrokeStyle(lineWidth: 8, lineCap: .round)
-                )
-                .rotationEffect(.degrees(-90))
-            VStack(spacing: 0) {
-                Text("\(soc)")
-                    .font(.system(size: 28, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.label)
-                    .monospacedDigit()
-                Text("%")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.tertiary)
-            }
-            if charging {
-                Image(systemName: "bolt.fill")
-                    .font(.system(size: 11, weight: .bold))
-                    .foregroundStyle(heroAccent)
-                    .offset(y: 34)
-            }
-        }
-        .frame(width: 92, height: 92)
     }
 
     // MARK: - 工况
@@ -242,73 +258,63 @@ struct BatterySheet: View {
     }
 
     private var liveGrid: some View {
-        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-            ForEach(liveTiles, id: \.title) { tile in
-                liveTile(tile.title, tile.value, tile.unit, tile.icon)
-            }
-        }
-    }
-
-    private func liveTile(_ title: String, _ value: String, _ unit: String, _ icon: String) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(heroAccent)
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(heroAccent.opacity(0.12)))
-            VStack(alignment: .leading, spacing: 2) {
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.tertiary)
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(value)
-                        .font(.system(size: 18, weight: .bold, design: .rounded))
-                        .foregroundStyle(Theme.label)
-                        .monospacedDigit()
-                        .lineLimit(1)
-                        .minimumScaleFactor(0.7)
-                    Text(unit)
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.tertiary)
+        HStack(spacing: 0) {
+            ForEach(Array(liveTiles.enumerated()), id: \.element.title) { index, tile in
+                if index > 0 {
+                    Rectangle()
+                        .fill(Theme.separator.opacity(0.7))
+                        .frame(width: 1, height: 36)
                 }
+                VStack(spacing: 4) {
+                    Text(tile.title)
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.tertiary)
+                    HStack(alignment: .firstTextBaseline, spacing: 2) {
+                        Text(tile.value)
+                            .font(.system(size: 18, weight: .bold, design: .rounded))
+                            .foregroundStyle(Theme.label)
+                            .monospacedDigit()
+                            .minimumScaleFactor(0.7)
+                            .lineLimit(1)
+                        Text(tile.unit)
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.tertiary)
+                    }
+                }
+                .frame(maxWidth: .infinity)
             }
-            Spacer(minLength: 0)
         }
-        .padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.vertical, 16)
+        .padding(.horizontal, 8)
+        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     // MARK: - 充电 / 健康 / 用电
 
     private var chargeCard: some View {
-        AppleCard {
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 9) {
-                    Image(systemName: "bolt.fill")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(.white)
-                        .frame(width: 28, height: 28)
-                        .background(
-                            RoundedRectangle(cornerRadius: 8, style: .continuous)
-                                .fill(Color(hex: 0x22C55E))
-                        )
-                    Text("充电")
-                        .font(.system(size: 16, weight: .bold))
-                        .foregroundStyle(Theme.label)
-                    Spacer()
-                    StatusPill(
-                        text: charging ? "进行中" : "已停止",
-                        color: charging ? Theme.green : Theme.secondary,
-                        pulsing: charging
-                    )
-                }
-                HStack(spacing: 0) {
-                    chargeStat(battery?.chargeTimeString.flatMap { $0.isEmpty ? nil : $0 } ?? "—", "已充时长")
-                    Rectangle().fill(Theme.separator).frame(width: 1, height: 28)
-                    chargeStat(etaText.isEmpty ? "—" : etaText, "预计充满")
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Label("充电中", systemImage: "bolt.fill")
+                    .font(.system(size: 15, weight: .bold))
+                    .foregroundStyle(colorScheme == .dark ? Color(hex: 0xBBF7D0) : Color(hex: 0x166534))
+                Spacer()
+                if !etaText.isEmpty {
+                    Text("还需 \(etaText)")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(colorScheme == .dark ? Color(hex: 0x86EFAC) : Color(hex: 0x15803D))
                 }
             }
+            HStack(spacing: 0) {
+                chargeStat(battery?.chargeTimeString.flatMap { $0.isEmpty ? nil : $0 } ?? "—", "已充时长")
+                Rectangle().fill(Color(hex: 0x86EFAC).opacity(0.7)).frame(width: 1, height: 28)
+                chargeStat(etaText.isEmpty ? "—" : etaText, "预计充满")
+            }
         }
+        .padding(16)
+        .background(
+            RoundedRectangle(cornerRadius: 22, style: .continuous)
+                .fill(colorScheme == .dark ? Color(hex: 0x14532D).opacity(0.55) : Color(hex: 0xECFDF3))
+        )
     }
 
     private func chargeStat(_ value: String, _ label: String) -> some View {
@@ -326,17 +332,33 @@ struct BatterySheet: View {
     }
 
     private var healthCard: some View {
-        AppleCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("健康")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Theme.label)
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    ForEach(healthChips, id: \.title) { chip in
-                        MetricChip(title: chip.title, value: chip.value, unit: chip.unit, icon: chip.icon, color: chip.color)
+        VStack(alignment: .leading, spacing: 4) {
+            Text("健康")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.tertiary)
+                .padding(.horizontal, 4)
+            VStack(spacing: 0) {
+                ForEach(Array(healthChips.enumerated()), id: \.element.title) { index, chip in
+                    if index > 0 { HairLine() }
+                    HStack {
+                        Image(systemName: chip.icon)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(chip.color)
+                            .frame(width: 22)
+                        Text(chip.title)
+                            .font(.system(size: 15, weight: .medium))
+                            .foregroundStyle(Theme.label)
+                        Spacer()
+                        Text(chip.unit.map { "\(chip.value) \($0)" } ?? chip.value)
+                            .font(.system(size: 15, weight: .semibold, design: .rounded))
+                            .foregroundStyle(Theme.secondary)
+                            .monospacedDigit()
                     }
+                    .padding(.vertical, 12)
                 }
             }
+            .padding(.horizontal, 16)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
     }
 
@@ -361,27 +383,45 @@ struct BatterySheet: View {
     }
 
     private var usageCard: some View {
-        AppleCard {
-            VStack(alignment: .leading, spacing: 12) {
-                Text("用电")
-                    .font(.system(size: 16, weight: .bold))
-                    .foregroundStyle(Theme.label)
-                LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    if let v = battery?.powerUseToday, v > 0.05 {
-                        MetricChip(title: "今日用电", value: String(format: "%.1f", v), unit: "度", icon: "sun.max", color: Theme.orange)
-                    }
-                    if let v = battery?.powerUseMonth, v > 0.05 {
-                        MetricChip(title: "本月用电", value: String(format: "%.1f", v), unit: "度", icon: "calendar", color: Theme.brand)
-                    }
-                    if let v = battery?.powerChargeMonth, v > 0.05 {
-                        MetricChip(title: "本月充电量", value: String(format: "%.1f", v), unit: "度", icon: "bolt.circle", color: Theme.green)
-                    }
-                    if let n = battery?.chargeCount, n > 0 {
-                        MetricChip(title: "本月充电次数", value: "\(n)", unit: "次", icon: "repeat", color: Theme.indigo)
-                    }
+        VStack(alignment: .leading, spacing: 4) {
+            Text("用电")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.tertiary)
+                .padding(.horizontal, 4)
+            VStack(spacing: 0) {
+                if let v = battery?.powerUseToday, v > 0.05 {
+                    usageRow("今日用电", String(format: "%.1f 度", v))
+                }
+                if let v = battery?.powerUseMonth, v > 0.05 {
+                    HairLine()
+                    usageRow("本月用电", String(format: "%.1f 度", v))
+                }
+                if let v = battery?.powerChargeMonth, v > 0.05 {
+                    HairLine()
+                    usageRow("本月充电量", String(format: "%.1f 度", v))
+                }
+                if let n = battery?.chargeCount, n > 0 {
+                    HairLine()
+                    usageRow("本月充电次数", "\(n) 次")
                 }
             }
+            .padding(.horizontal, 16)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         }
+    }
+
+    private func usageRow(_ title: String, _ value: String) -> some View {
+        HStack {
+            Text(title)
+                .font(.system(size: 15, weight: .medium))
+                .foregroundStyle(Theme.label)
+            Spacer()
+            Text(value)
+                .font(.system(size: 15, weight: .semibold, design: .rounded))
+                .foregroundStyle(Theme.secondary)
+                .monospacedDigit()
+        }
+        .padding(.vertical, 12)
     }
 
     private var listCard: some View {
@@ -429,24 +469,10 @@ struct BatterySheet: View {
 
     private var skeleton: some View {
         VStack(spacing: 12) {
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Theme.surface)
-                .frame(height: 140)
-                .overlay {
-                    HStack(spacing: 16) {
-                        Circle().fill(Theme.surfaceAlt).frame(width: 92, height: 92)
-                        VStack(alignment: .leading, spacing: 10) {
-                            SkeletonBar(width: 72, height: 22, radius: 11)
-                            SkeletonBar(width: 120, height: 28, radius: 8)
-                        }
-                        Spacer()
-                    }
-                    .padding(18)
-                }
-            HStack(spacing: 10) {
-                SkeletonBar(height: 64, radius: 16)
-                SkeletonBar(height: 64, radius: 16)
-            }
+            RoundedRectangle(cornerRadius: 28, style: .continuous)
+                .fill(Color(hex: 0x0F172A).opacity(0.85))
+                .frame(height: 188)
+            SkeletonBar(height: 64, radius: 22)
         }
         .allowsHitTesting(false)
     }

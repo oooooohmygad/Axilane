@@ -214,7 +214,10 @@ final class CPReceiver {
             // 纯 TCP 监听：Bonjour 改用独立 NetService。
             // 日志里 -65555 NoAuth 就是把 _airplay._tcp 挂在 NWListener.service 上，
             // 本地网络未授权时整个 7000 监听被 failed，iPhone 永远回连不上。
-            let candidate = try NWListener(using: .tcp,
+            let params = NWParameters.tcp
+            params.allowLocalEndpointReuse = true
+            params.includePeerToPeer = true
+            let candidate = try NWListener(using: params,
                                            on: port.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .any)
             candidate.stateUpdateHandler = { [weak self, weak candidate] state in
                 guard let self, let candidate,

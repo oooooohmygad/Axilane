@@ -218,7 +218,7 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
         wifiSSID = ssid
         Self.savePassword(wifiPassword, for: ssid)
         rememberedPassword = !wifiPassword.isEmpty
-        CPWiFiDefaults.save(ssid: ssid, password: wifiPassword, channel: 36)
+        CPWiFiDefaults.save(ssid: ssid, password: wifiPassword, channel: 0)
         return true
     }
 

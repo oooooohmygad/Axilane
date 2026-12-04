@@ -232,16 +232,17 @@ final class CPBootstrap {
                 }
             }
             if controlConnected || requested { return }
-            // 家里 Wi-Fi 上 iOS 连 192.168.x:7000 常被路由器 AP 隔离/无 hairpin；
-            // 同机先走 127.0.0.1 且不带入网，避免 0x4301 触发重连把 en0 打空。
-            try requestSession(configuration, address: "127.0.0.1", includeWiFi: false)
+            // 同机 CarPlay：iPhone 已在当前 Wi-Fi 上。
+            // 1) 用本机 LAN IP、不带入网——家里路由也能出画；再带 SSID/密码会让
+            //    iOS 重连（尤其写死 5G 信道 36），en0 掉线，7000 永远等不到。
+            // 2) 若干秒后若还没控制连接，再补「带入网但不写信道」，仪表热点才需要。
+            let lan = configuration.address
+            try requestSession(configuration, address: lan, includeWiFi: false)
             if !requested {
-                let lan = configuration.address
                 let retries: [(TimeInterval, String, Bool)] = [
-                    (3.0, "127.0.0.1", false),
-                    (5.0, lan, false),
-                    (8.0, lan, true),
-                    (12.0, "127.0.0.1", true),
+                    (2.0, lan, false),
+                    (4.5, lan, true),
+                    (8.0, "127.0.0.1", false),
                 ]
                 for item in retries {
                     schedule(after: item.0) { [weak self] in
@@ -251,14 +252,14 @@ final class CPBootstrap {
                             let target = item.1.isEmpty ? live.address : item.1
                             try self.requestSession(live, address: target, includeWiFi: item.2)
                         } catch {
-                            self.finish("重发 CarPlay 会话失败：\(error.localizedDescription)")
+                            self.stage("跳过该次 StartSession：\(error.localizedDescription)")
                         }
                     }
                 }
             }
             requested = true
             stage(.sessionRequested)
-            stage("已请求在 127.0.0.1:\(configuration.port) 启动 CarPlay（同机环回，家里 Wi-Fi 不走局域网 hairpin）")
+            stage("已请求在 \(lan.isEmpty ? "本机" : lan):\(configuration.port) 启动 CarPlay（当前 Wi-Fi，不强制入网）")
         default:
             stage(String(format: "未处理的配件消息 0x%04X", message.id))
         }
@@ -276,7 +277,11 @@ final class CPBootstrap {
             guard let wifi = CPWiFiDefaults.validated() else {
                 throw CPError.malformed(CPWiFiDefaults.validationError() ?? "Wi-Fi 预设无效")
             }
-            wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: wifi.channel)
+            if wifi.password.isEmpty {
+                stage("未保存当前网密码，StartSession 不带入网（避免把家里 Wi-Fi 当成开放网络）")
+            } else {
+                wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: wifi.channel)
+            }
         }
         stage("StartSession \(target):\(configuration.port)\(includeWiFi ? "（带入网）" : "（不入网）")")
         try send(CPIAP2.carPlayStartSession(address: target,
@@ -303,8 +308,7 @@ enum CPWiFiDefaults {
         if let error = validationError() { return nil }
         let ssid = defaults.string(forKey: "cp.wifi.ssid") ?? ""
         let password = defaults.string(forKey: "cp.wifi.password") ?? ""
-        var channel = UInt8(defaults.integer(forKey: "cp.wifi.channel"))
-        if channel == 0 { channel = 36 }
+        let channel = UInt8(defaults.integer(forKey: "cp.wifi.channel"))
         return Preset(ssid: ssid, password: password, channel: channel)
     }
 

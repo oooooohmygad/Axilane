@@ -172,20 +172,17 @@ struct DeviceDetailActiveKey: PreferenceKey {
     }
 }
 
-/// Liquid Glass 悬浮导航：玻璃胶囊底（镜面高光 + 内缘折射）+ 液态玻璃选中片。
-/// 部署目标 iOS 17，系统 glassEffect（iOS 26+）不可用，质感全部自绘：
-/// 高光用 plusLighter 白渐变模拟镜面反射，内外两层描边模拟玻璃厚度的边缘折射。
+/// 悬浮 Tab：对齐 iOS 26 Liquid Glass TabView（掘金 / WWDC25）。
+/// 选中项 = 图标+标题的独立玻璃片（跟内容尺寸走），未选中只留图标均分剩余空间。
+/// 部署 iOS 17：glassEffect 用材质+matchedGeometry 模拟；iOS 26+ 走系统液态玻璃。
 private struct LiquidTabBar: View {
     let tab: MainTab
     let onSelect: (MainTab) -> Void
     var onScrub: ((MainTab) -> Void)? = nil
+    @Namespace private var tabGlass
     @State private var barWidth: CGFloat = 1
-    /// 手指在底栏上的 x；非空时玻璃片跟手，松手回落到当前 Tab
-    @State private var dragX: CGFloat?
 
     var body: some View {
-        // compiler(>=6.2) ≈ Xcode 26+：glassEffect 等 iOS 26 符号只存在于新 SDK，
-        // 老 Xcode（16.4/Swift 6.1）连编译期都找不到符号，#available 挡不住，必须宏剔除。
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             nativeBody
@@ -198,64 +195,37 @@ private struct LiquidTabBar: View {
     }
 
     #if compiler(>=6.2)
-    /// iOS 26+：系统原生 Liquid Glass。
-    /// 关键写法：glassEffect 必须挂在「带内容的视图本体」上——内容永远渲染在玻璃之上。
-    /// 之前挂在空形状的 background 里，GlassEffectContainer 会把玻璃层合成到
-    /// 兄弟内容之上，图标文字全被玻璃盖住（v1.4.1-v1.4.3 图标文字不可见的根因）。
-    /// 选中胶囊同样直接挂在按钮内容本体上，glassEffectID 跨按钮移动时系统做液态形变。
     @available(iOS 26.0, *)
     private var nativeBody: some View {
-        GlassEffectContainer(spacing: 10) {
-            barStack
-                .glassEffect(.regular.tint(.white.opacity(0.18)), in: Capsule())
-                .frame(maxWidth: 340)
-                .padding(.horizontal, 16)
-                .padding(.bottom, 8)
+        GlassEffectContainer(spacing: 0) {
+            tabRow
+                .padding(5)
+                .glassEffect(.regular, in: Capsule())
         }
+        .frame(maxWidth: 360)
+        .padding(.horizontal, 16)
+        .padding(.bottom, 10)
         .animation(Motion.liquidTab, value: tab)
     }
     #endif
 
-    private var tabCount: CGFloat { CGFloat(MainTab.allCases.count) }
-    private var cellWidth: CGFloat { barWidth / max(tabCount, 1) }
-
-    /// 高亮铺满当前这一格（只留 2pt 贴边，不再缩成小胶囊）
-    private var pillWidth: CGFloat { max(cellWidth, 1) }
-
-    private var pillOffset: CGFloat {
-        let maxX = max(0, barWidth - pillWidth)
-        if let dragX {
-            return min(max(dragX - pillWidth / 2, 0), maxX)
-        }
-        let index = CGFloat(MainTab.allCases.firstIndex(of: tab) ?? 0)
-        return min(max(index * cellWidth, 0), maxX)
-    }
-
-    /// 按钮行 + 整格高亮 + 拖动手势。外圈玻璃在 legacy/native 各自再包一层。
-    private var barStack: some View {
+    private var legacyBody: some View {
         tabRow
-            .padding(3)
-            .overlay(alignment: .leading) { fullSlotPill }
+            .padding(5)
             .background {
-                GeometryReader { geo in
-                    Color.clear
-                        .onAppear { barWidth = geo.size.width }
-                        .onChange(of: geo.size.width) { _, width in barWidth = width }
-                }
+                Capsule(style: .continuous)
+                    .fill(.ultraThinMaterial)
             }
-            .contentShape(Capsule())
-            .coordinateSpace(name: "tabBar")
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 8, coordinateSpace: .named("tabBar"))
-                    .onChanged { value in
-                        dragX = value.location.x
-                        (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
-                    }
-                    .onEnded { value in
-                        (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
-                        withAnimation(Motion.liquidTab) { dragX = nil }
-                    }
-            )
+            .overlay {
+                Capsule(style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.55), lineWidth: 0.8)
+            }
+            .shadow(color: Color.black.opacity(0.16), radius: 20, x: 0, y: 8)
+            .shadow(color: Color.black.opacity(0.06), radius: 3, x: 0, y: 1)
+            .frame(maxWidth: 360)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+            .animation(Motion.liquidTab, value: tab)
     }
 
     private var tabRow: some View {
@@ -264,47 +234,23 @@ private struct LiquidTabBar: View {
                 itemButton(item)
             }
         }
-    }
-
-    private var fullSlotPill: some View {
-        GeometryReader { geo in
-            slidingGlass
-                .frame(width: max(geo.size.width / tabCount, 1), height: geo.size.height)
-                .offset(x: pillOffset)
-                .animation(
-                    dragX == nil ? Motion.liquidTab : .interactiveSpring(response: 0.18, dampingFraction: 0.92),
-                    value: pillOffset
-                )
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { barWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { _, width in barWidth = width }
+            }
         }
-        .allowsHitTesting(false)
-    }
-
-    /// 叠在整格上的选中玻璃：跟手横滑，松手落到当前 Tab。
-    private var slidingGlass: some View {
-        Capsule(style: .continuous)
-            .fill(.regularMaterial)
-            .overlay {
-                Capsule(style: .continuous)
-                    .fill(Color.white.opacity(0.38))
-            }
-            .overlay {
-                Capsule(style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.55), Color.white.opacity(0.08), .clear],
-                            startPoint: .top,
-                            endPoint: UnitPoint(x: 0.5, y: 0.72)
-                        )
-                    )
-                    .blendMode(.plusLighter)
-            }
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.72), lineWidth: 1)
-            }
-            .shadow(color: Color.black.opacity(0.16), radius: 10, x: 0, y: 3)
-            .padding(1)
-            .allowsHitTesting(false)
+        .contentShape(Capsule())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .local)
+                .onChanged { value in
+                    (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
+                }
+                .onEnded { value in
+                    (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
+                }
+        )
     }
 
     private func tab(at x: CGFloat, width: CGFloat) -> MainTab {
@@ -312,68 +258,6 @@ private struct LiquidTabBar: View {
         let n = all.count
         let i = min(max(Int((x / max(width, 1)) * CGFloat(n)), 0), n - 1)
         return all[i]
-    }
-
-    /// iOS 17–25：纯自绘玻璃（渐变高光 + 边缘描边模拟，无系统 glassEffect 可用）
-
-    private var legacyBody: some View {
-        barStack
-            .background { glassBase }
-            .overlay { rimLight }
-            .shadow(color: Color.black.opacity(0.22), radius: 22, x: 0, y: 10)
-            .shadow(color: Color.black.opacity(0.10), radius: 4, x: 0, y: 1)
-            .frame(maxWidth: 340)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
-            .animation(Motion.liquidTab, value: tab)
-    }
-
-    /// 玻璃底：浅色页上也要看得出霜面。不用 grouped 实色垫底（会把材质衬成一块白板）。
-    private var glassBase: some View {
-        ZStack {
-            Capsule(style: .continuous)
-                .fill(.thinMaterial)
-            Capsule(style: .continuous)
-                .fill(Color.black.opacity(0.10))
-            Capsule(style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.34), Color.white.opacity(0.06), Color.black.opacity(0.06)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    )
-                )
-                .blendMode(.plusLighter)
-                .allowsHitTesting(false)
-        }
-    }
-
-    /// 边缘折射：外圈细亮线（左上强）+ 内收一圈粗描边晕开
-    private var rimLight: some View {
-        ZStack {
-            Capsule(style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.62), Color.white.opacity(0.12)],
-                        startPoint: .topLeading,
-                        endPoint: .bottomTrailing
-                    ),
-                    lineWidth: 1
-                )
-            Capsule(style: .continuous)
-                .strokeBorder(
-                    LinearGradient(
-                        colors: [Color.white.opacity(0.28), Color.white.opacity(0.04)],
-                        startPoint: .top,
-                        endPoint: .bottom
-                    ),
-                    lineWidth: 3
-                )
-                .blur(radius: 1.4)
-                .padding(1)
-                .blendMode(.plusLighter)
-        }
-        .allowsHitTesting(false)
     }
 
     private func itemButton(_ item: MainTab) -> some View {
@@ -396,46 +280,60 @@ private struct LiquidTabBar: View {
         .accessibilityLabel(item.title)
     }
 
-    /// iOS 26+：标签在滑动玻璃片之上，选中用品牌色。
     #if compiler(>=6.2)
+    /// 玻璃挂在选中标签本体上（图标在玻璃之上），glassEffectID 跨 Tab 液态形变。
     @available(iOS 26.0, *)
+    @ViewBuilder
     private func nativeItemLabel(_ item: MainTab, selected: Bool) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: selected ? item.activeIcon : item.icon)
-                .font(.system(size: 15, weight: .semibold))
-            if selected {
-                Text(item.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .fixedSize()
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
-            }
+        let label = tabLabel(item, selected: selected)
+        if selected {
+            label
+                .glassEffect(.regular.interactive(), in: Capsule())
+                .glassEffectID("main-tab-selection", in: tabGlass)
+        } else {
+            label
         }
-        .foregroundStyle(selected ? Theme.brand : Theme.label)
-        .padding(.horizontal, 6)
-        .frame(height: 52)
-        .frame(maxWidth: .infinity)
-        .contentShape(Rectangle())
     }
     #endif
 
-    /// iOS 17–25：同样叠在滑动玻璃片上。
     private func legacyItemLabel(_ item: MainTab, selected: Bool) -> some View {
-        HStack(spacing: 5) {
+        tabLabel(item, selected: selected)
+            .background {
+                if selected {
+                    Capsule(style: .continuous)
+                        .fill(.regularMaterial)
+                        .overlay {
+                            Capsule(style: .continuous)
+                                .fill(Color.white.opacity(0.42))
+                        }
+                        .overlay {
+                            Capsule(style: .continuous)
+                                .strokeBorder(Color.white.opacity(0.65), lineWidth: 0.7)
+                        }
+                        .shadow(color: Color.black.opacity(0.10), radius: 8, y: 2)
+                        .matchedGeometryEffect(id: "main-tab-selection", in: tabGlass)
+                }
+            }
+    }
+
+    /// 选中：图标+标题，宽度跟内容；未选中：仅图标，均分剩下的栏宽。
+    private func tabLabel(_ item: MainTab, selected: Bool) -> some View {
+        HStack(spacing: 6) {
             Image(systemName: selected ? item.activeIcon : item.icon)
-                .font(.system(size: 15, weight: .semibold))
+                .font(.system(size: 17, weight: .semibold))
+                .symbolRenderingMode(.monochrome)
             if selected {
                 Text(item.title)
                     .font(.system(size: 13, weight: .semibold))
                     .lineLimit(1)
                     .fixedSize()
-                    .transition(.opacity.combined(with: .scale(scale: 0.9)))
+                    .transition(.opacity.combined(with: .scale(scale: 0.92)))
             }
         }
-        .foregroundStyle(selected ? Theme.brand : Theme.secondary)
-        .padding(.horizontal, 6)
-        .frame(height: 52)
-        .frame(maxWidth: .infinity)
+        .foregroundStyle(selected ? Color.primary : Color.secondary)
+        .padding(.horizontal, selected ? 16 : 0)
+        .frame(height: 44)
+        .frame(maxWidth: selected ? nil : .infinity)
         .contentShape(Rectangle())
     }
 }

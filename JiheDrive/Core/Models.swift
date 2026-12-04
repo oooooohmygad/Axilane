@@ -889,15 +889,75 @@ enum ReplayClock {
             fraction = raw - Double(index)
         }
 
-        let a = points[index]
-        let b = points[min(index + 1, points.count - 1)]
+        let n = points.count
+        let i1 = index
+        let i2 = min(index + 1, n - 1)
+        let i0 = max(0, index - 1)
+        let i3 = min(index + 2, n - 1)
+        let t = fraction
         let point = Coordinate(
-            latitude: a.latitude + (b.latitude - a.latitude) * fraction,
-            longitude: a.longitude + (b.longitude - a.longitude) * fraction
+            latitude: catmull(points[i0].latitude, points[i1].latitude, points[i2].latitude, points[i3].latitude, t),
+            longitude: catmull(points[i0].longitude, points[i1].longitude, points[i2].longitude, points[i3].longitude, t)
         )
-        let sa = speeds.indices.contains(index) ? speeds[index] : 0
-        let sb = speeds.indices.contains(index + 1) ? speeds[index + 1] : sa
-        return (point, sa + (sb - sa) * fraction)
+        let sa = speeds.indices.contains(i1) ? speeds[i1] : 0
+        let sb = speeds.indices.contains(i2) ? speeds[i2] : sa
+        return (point, sa + (sb - sa) * t)
+    }
+
+    /// GPS 上报经常夹 0：用相邻点距离补，再做 5 点均值，回放数字才不会一闪一闪。
+    static func normalizedSpeeds(
+        points: [Coordinate],
+        speeds: [Double],
+        times: [TimeInterval]
+    ) -> [Double] {
+        let n = points.count
+        guard n > 0 else { return [] }
+        var raw = speeds
+        if raw.count > n { raw = Array(raw.prefix(n)) }
+        if raw.count < n {
+            raw.append(contentsOf: Array(repeating: raw.last ?? 0, count: n - raw.count))
+        }
+        let timed = times.count == n
+        for i in 0..<n {
+            var value = raw[i]
+            if value < 1.2, i + 1 < n {
+                let meters = haversine(points[i], points[i + 1])
+                let dt = timed ? times[i + 1] - times[i] : 0
+                if dt > 0.45, dt < 40, meters > 1.2, meters < 140 {
+                    value = meters / dt * 3.6
+                }
+            }
+            raw[i] = min(max(value, 0), 90)
+        }
+        var out = raw
+        for i in 0..<n {
+            var sum = 0.0
+            var count = 0.0
+            let lo = max(0, i - 2)
+            let hi = min(n - 1, i + 2)
+            for k in lo...hi {
+                sum += raw[k]
+                count += 1
+            }
+            out[i] = sum / max(count, 1)
+        }
+        return out
+    }
+
+    private static func catmull(_ p0: Double, _ p1: Double, _ p2: Double, _ p3: Double, _ t: Double) -> Double {
+        let t2 = t * t
+        let t3 = t2 * t
+        return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+    }
+
+    private static func haversine(_ a: Coordinate, _ b: Coordinate) -> Double {
+        let r = 6_371_000.0
+        let p1 = a.latitude * .pi / 180
+        let p2 = b.latitude * .pi / 180
+        let dLat = p2 - p1
+        let dLon = (b.longitude - a.longitude) * .pi / 180
+        let h = sin(dLat / 2) * sin(dLat / 2) + cos(p1) * cos(p2) * sin(dLon / 2) * sin(dLon / 2)
+        return 2 * r * asin(min(1, sqrt(h)))
     }
 
     private static func isUnix(_ value: TimeInterval) -> Bool {

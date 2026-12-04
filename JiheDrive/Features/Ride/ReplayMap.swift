@@ -106,8 +106,7 @@ struct ReplayMap: UIViewRepresentable {
         private var lastCourse: CLLocationDirection = 0
         /// 上一帧 onTick 时刻：平滑系数按真实帧间隔算，掉帧时不再放大滞后
         private var lastTickTime: CFTimeInterval = 0
-        private var lastPose: CLLocationCoordinate2D?
-        private var lastPoseAt: CFTimeInterval = 0
+        private var displaySpeed: Double = 0
 
         deinit {
             displayLink?.invalidate()
@@ -118,7 +117,17 @@ struct ReplayMap: UIViewRepresentable {
             tickProxy.owner = self
             allPoints = points
             modelPoints = points.map { Coordinate(latitude: $0.latitude, longitude: $0.longitude) }
-            self.speeds = speeds.count == points.count ? speeds : Array(repeating: 0, count: points.count)
+            let padded = speeds.count == points.count ? speeds : {
+                var extra = speeds
+                if extra.count > points.count { extra = Array(extra.prefix(points.count)) }
+                extra.append(contentsOf: Array(repeating: extra.last ?? 0, count: max(0, points.count - extra.count)))
+                return extra
+            }()
+            self.speeds = ReplayClock.normalizedSpeeds(
+                points: points.map { Coordinate(latitude: $0.latitude, longitude: $0.longitude) },
+                speeds: padded,
+                times: times
+            )
             guard points.count > 1 else { return }
 
             maxSpeed = max(self.speeds.max() ?? 0, 1)
@@ -240,8 +249,9 @@ struct ReplayMap: UIViewRepresentable {
             if lastProgressStamp > 0 {
                 let dt = now - lastProgressStamp
                 let delta = progress - self.progress
-                if dt > 0.002, dt < 0.25, delta >= 0, delta < 0.05 {
-                    progressVelocity = delta / dt
+                if dt > 0.002, dt < 0.25, delta >= 0, delta < 0.08 {
+                    let instant = delta / dt
+                    progressVelocity += (instant - progressVelocity) * 0.4
                 }
             } else {
                 progressVelocity = 0
@@ -361,7 +371,8 @@ struct ReplayMap: UIViewRepresentable {
                 heading: heading,
                 mapHeading: map.camera.heading,
                 playing: followEnabled,
-                progress: progress
+                progress: progress,
+                lockHeading: cinematicEnabled && followEnabled
             )
         }
 
@@ -383,19 +394,12 @@ struct ReplayMap: UIViewRepresentable {
             CATransaction.setDisableActions(true)
             marker?.coordinate = current
             CATransaction.commit()
-            // 轨迹点速度常为 0（停车点插值/GPS 空洞），用地图位移补真实车速，避免刚开动就显示「静止」
-            let now = CACurrentMediaTime()
-            var kmh = sample.speed
-            if let last = lastPose {
-                let dt = now - lastPoseAt
-                if dt > 0.02, dt < 0.5 {
-                    let meters = CLLocation(latitude: last.latitude, longitude: last.longitude)
-                        .distance(from: CLLocation(latitude: current.latitude, longitude: current.longitude))
-                    kmh = max(kmh, meters / dt * 3.6)
-                }
+            if displaySpeed <= 0.01 {
+                displaySpeed = sample.speed
+            } else {
+                displaySpeed += (sample.speed - displaySpeed) * 0.16
             }
-            lastPose = current
-            lastPoseAt = now
+            let kmh = displaySpeed
             marker?.speed = kmh
             marker?.heading = heading
             if let marker, let view = map.view(for: marker) as? ReplayCursorView {
@@ -405,18 +409,25 @@ struct ReplayMap: UIViewRepresentable {
         }
 
         private func course(at progress: Double, from current: CLLocationCoordinate2D) -> CLLocationDirection {
-            let look = min(1, progress + 0.04)
-            let ahead = ReplayClock.interpolate(
-                points: modelPoints,
-                speeds: speeds,
-                times: times,
-                duration: duration,
-                progress: look
-            ).point
-            let dest = CLLocationCoordinate2D(latitude: ahead.latitude, longitude: ahead.longitude)
-            let dLat = abs(dest.latitude - current.latitude)
-            let dLng = abs(dest.longitude - current.longitude)
-            if dLat < 0.00002, dLng < 0.00002 {
+            let here = CLLocation(latitude: current.latitude, longitude: current.longitude)
+            var dest = current
+            var step = 0.0015
+            var reached = 0.0
+            for _ in 0..<12 {
+                let look = min(1, progress + step)
+                let ahead = ReplayClock.interpolate(
+                    points: modelPoints,
+                    speeds: speeds,
+                    times: times,
+                    duration: duration,
+                    progress: look
+                ).point
+                dest = CLLocationCoordinate2D(latitude: ahead.latitude, longitude: ahead.longitude)
+                reached = here.distance(from: CLLocation(latitude: dest.latitude, longitude: dest.longitude))
+                if reached >= 16 || look >= 1 { break }
+                step += 0.002
+            }
+            if reached < 2.5 {
                 return lastCourse
             }
             lastCourse = bearing(from: current, to: dest)
@@ -515,13 +526,17 @@ struct ReplayMap: UIViewRepresentable {
             let frame = lastTickTime > 0 ? min(0.1, now - lastTickTime) : (link.duration > 0 ? link.duration : 1.0 / 60.0)
             lastTickTime = now
             if cinematicEnabled {
-                let k = min(1, 1 - exp(-frame / 0.10))
-                _ = blendHeading(to: lastCourse, k: k)
-                let camera = chaseShot(at: target, speed: marker?.speed ?? 0, snap: false, blend: k)
+                let turnK = min(1, 1 - exp(-frame / 0.14))
+                let zoomK = min(1, 1 - exp(-frame / 0.28))
+                _ = blendHeading(to: lastCourse, k: turnK)
+                let camera = chaseShot(at: target, speed: displaySpeed, snap: false, blend: zoomK)
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 map.camera = camera
                 CATransaction.commit()
+                if let marker, let view = map.view(for: marker) as? ReplayCursorView {
+                    applyCursor(view, speed: displaySpeed, heading: lastCourse, map: map)
+                }
                 return
             }
 
@@ -861,7 +876,7 @@ final class ReplayCursorView: MKAnnotationView {
         sceneView.allowsCameraControl = false
         sceneView.isUserInteractionEnabled = false
         sceneView.rendersContinuously = true
-        sceneView.preferredFramesPerSecond = 30
+        sceneView.preferredFramesPerSecond = 60
         sceneView.isHidden = true
 
         addSubview(dot)
@@ -882,7 +897,8 @@ final class ReplayCursorView: MKAnnotationView {
         heading: CLLocationDirection = 0,
         mapHeading: CLLocationDirection = 0,
         playing: Bool = false,
-        progress: Double = 0
+        progress: Double = 0,
+        lockHeading: Bool = false
     ) {
         // 还没点播放（进度在起点）不显示速度气泡，更不会标「静止」
         let awaitingPlay = !playing && progress < 0.02
@@ -898,7 +914,10 @@ final class ReplayCursorView: MKAnnotationView {
                 idleSince = nil
             }
             let idle = playing && (idleSince.map { now - $0 >= 0.7 } ?? false)
-            bubble.text = idle ? "静止" : String(format: "%.0f km/h", speed)
+            let text = idle ? "静止" : String(format: "%.0f km/h", speed)
+            if bubble.text != text {
+                bubble.text = text
+            }
             bubble.backgroundColor = idle
                 ? UIColor(red: 0.39, green: 0.45, blue: 0.53, alpha: 0.94)
                 : UIColor(red: 0.12, green: 0.48, blue: 1.0, alpha: 0.94)
@@ -918,14 +937,14 @@ final class ReplayCursorView: MKAnnotationView {
                 attachGLB(glbFile)
                 web?.isHidden = false
                 web?.frame = bounds
-                pointGLB(heading: heading, mapHeading: mapHeading)
+                pointGLB(heading: heading, mapHeading: mapHeading, lock: lockHeading)
             } else if let modelScene {
                 attachScene(modelScene)
                 sceneView.isHidden = false
                 sceneView.frame = bounds
                 web?.isHidden = true
                 sceneView.isPlaying = true
-                pointScene(heading: heading, mapHeading: mapHeading)
+                pointScene(heading: heading, mapHeading: mapHeading, lock: lockHeading)
             }
             bubble.frame = CGRect(
                 x: (Self.model3DSize.width - width) / 2,
@@ -971,16 +990,23 @@ final class ReplayCursorView: MKAnnotationView {
         web = view
     }
 
-    private func screenHeading(heading: CLLocationDirection, mapHeading: CLLocationDirection) -> CLLocationDirection {
+    private func screenHeading(
+        heading: CLLocationDirection,
+        mapHeading: CLLocationDirection,
+        lock: Bool
+    ) -> CLLocationDirection {
         var screen = heading - mapHeading
         while screen < 0 { screen += 360 }
         while screen >= 360 { screen -= 360 }
-
+        if lock || shownHeading == nil {
+            shownHeading = screen
+            return screen
+        }
         let from = shownHeading ?? screen
         var delta = screen - from
         while delta > 180 { delta -= 360 }
         while delta < -180 { delta += 360 }
-        let next = from + delta * (shownHeading == nil ? 1 : 0.82)
+        let next = from + delta * 0.22
         var wrapped = next
         while wrapped < 0 { wrapped += 360 }
         while wrapped >= 360 { wrapped -= 360 }
@@ -988,15 +1014,19 @@ final class ReplayCursorView: MKAnnotationView {
         return wrapped
     }
 
-    /// 车头对准轨迹方向；气泡不转。地图旋转时扣掉相机朝向。
-    private func pointScene(heading: CLLocationDirection, mapHeading: CLLocationDirection) {
-        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading) + Self.modelYawBias
+    /// 车头对准轨迹方向；气泡不转。追车时不再二次滤波，避免和镜头抢朝向。
+    private func pointScene(heading: CLLocationDirection, mapHeading: CLLocationDirection, lock: Bool) {
+        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + Self.modelYawBias
+        SCNTransaction.begin()
+        SCNTransaction.animationDuration = lock ? 0 : 0.08
         yawNode?.eulerAngles.y = -Float(wrapped * .pi / 180)
+        SCNTransaction.commit()
     }
 
-    private func pointGLB(heading: CLLocationDirection, mapHeading: CLLocationDirection) {
-        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading) + Self.modelYawBias
-        web?.setYaw(wrapped)
+    private func pointGLB(heading: CLLocationDirection, mapHeading: CLLocationDirection, lock: Bool) {
+        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + Self.modelYawBias
+        let radians = wrapped * .pi / 180
+        web?.transform = CGAffineTransform(rotationAngle: radians)
     }
 }
 

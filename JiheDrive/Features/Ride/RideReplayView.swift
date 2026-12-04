@@ -83,15 +83,14 @@ struct RideReplayView: View {
 
     // MARK: - 数据
 
-    /// 速度采样补齐到与轨迹点等长（短了补最后一个值）
+    /// 速度采样补齐到与轨迹点等长，并用轨迹距离把空洞/毛刺抹平
     private static func paddedSpeeds(_ track: RideTrack) -> [Double] {
-        let n = track.points.count
-        var samples = track.speedSamples
-        if samples.count == n { return samples }
-        if n == 0 { return samples }
-        if samples.count > n { return Array(samples.prefix(n)) }
-        samples.append(contentsOf: Array(repeating: samples.last ?? 0, count: n - samples.count))
-        return samples
+        let clock = ReplayClock.make(track)
+        return ReplayClock.normalizedSpeeds(
+            points: track.points,
+            speeds: track.speedSamples,
+            times: clock.times
+        )
     }
 
     private static func realTimes(_ track: RideTrack) -> [Double]? {
