@@ -917,7 +917,7 @@ private struct RouteCanvas: View {
 
                     full.stroke(
                         Color(hex: 0x4D9BFF).opacity(0.55),
-                        style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round)
                     )
                     .blur(radius: 10)
 

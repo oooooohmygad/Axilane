@@ -30,8 +30,12 @@ struct ReplayMap: UIViewRepresentable {
     var breaks: [Int] = []
 
     func makeUIView(context: Context) -> MKMapView {
-        let map = MKMapView()
+        let map = ReplayFitMapView()
         map.delegate = context.coordinator
+        let coordinator = context.coordinator
+        map.onLayoutReady = { [weak coordinator] ready in
+            coordinator?.mapDidBecomeReady(ready)
+        }
         MapAppearance.apply(to: map)
         map.showsUserLocation = false
         map.isRotateEnabled = false
@@ -145,32 +149,77 @@ struct ReplayMap: UIViewRepresentable {
             current.speed = speeds.first ?? 0
             marker = current
             map.addAnnotation(current)
-            // 不在这里 fit：地图尚未布局时会落到全国窗口，由 update 按 2D 全览 / 3D 追车落地
+            applyOverview(map: map, points: points, pitched: false, animated: false)
         }
 
-        private func fit(map: MKMapView, points: [CLLocationCoordinate2D], pitched: Bool = false, animated: Bool = false) {
-            guard !didFit, points.count > 1 else { return }
-            // makeUIView 时地图还没有尺寸，这时 fit 会落到世界默认视野
-            guard map.bounds.width > 40, map.bounds.height > 40 else { return }
+        private func overviewRect(for points: [CLLocationCoordinate2D]) -> MKMapRect? {
+            guard points.count > 1 else { return nil }
             var rect = MKMapRect.null
             for coordinate in points {
                 let point = MKMapPoint(coordinate)
                 rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
             }
-            guard !rect.isNull, rect.size.width + rect.size.height > 0 else { return }
-            let pad = max(rect.size.width, rect.size.height) * 0.16 + 80
-            rect = rect.insetBy(dx: -pad, dy: -pad)
-            didFit = true
-            map.setVisibleMapRect(
-                rect,
-                edgePadding: edgePadding,
-                animated: animated
+            guard !rect.isNull, rect.size.width + rect.size.height > 0 else { return nil }
+            let pad = max(rect.size.width, rect.size.height) * 0.18 + 120
+            return rect.insetBy(dx: -pad, dy: -pad)
+        }
+
+        private func overviewCamera(for points: [CLLocationCoordinate2D], pitched: Bool, map: MKMapView) -> MKMapCamera? {
+            guard let rect = overviewRect(for: points) else { return nil }
+            var region = MKCoordinateRegion(rect)
+            region.span.latitudeDelta = max(region.span.latitudeDelta, 0.003)
+            region.span.longitudeDelta = max(region.span.longitudeDelta, 0.003)
+            let fitted = map.bounds.width > 40 ? map.regionThatFits(region) : region
+            let center = fitted.center
+            let latM = fitted.span.latitudeDelta * 111_320
+            let lonM = fitted.span.longitudeDelta * 111_320 * max(cos(center.latitude * .pi / 180), 0.2)
+            let span = max(latM, lonM)
+            let chrome = 1 + Double(edgePadding.top + edgePadding.bottom) / max(Double(map.bounds.height), 1) * 0.7
+            let distance = max(span * (pitched ? 2.05 : 1.55) * chrome, pitched ? 520 : 380)
+            return MKMapCamera(
+                lookingAtCenter: center,
+                fromDistance: distance,
+                pitch: pitched ? 46 : 0,
+                heading: 0
             )
-            if pitched {
-                let camera = map.camera
-                camera.pitch = 46
-                camera.heading = 0
-                map.setCamera(camera, animated: animated)
+        }
+
+        /// 镜头中心是否还在轨迹附近（俯仰全览时 visibleMapRect 会拉到地平线，不能当全国窗口判断）
+        private func cameraMissesRoute(_ map: MKMapView) -> Bool {
+            guard let rect = overviewRect(for: allPoints) else { return false }
+            let target = MKCoordinateRegion(rect).center
+            let here = CLLocation(latitude: map.camera.centerCoordinate.latitude,
+                                  longitude: map.camera.centerCoordinate.longitude)
+            let want = CLLocation(latitude: target.latitude, longitude: target.longitude)
+            let span = max(rect.size.width, rect.size.height)
+            let spanMeters = MKMetersPerMapPointAtLatitude(target.latitude) * span
+            if here.distance(from: want) > max(spanMeters * 0.55, 500) { return true }
+            if map.camera.centerCoordinateDistance > max(spanMeters * 14, 80_000) { return true }
+            return false
+        }
+
+        private func applyOverview(map: MKMapView, points: [CLLocationCoordinate2D], pitched: Bool, animated: Bool) {
+            guard points.count > 1 else { return }
+            guard let camera = overviewCamera(for: points, pitched: pitched, map: map) else { return }
+            map.setCamera(camera, animated: animated)
+            didFit = !cameraMissesRoute(map)
+        }
+
+        private func fit(map: MKMapView, points: [CLLocationCoordinate2D], pitched: Bool = false, animated: Bool = false) {
+            guard points.count > 1 else { return }
+            if didFit, !cameraMissesRoute(map) { return }
+            applyOverview(map: map, points: points, pitched: pitched, animated: animated)
+        }
+
+        func mapDidBecomeReady(_ map: MKMapView) {
+            guard !followEnabled, !didZoomFollow else { return }
+            scheduleOverview(map: map, pitched: cinematicEnabled)
+        }
+
+        func mapViewDidFinishLoadingMap(_ mapView: MKMapView) {
+            guard !followEnabled, !didZoomFollow else { return }
+            if cameraMissesRoute(mapView) {
+                scheduleOverview(map: mapView, pitched: cinematicEnabled)
             }
         }
 
@@ -179,8 +228,8 @@ struct ReplayMap: UIViewRepresentable {
             map.isZoomEnabled = true
             map.isScrollEnabled = true
             applyStyle(map: map, cinematic: cinematic)
-            if !follow, !didFit {
-                fit(map: map, points: allPoints, pitched: cinematic)
+            if !follow, (!didFit || cameraMissesRoute(map)) {
+                applyOverview(map: map, points: allPoints, pitched: cinematic, animated: false)
             }
             guard allPoints.count > 1 else {
                 refreshCursor(on: map)
@@ -210,9 +259,9 @@ struct ReplayMap: UIViewRepresentable {
                 if didZoomFollow, progress <= 0.001 {
                     didZoomFollow = false
                     didFit = false
-                    fit(map: map, points: allPoints, pitched: cinematicEnabled, animated: true)
-                } else if !didFit, !didZoomFollow {
-                    fit(map: map, points: allPoints, pitched: cinematicEnabled)
+                    applyOverview(map: map, points: allPoints, pitched: cinematicEnabled, animated: true)
+                } else if !didZoomFollow, (!didFit || cameraMissesRoute(map)) {
+                    applyOverview(map: map, points: allPoints, pitched: cinematicEnabled, animated: false)
                 }
                 return
             }
@@ -261,6 +310,10 @@ struct ReplayMap: UIViewRepresentable {
                 }
             } else {
                 MapAppearance.apply(to: map)
+                let camera = map.camera
+                camera.pitch = 0
+                camera.heading = 0
+                map.setCamera(camera, animated: false)
                 scheduleOverview(map: map, pitched: false)
             }
             refreshCursor(on: map)
@@ -268,13 +321,16 @@ struct ReplayMap: UIViewRepresentable {
 
         private func scheduleOverview(map: MKMapView, pitched: Bool) {
             didFit = false
-            fit(map: map, points: allPoints, pitched: pitched)
-            guard !didFit else { return }
-            for delay in [0.0, 0.05, 0.16] as [Double] {
+            applyOverview(map: map, points: allPoints, pitched: pitched, animated: false)
+            for delay in [0.02, 0.12, 0.35, 0.8] as [Double] {
                 DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak map] in
-                    guard let self, let map, !self.followEnabled, !self.didFit else { return }
+                    guard let self, let map, !self.followEnabled, !self.didZoomFollow else { return }
                     if pitched != self.cinematicEnabled { return }
-                    self.fit(map: map, points: self.allPoints, pitched: pitched)
+                    if !self.cameraMissesRoute(map) {
+                        self.didFit = true
+                        return
+                    }
+                    self.applyOverview(map: map, points: self.allPoints, pitched: pitched, animated: false)
                 }
             }
         }
@@ -647,6 +703,20 @@ struct ReplayMap: UIViewRepresentable {
     }
 }
 
+/// 尺寸落地后再框轨迹：makeUIView 时 bounds 为 0，fit 会停在全国默认窗口
+final class ReplayFitMapView: MKMapView {
+    var onLayoutReady: ((MKMapView) -> Void)?
+    private var lastSize: CGSize = .zero
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        let size = bounds.size
+        guard size.width > 40, size.height > 40, size != lastSize else { return }
+        lastSize = size
+        onLayoutReady?(self)
+    }
+}
+
 // MARK: - 整条轨迹一张 overlay：追车时不再每段 polyline 各自重投影而跳动
 
 final class ReplayTrackOverlay: NSObject, MKOverlay {
@@ -684,11 +754,9 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
         let coords = route.coordinates
         guard coords.count > 1 else { return }
 
-        // 线宽按地图点换算：屏上约 7.5pt 芯线，不被道路宽度撑满
+        // 屏上固定点宽：不跟道路宽度/3D 近大远小混算，已骑和未骑同一粗细
         let scale = max(zoomScale, 0.00001)
-        let road = MKRoadWidthAtZoomScale(scale)
-        let core = min(max(road * 0.72, 5.5 / scale), 8.0 / scale)
-        let casing = core + min(road * 0.22, 2.6 / scale)
+        let core = 6.5 / scale
         let points = coords.map { point(for: MKMapPoint($0)) }
 
         func connected(_ index: Int) -> Bool {
@@ -699,19 +767,6 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
         context.setAllowsAntialiasing(true)
         context.setLineCap(.round)
         context.setLineJoin(.round)
-        context.setStrokeColor(UIColor.white.withAlphaComponent(0.96).cgColor)
-        context.setLineWidth(casing)
-        context.beginPath()
-        var penDown = false
-        for i in 0..<points.count {
-            if i == 0 || !connected(i - 1) {
-                context.move(to: points[i])
-                penDown = true
-                continue
-            }
-            if penDown { context.addLine(to: points[i]) }
-        }
-        context.strokePath()
 
         var i = 0
         while i < coords.count - 1 {

@@ -144,7 +144,9 @@ enum CPMirrorDiagnostics {
                     var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
                     if getnameinfo(sa, socklen_t(sa.pointee.sa_len), &host, socklen_t(host.count),
                                    nil, 0, NI_NUMERICHOST) == 0 {
-                        address = String(cString: host)
+                        let ip = String(cString: host)
+                        // 链路本地地址不能给 iOS 回连；瞬时无 IPv4 时不要用它冒充「换网」
+                        if !ip.hasPrefix("169.254.") { address = ip }
                     }
                 }
             }

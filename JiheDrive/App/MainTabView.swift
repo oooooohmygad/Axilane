@@ -206,9 +206,8 @@ private struct LiquidTabBar: View {
     @available(iOS 26.0, *)
     private var nativeBody: some View {
         GlassEffectContainer(spacing: 10) {
-            tabRow
-                .padding(5)
-                .glassEffect(.regular, in: Capsule())
+            barStack
+                .glassEffect(.regular.tint(.white.opacity(0.18)), in: Capsule())
                 .frame(maxWidth: 340)
                 .padding(.horizontal, 16)
                 .padding(.bottom, 8)
@@ -219,17 +218,44 @@ private struct LiquidTabBar: View {
 
     private var tabCount: CGFloat { CGFloat(MainTab.allCases.count) }
     private var cellWidth: CGFloat { barWidth / max(tabCount, 1) }
-    private var pillWidth: CGFloat { max(cellWidth - 6, 48) }
+
+    /// 高亮铺满当前这一格（只留 2pt 贴边，不再缩成小胶囊）
+    private var pillWidth: CGFloat { max(cellWidth, 1) }
 
     private var pillOffset: CGFloat {
-        let half = pillWidth / 2
-        let minX = 2 as CGFloat
-        let maxX = max(minX, barWidth - pillWidth - 2)
+        let maxX = max(0, barWidth - pillWidth)
         if let dragX {
-            return min(max(dragX - half, minX), maxX)
+            return min(max(dragX - pillWidth / 2, 0), maxX)
         }
         let index = CGFloat(MainTab.allCases.firstIndex(of: tab) ?? 0)
-        return min(max(index * cellWidth + (cellWidth - pillWidth) / 2, minX), maxX)
+        return min(max(index * cellWidth, 0), maxX)
+    }
+
+    /// 按钮行 + 整格高亮 + 拖动手势。外圈玻璃在 legacy/native 各自再包一层。
+    private var barStack: some View {
+        tabRow
+            .padding(3)
+            .overlay(alignment: .leading) { fullSlotPill }
+            .background {
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { barWidth = geo.size.width }
+                        .onChange(of: geo.size.width) { _, width in barWidth = width }
+                }
+            }
+            .contentShape(Capsule())
+            .coordinateSpace(name: "tabBar")
+            .simultaneousGesture(
+                DragGesture(minimumDistance: 8, coordinateSpace: .named("tabBar"))
+                    .onChanged { value in
+                        dragX = value.location.x
+                        (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
+                    }
+                    .onEnded { value in
+                        (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
+                        withAnimation(Motion.liquidTab) { dragX = nil }
+                    }
+            )
     }
 
     private var tabRow: some View {
@@ -238,56 +264,46 @@ private struct LiquidTabBar: View {
                 itemButton(item)
             }
         }
-        .background(alignment: .leading) {
+    }
+
+    private var fullSlotPill: some View {
+        GeometryReader { geo in
             slidingGlass
-                .frame(width: pillWidth, height: 44)
+                .frame(width: max(geo.size.width / tabCount, 1), height: geo.size.height)
                 .offset(x: pillOffset)
                 .animation(
                     dragX == nil ? Motion.liquidTab : .interactiveSpring(response: 0.18, dampingFraction: 0.92),
                     value: pillOffset
                 )
         }
-        .background {
-            GeometryReader { geo in
-                Color.clear
-                    .onAppear { barWidth = geo.size.width }
-                    .onChange(of: geo.size.width) { _, width in barWidth = width }
-            }
-        }
-        .contentShape(Capsule())
-        .simultaneousGesture(
-            DragGesture(minimumDistance: 8, coordinateSpace: .local)
-                .onChanged { value in
-                    dragX = value.location.x
-                    (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
-                }
-                .onEnded { value in
-                    (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
-                    withAnimation(Motion.liquidTab) { dragX = nil }
-                }
-        )
+        .allowsHitTesting(false)
     }
 
-    /// 叠在格子上的透明玻璃片：跟手横滑，松手落到当前 Tab。
+    /// 叠在整格上的选中玻璃：跟手横滑，松手落到当前 Tab。
     private var slidingGlass: some View {
         Capsule(style: .continuous)
-            .fill(.ultraThinMaterial)
+            .fill(.regularMaterial)
+            .overlay {
+                Capsule(style: .continuous)
+                    .fill(Color.white.opacity(0.38))
+            }
             .overlay {
                 Capsule(style: .continuous)
                     .fill(
                         LinearGradient(
-                            colors: [Color.white.opacity(0.28), Color.white.opacity(0.06), .clear],
+                            colors: [Color.white.opacity(0.55), Color.white.opacity(0.08), .clear],
                             startPoint: .top,
-                            endPoint: UnitPoint(x: 0.5, y: 0.7)
+                            endPoint: UnitPoint(x: 0.5, y: 0.72)
                         )
                     )
                     .blendMode(.plusLighter)
             }
             .overlay {
                 Capsule(style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.42), lineWidth: 0.8)
+                    .strokeBorder(Color.white.opacity(0.72), lineWidth: 1)
             }
-            .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
+            .shadow(color: Color.black.opacity(0.16), radius: 10, x: 0, y: 3)
+            .padding(1)
             .allowsHitTesting(false)
     }
 
@@ -301,43 +317,29 @@ private struct LiquidTabBar: View {
     /// iOS 17–25：纯自绘玻璃（渐变高光 + 边缘描边模拟，无系统 glassEffect 可用）
 
     private var legacyBody: some View {
-        tabRow
-        .padding(5)
-        .background { glassBase }
-        .overlay { rimLight }
-        // 双层阴影：一层大而软的漂浮感 + 一层贴地的接触阴影
-        .shadow(color: Theme.softShadow.opacity(0.5), radius: 18, x: 0, y: 8)
-        .shadow(color: Theme.softShadow.opacity(0.30), radius: 5, x: 0, y: 2)
-        .frame(maxWidth: 340)
-        .padding(.horizontal, 16)
-        .padding(.bottom, 8)
-        .animation(Motion.liquidTab, value: tab)
+        barStack
+            .background { glassBase }
+            .overlay { rimLight }
+            .shadow(color: Color.black.opacity(0.22), radius: 22, x: 0, y: 10)
+            .shadow(color: Color.black.opacity(0.10), radius: 4, x: 0, y: 1)
+            .frame(maxWidth: 340)
+            .padding(.horizontal, 16)
+            .padding(.bottom, 8)
+            .animation(Motion.liquidTab, value: tab)
     }
 
-    /// 玻璃底：兜底色（材质失效保可见）→ 材质 → 顶部镜面反光带 → 底部内透光
+    /// 玻璃底：浅色页上也要看得出霜面。不用 grouped 实色垫底（会把材质衬成一块白板）。
     private var glassBase: some View {
         ZStack {
             Capsule(style: .continuous)
-                .fill(Theme.groupedBackground.opacity(0.72))
+                .fill(.thinMaterial)
             Capsule(style: .continuous)
-                .fill(.ultraThinMaterial)
-            // 上缘反光带：玻璃顶面镜面反射（强度压低，白高光过亮被用户否过）
+                .fill(Color.black.opacity(0.10))
             Capsule(style: .continuous)
                 .fill(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.16), Color.white.opacity(0.04), .clear],
+                        colors: [Color.white.opacity(0.34), Color.white.opacity(0.06), Color.black.opacity(0.06)],
                         startPoint: .top,
-                        endPoint: UnitPoint(x: 0.5, y: 0.62)
-                    )
-                )
-                .blendMode(.plusLighter)
-                .allowsHitTesting(false)
-            // 底面内透光：光在玻璃下缘的漫反射
-            Capsule(style: .continuous)
-                .fill(
-                    LinearGradient(
-                        colors: [.clear, Color.white.opacity(0.05)],
-                        startPoint: UnitPoint(x: 0.5, y: 0.45),
                         endPoint: .bottom
                     )
                 )
@@ -346,29 +348,29 @@ private struct LiquidTabBar: View {
         }
     }
 
-    /// 边缘折射：外圈细亮线（左上强）+ 内收一圈粗描边晕开，模拟光线在玻璃厚度处的聚焦
+    /// 边缘折射：外圈细亮线（左上强）+ 内收一圈粗描边晕开
     private var rimLight: some View {
         ZStack {
             Capsule(style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.35), Color.white.opacity(0.05)],
+                        colors: [Color.white.opacity(0.62), Color.white.opacity(0.12)],
                         startPoint: .topLeading,
                         endPoint: .bottomTrailing
                     ),
-                    lineWidth: 0.8
+                    lineWidth: 1
                 )
             Capsule(style: .continuous)
                 .strokeBorder(
                     LinearGradient(
-                        colors: [Color.white.opacity(0.18), Color.white.opacity(0.03)],
+                        colors: [Color.white.opacity(0.28), Color.white.opacity(0.04)],
                         startPoint: .top,
                         endPoint: .bottom
                     ),
-                    lineWidth: 2.5
+                    lineWidth: 3
                 )
-                .blur(radius: 1.6)
-                .padding(1.2)
+                .blur(radius: 1.4)
+                .padding(1)
                 .blendMode(.plusLighter)
         }
         .allowsHitTesting(false)
@@ -410,8 +412,8 @@ private struct LiquidTabBar: View {
             }
         }
         .foregroundStyle(selected ? Theme.brand : Theme.label)
-        .padding(.horizontal, 8)
-        .frame(height: 44)
+        .padding(.horizontal, 6)
+        .frame(height: 52)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
     }
@@ -431,8 +433,8 @@ private struct LiquidTabBar: View {
             }
         }
         .foregroundStyle(selected ? Theme.brand : Theme.secondary)
-        .padding(.horizontal, 8)
-        .frame(height: 44)
+        .padding(.horizontal, 6)
+        .frame(height: 52)
         .frame(maxWidth: .infinity)
         .contentShape(Rectangle())
     }

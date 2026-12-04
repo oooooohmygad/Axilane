@@ -232,14 +232,24 @@ final class CPBootstrap {
                 }
             }
             if controlConnected || requested { return }
-            try requestSession(configuration)
+            // 家里 Wi-Fi 上 iOS 连 192.168.x:7000 常被路由器 AP 隔离/无 hairpin；
+            // 同机先走 127.0.0.1 且不带入网，避免 0x4301 触发重连把 en0 打空。
+            try requestSession(configuration, address: "127.0.0.1", includeWiFi: false)
             if !requested {
-                // 3/6/9 秒重试，等待 Wi-Fi 路由就绪；出错立即终止并给出原因（不再静默吞掉）
-                for delay in [3.0, 6.0, 9.0] {
-                    schedule(after: delay) { [weak self] in
+                let lan = configuration.address
+                let retries: [(TimeInterval, String, Bool)] = [
+                    (3.0, "127.0.0.1", false),
+                    (5.0, lan, false),
+                    (8.0, lan, true),
+                    (12.0, "127.0.0.1", true),
+                ]
+                for item in retries {
+                    schedule(after: item.0) { [weak self] in
                         guard let self, self.active, !self.controlConnected else { return }
                         do {
-                            try self.requestSession(self.configuration ?? CPInfo.Configuration.default(deviceID: ""))
+                            let live = self.configuration ?? CPInfo.Configuration.default(deviceID: "")
+                            let target = item.1.isEmpty ? live.address : item.1
+                            try self.requestSession(live, address: target, includeWiFi: item.2)
                         } catch {
                             self.finish("重发 CarPlay 会话失败：\(error.localizedDescription)")
                         }
@@ -248,20 +258,28 @@ final class CPBootstrap {
             }
             requested = true
             stage(.sessionRequested)
-            stage("已请求在 \(configuration.address.isEmpty ? "本机" : configuration.address):\(configuration.port) 启动 CarPlay")
+            stage("已请求在 127.0.0.1:\(configuration.port) 启动 CarPlay（同机环回，家里 Wi-Fi 不走局域网 hairpin）")
         default:
             stage(String(format: "未处理的配件消息 0x%04X", message.id))
         }
     }
 
-    private func requestSession(_ configuration: CPInfo.Configuration) throws {
-        // StartSession 必须带 Wi-Fi 信息：缺失时 iOS 无法回连 7000 端口。
-        // 缺失时 iOS 可能无法回连 7000 端口，表现为「已请求会话但永远等不到控制连接」。
-        guard let wifi = CPWiFiDefaults.validated() else {
-            throw CPError.malformed(CPWiFiDefaults.validationError() ?? "Wi-Fi 预设无效")
+    private func requestSession(_ configuration: CPInfo.Configuration,
+                                address: String,
+                                includeWiFi: Bool) throws {
+        let target = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else {
+            throw CPError.malformed("本机地址为空，暂不发 CarPlay 会话（等 Wi-Fi 地址恢复）")
         }
-        let wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: wifi.channel)
-        try send(CPIAP2.carPlayStartSession(address: configuration.address,
+        var wifiInfo: CPIAP2.WiFiInfo?
+        if includeWiFi {
+            guard let wifi = CPWiFiDefaults.validated() else {
+                throw CPError.malformed(CPWiFiDefaults.validationError() ?? "Wi-Fi 预设无效")
+            }
+            wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: wifi.channel)
+        }
+        stage("StartSession \(target):\(configuration.port)\(includeWiFi ? "（带入网）" : "（不入网）")")
+        try send(CPIAP2.carPlayStartSession(address: target,
                                             port: configuration.port,
                                             deviceID: configuration.deviceID,
                                             wifi: wifiInfo))

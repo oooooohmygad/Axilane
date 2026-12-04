@@ -618,28 +618,33 @@ final class CPMirrorController: ObservableObject {
         bootstrapWatchTask = task
     }
 
-    /// 会话已发出但画面未通期间，监听本机 IP 变化；变化即用新地址重发会话（最多 2 次）。
+    /// 会话已发出但画面未通期间，监听本机 IP 变化；只有拿到「另一个非空地址」才重发。
+    /// 家里 Wi-Fi 上 0x4301 常让 iOS 短暂重连热点，en0 会空 1–2 秒——当成换网会把
+    /// 7000 监听拆掉并改发空地址，控制连接永远回不来。
     private func startAddressWatch(initialAddress: String, configuration: CPInfo.Configuration,
                                    identity: CPAccessoryIdentity, token: UUID) {
         bootstrapWatchTask?.cancel()
         let task = Task { [weak self] in
             var candidate: String?
             var stable = 0
-            var lostAddress = false
             for _ in 0..<90 {
                 try? await Task.sleep(nanoseconds: 500_000_000)
                 guard !Task.isCancelled else { return }
                 guard let self, self.startToken == token, !self.localVideoReceived else { return }
                 let address = CPMirrorDiagnostics.localIPv4() ?? ""
-                if address.isEmpty { lostAddress = true }
+                if address.isEmpty {
+                    candidate = nil
+                    stable = 0
+                    continue
+                }
                 if address != candidate { candidate = address; stable = 0 }
                 stable += 1
-                guard let ip = candidate, (ip != initialAddress || lostAddress), stable >= 3 else { continue }
+                guard let ip = candidate, ip != initialAddress, stable >= 3 else { continue }
                 await MainActor.run {
                     guard self.startToken == token, !self.localVideoReceived,
                           self.networkRestartCount < 2 else { return }
                     self.networkRestartCount += 1
-                    self.appendLog("启动期间本机 IP 变化（\(initialAddress.isEmpty ? "无" : initialAddress) → \(ip)），用新地址重发 CarPlay 会话")
+                    self.appendLog("启动期间本机 IP 变化（\(initialAddress) → \(ip)），用新地址重发 CarPlay 会话")
                     var live = configuration
                     live.address = ip
                     self.currentConfiguration = live
