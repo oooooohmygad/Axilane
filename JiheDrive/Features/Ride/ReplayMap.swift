@@ -607,7 +607,8 @@ final class ReplayTrackOverlay: NSObject, MKOverlay {
     }
 }
 
-final class ReplayTrackRenderer: MKOverlayRenderer {
+// draw(_:zoomScale:) 只在 MKOverlayPathRenderer 上可覆写，MKOverlayRenderer 没有这个方法
+final class ReplayTrackRenderer: MKOverlayPathRenderer {
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale) {
         guard let route = overlay as? ReplayTrackOverlay else { return }
         let coords = route.coordinates
