@@ -161,7 +161,7 @@ enum CPUserFacing {
 
     /// 本机 IPv4 与仪表 IP 是否同 /24：家里网开本机 CarPlay 时仪表通常不在同一段。
     static func onDashboardSubnet(_ dashboardIP: String) -> Bool {
-        guard let local = localIPv4() else { return false }
+        guard let local = CPMirrorDiagnostics.localIPv4() else { return false }
         let dashParts = dashboardIP.split(separator: ".")
         let localParts = local.split(separator: ".")
         guard dashParts.count == 4, localParts.count == 4 else { return false }

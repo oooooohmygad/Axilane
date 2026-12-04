@@ -841,7 +841,7 @@ struct MirrorView: View {
             store.commitDashboardIP()
             store.commitCastToZeeho()
 
-            let onDashNet = CPMirrorDiagnostics.onDashboardSubnet(store.dashboardIP)
+            let onDashNet = CPUserFacing.onDashboardSubnet(store.dashboardIP)
             var castDash = store.castToZeeho
             if castDash, !onDashNet {
                 castDash = false
