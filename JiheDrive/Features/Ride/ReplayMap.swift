@@ -583,7 +583,9 @@ struct ReplayMap: UIViewRepresentable {
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if overlay is ReplayTrackOverlay {
-                return ReplayTrackRenderer(overlay: overlay)
+                let renderer = ReplayTrackRenderer(overlay: overlay)
+                renderer.attach(map: mapView)
+                return renderer
             }
             guard let line = overlay as? MKPolyline else {
                 return MKOverlayRenderer(overlay: overlay)
@@ -760,8 +762,30 @@ final class ReplayTrackOverlay: NSObject, MKOverlay {
 }
 
 final class ReplayTrackRenderer: MKOverlayRenderer {
+    private weak var map: MKMapView?
+    /// 画面中心所在 tile 的 zoomScale：3D 下全轨迹统一用它算线宽
+    private var centerTileScale: CGFloat = 0
+
+    func attach(map: MKMapView) {
+        self.map = map
+    }
+
     override func canDraw(_ mapRect: MKMapRect, zoomScale: MKZoomScale) -> Bool {
         overlay.boundingMapRect.intersects(mapRect)
+    }
+
+    private func coreWidth(for mapRect: MKMapRect, zoomScale: MKZoomScale) -> CGFloat {
+        let safe = max(zoomScale, 0.00001)
+        // 2D：各 tile 比例一致，逐 tile 反算 = 屏幕等宽
+        guard let map, map.camera.pitch > 1 else { return 6.5 / safe }
+        // 3D 追车：tile 的 zoomScale 含透视因子，而合成比例是另一把尺子，
+        // 逐 tile 反算会双重校正（实锤：远端粗、近端细）。统一用画面中心
+        // （车所在处）的比例，近车 1:1，远端交给透视自然收窄。
+        let center = MKMapPoint(map.camera.centerCoordinate)
+        if mapRect.intersects(MKMapRect(x: center.x, y: center.y, width: 0, height: 0)) {
+            centerTileScale = safe
+        }
+        return 6.5 / max(centerTileScale > 0 ? centerTileScale : safe, 0.00001)
     }
 
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
@@ -769,9 +793,7 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
         let coords = route.coordinates
         guard coords.count > 1 else { return }
 
-        // 屏上固定点宽：不跟道路宽度/3D 近大远小混算，已骑和未骑同一粗细
-        let scale = max(zoomScale, 0.00001)
-        let core = 6.5 / scale
+        let core = coreWidth(for: mapRect, zoomScale: zoomScale)
         let points = coords.map { point(for: MKMapPoint($0)) }
 
         func connected(_ index: Int) -> Bool {
