@@ -475,6 +475,7 @@ final class CPMirrorController: ObservableObject {
             setPhase(failed ? .failed(explained ?? "已停止") : .stopped(explained))
         }
         appendLog(explained.map { "已停止：\($0)" } ?? "投屏已停止")
+        CastLiveActivityController.sync(hasVideo: false, running: false, dashboard: false, sizeText: "")
     }
 
     /// start() 在发会话前失败：收掉已激活的保活，避免身份缺失后音频会话还挂着。
@@ -569,6 +570,7 @@ final class CPMirrorController: ObservableObject {
             if case .streaming = phase { setPhase(.localStreaming) }
             appendLog("已关闭极核仪表投屏，本地 CarPlay 继续运行")
         }
+        syncCastIsland()
     }
 
     // MARK: - 引导与阶段
@@ -1160,6 +1162,17 @@ final class CPMirrorController: ObservableObject {
 
     // MARK: - 状态
 
+    private func syncCastIsland() {
+        let dash = castToZeeho && (dashboardActive || phase == .streaming)
+        let size = "\(CPDisplayConfig.width)×\(CPDisplayConfig.height)"
+        CastLiveActivityController.sync(
+            hasVideo: hasVideo,
+            running: phase.isRunning,
+            dashboard: dash,
+            sizeText: size
+        )
+    }
+
     private func setPhase(_ value: Phase) {
         // 已停止/失败后，拒绝迟到回调把状态拽回「连接中/已出画」
         // （否则停止页会继续显示加载进度 + 预览黑屏）。
@@ -1175,6 +1188,7 @@ final class CPMirrorController: ObservableObject {
                 }
             }
             self.phase = value
+            self.syncCastIsland()
         }
         if Thread.isMainThread {
             apply()

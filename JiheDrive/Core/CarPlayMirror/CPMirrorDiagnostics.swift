@@ -156,8 +156,19 @@ enum CPMirrorDiagnostics {
 
 /// 投屏/CarPlay 错误改成用户能看懂的一句，原始日志仍写文件。
 enum CPUserFacing {
-    static let wifiMissing = "手机还没连上仪表热点。请先在系统设置加入热点，并在本页填写 Wi-Fi 名称。"
-    static let noLocalIP = "还没拿到热点网段地址。请确认已加入仪表 Wi-Fi，而不是家里的网或仅蜂窝。"
+    static let wifiMissing = "手机还没连上 Wi-Fi。家里路由器或仪表热点都可以，连上后在本页填写该网络的名称和密码。"
+    static let noLocalIP = "还没拿到本机 Wi-Fi 地址。请确认已加入家里 Wi-Fi 或仪表热点，并允许本 App 使用本地网络。"
+
+    /// 本机 IPv4 与仪表 IP 是否同 /24：家里网开本机 CarPlay 时仪表通常不在同一段。
+    static func onDashboardSubnet(_ dashboardIP: String) -> Bool {
+        guard let local = localIPv4() else { return false }
+        let dashParts = dashboardIP.split(separator: ".")
+        let localParts = local.split(separator: ".")
+        guard dashParts.count == 4, localParts.count == 4 else { return false }
+        return dashParts[0] == localParts[0]
+            && dashParts[1] == localParts[1]
+            && dashParts[2] == localParts[2]
+    }
     static func dashboardNotReady(_ ip: String) -> String {
         "仪表 \(ip) 还没进入投屏等待页。请在车机打开「手机互联/投屏」，并把官方「极核」App 从后台划掉。"
     }
@@ -173,7 +184,7 @@ enum CPUserFacing {
             return "投屏端口被占用。请划掉「极核」官方 App 和其他投屏软件后再启动。"
         }
         if text.contains("Wi-Fi 已断开") || text.contains("网段不可达") {
-            return "已离开仪表热点，仪表投屏已停止。回到热点后可再打开「投到极核仪表」。"
+            return "已离开仪表网段，仪表投屏已停止。本机 CarPlay 可继续。回到车机热点后再打开「投到极核仪表」。"
         }
         if text.contains("未连接 Wi-Fi") || (text.contains("未获取到") && text.contains("IP"))
             || text.contains("没有 Wi-Fi IP") {

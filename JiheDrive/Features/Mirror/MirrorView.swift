@@ -209,7 +209,7 @@ struct MirrorView: View {
         // 已定位到当前 Wi-Fi 且与预设一致 → 不打扰
         if !current.isEmpty, current == resolved { return }
         showSettings = true
-        controller.appendLog("未检测到仪表热点 Wi-Fi，已自动打开设置")
+        controller.appendLog("当前 Wi-Fi 与预设不一致，已打开设置以便填写当前网络")
     }
 
     // MARK: - 预览区（第一交互面）
@@ -709,9 +709,9 @@ struct MirrorView: View {
         }
         let ssid = store.resolvedSSID
         if !ssid.isEmpty {
-            return "将使用 Wi-Fi「\(ssid)」发起会话。本机先出画面；投到仪表用下方开关。"
+            return "将使用当前 Wi-Fi「\(ssid)」发起本机 CarPlay。家里路由器或仪表热点都可以；投到仪表需连车机热点。"
         }
-        return "请先连上 Wi-Fi/仪表热点，并点右上角「Wi-Fi 预设」填写名称与密码，否则 iPhone 无法回连控制端口。"
+        return "请先连上家里 Wi-Fi 或仪表热点，并在「Wi-Fi 预设」填写该网络的名称和密码，否则 iPhone 无法回连控制端口。"
     }
 
     func refreshBMSOverlayBurnIn() {
@@ -766,7 +766,7 @@ struct MirrorView: View {
             HStack(spacing: 8) {
                 Text(store.castToZeeho
                      ? (controller.zeehoStatus == "未启用" ? "启动后连仪表网关" : controller.zeehoStatus)
-                     : "只在本机看 CarPlay")
+                     : "只在本机看 CarPlay（家里 Wi-Fi 也可以）")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.tertiary)
                 Spacer(minLength: 0)
@@ -835,18 +835,25 @@ struct MirrorView: View {
             // 权限在这一步才请求：本地网络（CarPlay 会话必需）+ Wi-Fi 名称检测（定位）
             CPLocalNetworkGate.requestAuthorizationIfNeeded()
             store.detectSSID()
-            // 先写入 Wi-Fi 预设，再自检——否则 StartSession 会因「未配置」直接失败
+            // 用手机当前这张网（家里 Wi-Fi 或仪表热点）写进 StartSession
+            store.adoptLiveNetwork()
             store.commitWiFi()
             store.commitDashboardIP()
             store.commitCastToZeeho()
 
-            let results = await runChecks()
+            let onDashNet = CPMirrorDiagnostics.onDashboardSubnet(store.dashboardIP)
+            var castDash = store.castToZeeho
+            if castDash, !onDashNet {
+                castDash = false
+                controller.appendLog("当前不在仪表网段（家里/其他 Wi-Fi），先只开本机 CarPlay；投仪表请连车机热点后再打开开关")
+            }
+
+            let results = await runChecks(includeDashboard: castDash)
             let hardFailures = results.filter { !$0.passed && !$0.warning }
             if !hardFailures.isEmpty {
                 checkFailure = hardFailures
                     .map { "\($0.name)：\(CPUserFacing.explain($0.detail))" }
                     .joined(separator: "\n")
-                // Wi-Fi 预检不过 → 自动唤起设置让用户去连热点/回填
                 if !automatic, hardFailures.contains(where: { $0.name.contains("Wi-Fi") }) {
                     openSettingsForWiFiIfNeeded()
                 }
@@ -858,7 +865,7 @@ struct MirrorView: View {
                 return
             }
             controller.start(dashboardIP: store.dashboardIP, localIP: localIP,
-                             castToZeeho: store.castToZeeho)
+                             castToZeeho: castDash)
         }
     }
 
@@ -967,11 +974,11 @@ struct MirrorView: View {
 
     // MARK: - 自检（并入启动进度，结果内联展示）
 
-    private func runChecks() async -> [CPMirrorDiagnostics.CheckResult] {
+    private func runChecks(includeDashboard: Bool? = nil) async -> [CPMirrorDiagnostics.CheckResult] {
         await MainActor.run { runningChecks = true }
         let results = await CPMirrorDiagnostics.preflight(
             dashboardIP: store.dashboardIP,
-            includeDashboard: store.castToZeeho
+            includeDashboard: includeDashboard ?? store.castToZeeho
         )
         await MainActor.run {
             checks = results

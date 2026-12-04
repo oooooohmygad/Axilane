@@ -1026,12 +1026,12 @@ struct RouteThumbnail: View {
             context.stroke(
                 path,
                 with: .color(Color.white.opacity(0.95)),
-                style: StrokeStyle(lineWidth: 4.2, lineCap: .round, lineJoin: .round)
+                style: StrokeStyle(lineWidth: 6.5, lineCap: .round, lineJoin: .round)
             )
             context.stroke(
                 path,
                 with: .color(Color(hex: 0x3B9BFF)),
-                style: StrokeStyle(lineWidth: 2.2, lineCap: .round, lineJoin: .round)
+                style: StrokeStyle(lineWidth: 3.6, lineCap: .round, lineJoin: .round)
             )
 
             if let first = points.first {

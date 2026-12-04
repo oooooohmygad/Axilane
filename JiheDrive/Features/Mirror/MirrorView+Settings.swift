@@ -480,7 +480,7 @@ extension MirrorView {
                         store.commitCastToZeeho()
                         controller.setCastToZeeho(value)
                     }
-                Text("先出本机画面；打开后按所选车型连仪表网关。")
+                Text("先出本机画面（家里 Wi-Fi 即可）。投到仪表必须连车机热点。")
                     .font(.system(size: 11, weight: .medium))
                     .foregroundStyle(Theme.tertiary)
 
@@ -584,10 +584,10 @@ extension MirrorView {
                         Text("Wi-Fi 预设")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Theme.label)
-                        Text(store.currentSSID.map { "已检测：\($0)" }
+                        Text(store.currentSSID.map { "已检测：\($0)（家里或仪表热点均可）" }
                               ?? (store.locationDenied
-                                  ? "定位被拒，请手填名称"
-                                  : "可手填；须与手机当前网络一致"))
+                                  ? "定位被拒，请手填当前 Wi-Fi 名称"
+                                  : "须与手机当前网络一致：家里路由器或仪表热点都可以"))
                             .font(Theme.caption)
                             .foregroundStyle(Theme.secondary)
                     }

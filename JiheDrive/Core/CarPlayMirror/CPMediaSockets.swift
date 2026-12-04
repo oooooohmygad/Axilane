@@ -229,16 +229,24 @@ final class CPMediaTiming {
                     recvfrom(fd, &bytes, bytes.count, 0, $0, &count)
                 }
             }
-            guard length == 32, peer.sin_addr.s_addr == remote.sin_addr.s_addr,
-                  peer.sin_port == remote.sin_port else { return }
+            // 只核 IP：iPhone 常从临时端口发 NTP，源端口不等于 SETUP 里的 timingPort。
+            // 源端口对不上就把包丢掉时，RECORD 后约 1 秒会空 TEARDOWN、永远不开视频。
+            guard length == 32, peer.sin_addr.s_addr == remote.sin_addr.s_addr else { return }
             let message = Data(bytes.prefix(length))
             if bytes[1] == 210 {
-                // iPhone 的时钟请求：立即回 NTP 响应
+                // iPhone 的时钟请求：回 NTP 到实际源地址
                 var response = Data([0x80, 211, 0, 7]) + Data(count: 4)
                 response += message.suffix(8)
                 response += Self.encode(self.now())
                 response += Self.encode(self.now())
-                send(response)
+                response.withUnsafeBytes { bytes in
+                    _ = withUnsafePointer(to: &peer) {
+                        $0.withMemoryRebound(to: sockaddr.self, capacity: 1) {
+                            sendto(fd, bytes.baseAddress, response.count, 0, $0,
+                                   socklen_t(MemoryLayout<sockaddr_in>.size))
+                        }
+                    }
+                }
             } else if bytes[1] == 211, let pending = self.pending,
                       message.subdata(in: 8..<16) == pending {
                 // 我们发出的请求的响应：估算 RTT 并校正时钟偏移

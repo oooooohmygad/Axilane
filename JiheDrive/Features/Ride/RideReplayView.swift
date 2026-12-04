@@ -917,13 +917,13 @@ private struct RouteCanvas: View {
 
                     full.stroke(
                         Color(hex: 0x4D9BFF).opacity(0.55),
-                        style: StrokeStyle(lineWidth: 6, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: 9, lineCap: .round, lineJoin: .round)
                     )
                     .blur(radius: 10)
 
                     full.stroke(
                         Color.white.opacity(0.18),
-                        style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round)
                     )
 
                     traveled.stroke(
@@ -932,7 +932,7 @@ private struct RouteCanvas: View {
                             startPoint: .topLeading,
                             endPoint: .bottomTrailing
                         ),
-                        style: StrokeStyle(lineWidth: 4.5, lineCap: .round, lineJoin: .round)
+                        style: StrokeStyle(lineWidth: 7, lineCap: .round, lineJoin: .round)
                     )
 
                     marker(at: points[0], color: Theme.green, size: 9)

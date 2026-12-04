@@ -73,11 +73,27 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
         autoStartBlockedUntil = nil
     }
 
-    /// 当前是否已连上已保存的目标 Wi-Fi（手填/预设 SSID）。
+    /// 当前是否已连上已保存的目标 Wi-Fi（手填/预设 SSID，或钥匙串里记过密码的网，含家里路由器）。
     var isOnSavedWiFi: Bool {
+        guard let live = currentSSID, !live.isEmpty else { return false }
         let target = resolvedSSID
-        guard !target.isEmpty, let live = currentSSID, !live.isEmpty else { return false }
-        return live.caseInsensitiveCompare(target) == .orderedSame
+        if !target.isEmpty, live.caseInsensitiveCompare(target) == .orderedSame { return true }
+        return Self.savedPassword(for: live) != nil
+    }
+
+    /// 启动前对齐「手机正在连的那张网」：家里 Wi-Fi 和仪表热点都能开本机 CarPlay。
+    /// 预设还停在仪表热点、人已经切回家时，不把错误的 SSID/密码发给 iOS。
+    func adoptLiveNetwork() {
+        if let live = Self.currentSSIDSnapshot(), !live.isEmpty {
+            currentSSID = live
+            if wifiSSID.caseInsensitiveCompare(live) != .orderedSame {
+                wifiSSID = live
+                wifiPassword = Self.savedPassword(for: live) ?? ""
+            } else if wifiPassword.isEmpty, let remembered = Self.savedPassword(for: live) {
+                wifiPassword = remembered
+            }
+            rememberedPassword = !wifiPassword.isEmpty
+        }
     }
 
     /// 已连上保存的 Wi-Fi、没在投屏、也没被用户在这张网上手动停掉。

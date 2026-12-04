@@ -1,3 +1,4 @@
+import CoreLocation
 import MapKit
 import SceneKit
 import SwiftUI
@@ -96,11 +97,13 @@ struct ReplayMap: UIViewRepresentable {
         private var lastProgressStamp: CFTimeInterval = 0
         private var cinematicEnabled = false
         private var displayHeading: CLLocationDirection = 0
-        private var displayDistance: CLLocationDistance = 580
-        private var displayPitch: CGFloat = 56
+        private var displayDistance: CLLocationDistance = 1100
+        private var displayPitch: CGFloat = 52
         private var lastCourse: CLLocationDirection = 0
         /// 上一帧 onTick 时刻：平滑系数按真实帧间隔算，掉帧时不再放大滞后
         private var lastTickTime: CFTimeInterval = 0
+        private var lastPose: CLLocationCoordinate2D?
+        private var lastPoseAt: CFTimeInterval = 0
 
         deinit {
             displayLink?.invalidate()
@@ -145,7 +148,7 @@ struct ReplayMap: UIViewRepresentable {
             // 不在这里 fit：地图尚未布局时会落到全国窗口，由 update 按 2D 全览 / 3D 追车落地
         }
 
-        private func fit(map: MKMapView, points: [CLLocationCoordinate2D], pitched: Bool = false) {
+        private func fit(map: MKMapView, points: [CLLocationCoordinate2D], pitched: Bool = false, animated: Bool = false) {
             guard !didFit, points.count > 1 else { return }
             // makeUIView 时地图还没有尺寸，这时 fit 会落到世界默认视野
             guard map.bounds.width > 40, map.bounds.height > 40 else { return }
@@ -161,13 +164,13 @@ struct ReplayMap: UIViewRepresentable {
             map.setVisibleMapRect(
                 rect,
                 edgePadding: edgePadding,
-                animated: false
+                animated: animated
             )
             if pitched {
                 let camera = map.camera
                 camera.pitch = 46
                 camera.heading = 0
-                map.setCamera(camera, animated: false)
+                map.setCamera(camera, animated: animated)
             }
         }
 
@@ -203,8 +206,12 @@ struct ReplayMap: UIViewRepresentable {
                 stopLink()
                 _ = applyPose(progress: progress, on: map)
                 refreshCursor(on: map)
-                // 暂停保持当前镜头，不再拉回全览
-                if !didFit, !didZoomFollow {
+                // 播完会把进度清零：拉回全览。中途暂停仍停在当前镜头。
+                if didZoomFollow, progress <= 0.001 {
+                    didZoomFollow = false
+                    didFit = false
+                    fit(map: map, points: allPoints, pitched: cinematicEnabled, animated: true)
+                } else if !didFit, !didZoomFollow {
                     fit(map: map, points: allPoints, pitched: cinematicEnabled)
                 }
                 return
@@ -242,8 +249,8 @@ struct ReplayMap: UIViewRepresentable {
             didZoomFollow = false
             if cinematic {
                 displayHeading = lastCourse
-                displayDistance = 420
-                displayPitch = 58
+                displayDistance = 1100
+                displayPitch = 52
                 MapAppearance.applyCinematic(to: map)
                 if followEnabled {
                     let pose = applyPose(progress: progress, on: map)
@@ -296,7 +303,9 @@ struct ReplayMap: UIViewRepresentable {
                 glbFile: glbFile,
                 use3D: use3D,
                 heading: heading,
-                mapHeading: map.camera.heading
+                mapHeading: map.camera.heading,
+                playing: followEnabled,
+                progress: progress
             )
         }
 
@@ -318,10 +327,23 @@ struct ReplayMap: UIViewRepresentable {
             CATransaction.setDisableActions(true)
             marker?.coordinate = current
             CATransaction.commit()
-            marker?.speed = sample.speed
+            // 轨迹点速度常为 0（停车点插值/GPS 空洞），用地图位移补真实车速，避免刚开动就显示「静止」
+            let now = CACurrentMediaTime()
+            var kmh = sample.speed
+            if let last = lastPose {
+                let dt = now - lastPoseAt
+                if dt > 0.02, dt < 0.5 {
+                    let meters = CLLocation(latitude: last.latitude, longitude: last.longitude)
+                        .distance(from: CLLocation(latitude: current.latitude, longitude: current.longitude))
+                    kmh = max(kmh, meters / dt * 3.6)
+                }
+            }
+            lastPose = current
+            lastPoseAt = now
+            marker?.speed = kmh
             marker?.heading = heading
             if let marker, let view = map.view(for: marker) as? ReplayCursorView {
-                applyCursor(view, speed: sample.speed, heading: heading, map: map)
+                applyCursor(view, speed: kmh, heading: heading, map: map)
             }
             return current
         }
@@ -364,8 +386,9 @@ struct ReplayMap: UIViewRepresentable {
         ) -> MKMapCamera {
             let capped = min(max(speed, 0), 72)
             let t = capped / 72
-            let wantDistance = 380 + 180 * t
-            let wantPitch = 62 - 8 * t
+            // 后上方拉开：380m 会把车模顶满屏幕，全览感也没了
+            let wantDistance = 980 + 360 * t
+            let wantPitch = 52 - 6 * t
             if snap {
                 displayDistance = wantDistance
                 displayPitch = wantPitch
@@ -373,7 +396,7 @@ struct ReplayMap: UIViewRepresentable {
                 displayDistance += (wantDistance - displayDistance) * blend
                 displayPitch += (wantPitch - displayPitch) * blend
             }
-            let lookAhead = 22 + 48 * t
+            let lookAhead = 40 + 72 * t
             let focus = shift(vehicle, heading: displayHeading, meters: lookAhead)
             return MKMapCamera(
                 lookingAtCenter: focus,
@@ -661,12 +684,11 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
         let coords = route.coordinates
         guard coords.count > 1 else { return }
 
-        // 线宽按地图点换算：直接写 4~8 在全览/俯仰里会细到看不见
+        // 线宽按地图点换算：屏上约 7.5pt 芯线，不被道路宽度撑满
         let scale = max(zoomScale, 0.00001)
         let road = MKRoadWidthAtZoomScale(scale)
-        // 略细于道路，3D 俯仰时不再铺满整条马路
-        let core = min(road * 0.48, 3.2 / scale)
-        let casing = core + min(road * 0.16, 1.2 / scale)
+        let core = min(max(road * 0.72, 5.5 / scale), 8.0 / scale)
+        let casing = core + min(road * 0.22, 2.6 / scale)
         let points = coords.map { point(for: MKMapPoint($0)) }
 
         func connected(_ index: Int) -> Bool {
@@ -752,6 +774,7 @@ final class ReplayCursorView: MKAnnotationView {
     private var yawNode: SCNNode?
     private var attachedScene: SCNScene?
     private var shownHeading: CLLocationDirection?
+    private var idleSince: CFTimeInterval?
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
@@ -802,13 +825,29 @@ final class ReplayCursorView: MKAnnotationView {
         glbFile: URL? = nil,
         use3D: Bool = false,
         heading: CLLocationDirection = 0,
-        mapHeading: CLLocationDirection = 0
+        mapHeading: CLLocationDirection = 0,
+        playing: Bool = false,
+        progress: Double = 0
     ) {
-        let idle = speed < 0.5
-        bubble.text = idle ? "静止" : String(format: "%.0f km/h", speed)
-        bubble.backgroundColor = idle
-            ? UIColor(red: 0.39, green: 0.45, blue: 0.53, alpha: 0.94)
-            : UIColor(red: 0.12, green: 0.48, blue: 1.0, alpha: 0.94)
+        // 还没点播放（进度在起点）不显示速度气泡，更不会标「静止」
+        let awaitingPlay = !playing && progress < 0.02
+        if awaitingPlay {
+            idleSince = nil
+            bubble.isHidden = true
+        } else {
+            bubble.isHidden = false
+            let now = CACurrentMediaTime()
+            if playing, speed < 1.2 {
+                if idleSince == nil { idleSince = now }
+            } else {
+                idleSince = nil
+            }
+            let idle = playing && (idleSince.map { now - $0 >= 0.7 } ?? false)
+            bubble.text = idle ? "静止" : String(format: "%.0f km/h", speed)
+            bubble.backgroundColor = idle
+                ? UIColor(red: 0.39, green: 0.45, blue: 0.53, alpha: 0.94)
+                : UIColor(red: 0.12, green: 0.48, blue: 1.0, alpha: 0.94)
+        }
         let textSize = bubble.sizeThatFits(CGSize(width: 120, height: 20))
         let width = max(44, textSize.width + 14)
 

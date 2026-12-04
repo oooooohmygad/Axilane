@@ -511,13 +511,37 @@ final class CPMediaSession {
         self.peerAddress = peerAddress
     }
 
+    /// 二进制 plist 的数组经常是 [Any]/NSDictionary，直接 as? [[String: Any]] 会失败，
+    /// 视频 SETUP 会被当成「无 streams 的初始 SETUP」，iPhone 拿不到 dataPort 就 TEARDOWN。
+    private static func plistDictionaries(_ value: Any?) -> [[String: Any]] {
+        if let typed = value as? [[String: Any]] { return typed }
+        if let array = value as? [Any] {
+            return array.compactMap { $0 as? [String: Any] }
+        }
+        return []
+    }
+
     /// 处理 SETUP：无 streams 字段 = 初始 SETUP（事件+时钟），有 = 具体媒体流。
+    /// 同一包里既有 timingPort 又有 streams 时两段都回。
     func setup(_ data: Data) throws -> Data {
         guard let values = try PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else {
             throw CPError.malformed("SETUP 属性列表")
         }
+        log("SETUP 字段：\(values.keys.sorted().joined(separator: ","))")
         var response: [String: Any] = [:]
-        if let streams = values["streams"] as? [[String: Any]] {
+        if eventListener == nil {
+            let timingPort = (values["timingPort"] as? NSNumber)?.intValue
+                ?? values["timingPort"] as? Int ?? 0
+            guard (0...65535).contains(timingPort) else { throw CPError.malformed("时钟同步端口") }
+            timing = try CPMediaTiming(queue: queue, peerAddress: peerAddress, peerPort: UInt16(timingPort))
+            let listener = try CPMediaTCPListener(queue: queue, peerAddress: peerAddress)
+            eventListener = listener
+            listener.onConnection = { [weak self] connection in self?.acceptEvent(connection) }
+            response = ["eventPort": listener.port, "timingPort": timing!.port, "enabledFeatures": ["viewAreas"]]
+            log("事件/时钟监听器已就绪：\(listener.port)/\(timing!.port)")
+        }
+        let streams = Self.plistDictionaries(values["streams"])
+        if !streams.isEmpty {
             let types = streams.compactMap { stream -> Int? in
                 (stream["type"] as? NSNumber)?.intValue ?? stream["type"] as? Int
             }
@@ -526,14 +550,15 @@ final class CPMediaSession {
             for stream in streams {
                 let type = (stream["type"] as? NSNumber)?.intValue ?? stream["type"] as? Int
                 guard let type else { throw CPError.malformed("媒体流类型") }
-                let connectionID = (stream["streamConnectionID"] as? NSNumber)?.uint64Value
-                    ?? (stream["streamConnectionID"] as? Int).map(UInt64.init)
-                    ?? stream["streamConnectionID"] as? UInt64
                 // 音频流（100/101/102）不支持：音频留在 iPhone 本机
-                guard type == 110, let connectionID else {
+                guard type == 110 else {
                     log("跳过媒体流类型 \(type)（音频留在手机）")
                     continue
                 }
+                let connectionID = (stream["streamConnectionID"] as? NSNumber)?.uint64Value
+                    ?? (stream["streamConnectionID"] as? Int).map(UInt64.init)
+                    ?? stream["streamConnectionID"] as? UInt64
+                    ?? 0
                 guard eventListener != nil else { throw CPError.malformed("初始 SETUP 前请求了屏幕流") }
                 video?.stop()
                 video = nil
@@ -589,17 +614,8 @@ final class CPMediaSession {
                 log("视频监听器已在端口 \(listener.port) 就绪")
             }
             response["streams"] = replies
-        } else {
-            guard eventListener == nil else { throw CPError.malformed("重复的初始 SETUP") }
-            let timingPort = (values["timingPort"] as? NSNumber)?.intValue ?? 0
-            guard (0...65535).contains(timingPort) else { throw CPError.malformed("时钟同步端口") }
-            timing = try CPMediaTiming(queue: queue, peerAddress: peerAddress, peerPort: UInt16(timingPort))
-            let listener = try CPMediaTCPListener(queue: queue, peerAddress: peerAddress)
-            eventListener = listener
-            listener.onConnection = { [weak self] connection in self?.acceptEvent(connection) }
-            let features = ["viewAreas"]
-            response = ["eventPort": listener.port, "timingPort": timing!.port, "enabledFeatures": features]
-            log("事件/时钟监听器已就绪：\(listener.port)/\(timing!.port)")
+        } else if response.isEmpty, let eventListener, let timing {
+            response = ["eventPort": eventListener.port, "timingPort": timing.port, "enabledFeatures": ["viewAreas"]]
         }
         return try PropertyListSerialization.data(fromPropertyList: response, format: .binary, options: 0)
     }

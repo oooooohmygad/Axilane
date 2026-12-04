@@ -179,8 +179,9 @@ private struct LiquidTabBar: View {
     let tab: MainTab
     let onSelect: (MainTab) -> Void
     var onScrub: ((MainTab) -> Void)? = nil
-    @Namespace private var pill
     @State private var barWidth: CGFloat = 1
+    /// 手指在底栏上的 x；非空时玻璃片跟手，松手回落到当前 Tab
+    @State private var dragX: CGFloat?
 
     var body: some View {
         // compiler(>=6.2) ≈ Xcode 26+：glassEffect 等 iOS 26 符号只存在于新 SDK，
@@ -216,11 +217,35 @@ private struct LiquidTabBar: View {
     }
     #endif
 
+    private var tabCount: CGFloat { CGFloat(MainTab.allCases.count) }
+    private var cellWidth: CGFloat { barWidth / max(tabCount, 1) }
+    private var pillWidth: CGFloat { max(cellWidth - 6, 48) }
+
+    private var pillOffset: CGFloat {
+        let half = pillWidth / 2
+        let minX = 2 as CGFloat
+        let maxX = max(minX, barWidth - pillWidth - 2)
+        if let dragX {
+            return min(max(dragX - half, minX), maxX)
+        }
+        let index = CGFloat(MainTab.allCases.firstIndex(of: tab) ?? 0)
+        return min(max(index * cellWidth + (cellWidth - pillWidth) / 2, minX), maxX)
+    }
+
     private var tabRow: some View {
         HStack(spacing: 0) {
             ForEach(MainTab.allCases) { item in
                 itemButton(item)
             }
+        }
+        .background(alignment: .leading) {
+            slidingGlass
+                .frame(width: pillWidth, height: 44)
+                .offset(x: pillOffset)
+                .animation(
+                    dragX == nil ? Motion.liquidTab : .interactiveSpring(response: 0.18, dampingFraction: 0.92),
+                    value: pillOffset
+                )
         }
         .background {
             GeometryReader { geo in
@@ -233,12 +258,37 @@ private struct LiquidTabBar: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 8, coordinateSpace: .local)
                 .onChanged { value in
+                    dragX = value.location.x
                     (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
                 }
                 .onEnded { value in
                     (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
+                    withAnimation(Motion.liquidTab) { dragX = nil }
                 }
         )
+    }
+
+    /// 叠在格子上的透明玻璃片：跟手横滑，松手落到当前 Tab。
+    private var slidingGlass: some View {
+        Capsule(style: .continuous)
+            .fill(.ultraThinMaterial)
+            .overlay {
+                Capsule(style: .continuous)
+                    .fill(
+                        LinearGradient(
+                            colors: [Color.white.opacity(0.28), Color.white.opacity(0.06), .clear],
+                            startPoint: .top,
+                            endPoint: UnitPoint(x: 0.5, y: 0.7)
+                        )
+                    )
+                    .blendMode(.plusLighter)
+            }
+            .overlay {
+                Capsule(style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.42), lineWidth: 0.8)
+            }
+            .shadow(color: Color.black.opacity(0.12), radius: 8, x: 0, y: 3)
+            .allowsHitTesting(false)
     }
 
     private func tab(at x: CGFloat, width: CGFloat) -> MainTab {
@@ -344,10 +394,7 @@ private struct LiquidTabBar: View {
         .accessibilityLabel(item.title)
     }
 
-    /// iOS 26+ 按钮标签：glassEffect 直接挂在「带内容」的视图本体上，
-    /// 内容渲染在玻璃之上（挂 background 空形状会被容器合成到内容之上 → 图标文字不可见）。
-    /// 未选中 = 玻璃条上的裸图标（主标签色，浅玻璃上深色可读，对齐 Music 样式）；
-    /// 选中 = 品牌 tint 玻璃胶囊铺满整格，白字；glassEffectID 跨格子移动时系统做液态形变。
+    /// iOS 26+：标签在滑动玻璃片之上，选中用品牌色。
     #if compiler(>=6.2)
     @available(iOS 26.0, *)
     private func nativeItemLabel(_ item: MainTab, selected: Bool) -> some View {
@@ -362,16 +409,15 @@ private struct LiquidTabBar: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
         }
-        .foregroundStyle(selected ? Color.white : Theme.label)
+        .foregroundStyle(selected ? Theme.brand : Theme.label)
         .padding(.horizontal, 8)
         .frame(height: 44)
         .frame(maxWidth: .infinity)
-        .modifier(NativePillGlass(active: selected, namespace: pill))
         .contentShape(Rectangle())
     }
     #endif
 
-    /// iOS 17–25 按钮标签：自绘玻璃底 + 常驻胶囊 matchedGeometry 滑动
+    /// iOS 17–25：同样叠在滑动玻璃片上。
     private func legacyItemLabel(_ item: MainTab, selected: Bool) -> some View {
         HStack(spacing: 5) {
             Image(systemName: selected ? item.activeIcon : item.icon)
@@ -384,40 +430,11 @@ private struct LiquidTabBar: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.9)))
             }
         }
-        // 选中态白字：品牌实底胶囊上对比最清晰
-        .foregroundStyle(selected ? Color.white : Theme.secondary)
+        .foregroundStyle(selected ? Theme.brand : Theme.secondary)
         .padding(.horizontal, 8)
         .frame(height: 44)
         .frame(maxWidth: .infinity)
-        // 选中胶囊铺满整格：之前只在内容宽度内绘制，未占满的部分看起来像「内边距缝隙」。
-        // 四格常驻胶囊（未选中透明 + isSource 切换）：条件 if selected 渲染会导致
-        // matchedGeometry 滑动动画时灵时不灵，常驻 + opacity 是稳定做法。
-        .background {
-            brandPill
-                .opacity(selected ? 1 : 0)
-                .matchedGeometryEffect(id: "liquid-pill", in: pill, isSource: selected)
-        }
         .contentShape(Rectangle())
-    }
-
-    /// 选中胶囊：品牌色实底 + 顶部极淡高光。
-    /// 上一版「白玻璃片 + 品牌色薄染」被用户否掉：白高光太亮、蓝玻璃片发灰。
-    /// 回归实底，只留一层淡光避免死板；滑动动画由四格常驻的 matchedGeometry 保证。
-    private var brandPill: some View {
-        Capsule(style: .continuous)
-            .fill(Theme.brand)
-            .overlay(
-                Capsule(style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [Color.white.opacity(0.16), .clear],
-                            startPoint: .top,
-                            endPoint: UnitPoint(x: 0.5, y: 0.55)
-                        )
-                    )
-                    .allowsHitTesting(false)
-            )
-            .shadow(color: Theme.brand.opacity(0.30), radius: 10, x: 0, y: 4)
     }
 }
 
@@ -450,22 +467,3 @@ extension Motion {
     static let liquidTab: Animation = .spring(response: 0.52, dampingFraction: 0.78, blendDuration: 0.18)
 }
 
-#if compiler(>=6.2)
-/// iOS 26+ 选中胶囊：glassEffect 直接挂在「带内容的标签本体」上（内容在玻璃之上）。
-/// 品牌 tint + interactive；glassEffectID 令胶囊跨格子移动时由系统做液态形变。
-@available(iOS 26.0, *)
-private struct NativePillGlass: ViewModifier {
-    let active: Bool
-    let namespace: Namespace.ID
-
-    func body(content: Content) -> some View {
-        if active {
-            content
-                .glassEffect(.regular.tint(Theme.brand).interactive(), in: Capsule())
-                .glassEffectID("tab-pill", in: namespace)
-        } else {
-            content
-        }
-    }
-}
-#endif

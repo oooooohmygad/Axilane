@@ -609,6 +609,7 @@ struct JiheDriveWidgetBundle: WidgetBundle {
     var body: some Widget {
         JiheDriveHomeWidget()
         ChargeLiveActivity()
+        CastLiveActivity()
     }
 }
 
