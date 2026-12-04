@@ -181,6 +181,7 @@ private struct LiquidTabBar: View {
     let onSelect: (MainTab) -> Void
     @Namespace private var tabGlass
     @State private var barWidth: CGFloat = 1
+    @State private var dragX: CGFloat?
 
     var body: some View {
         #if compiler(>=6.2)
