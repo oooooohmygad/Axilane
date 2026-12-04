@@ -134,9 +134,6 @@ struct ModelViewerWebView: UIViewRepresentable {
         if context.coordinator.active != active {
             context.coordinator.active = active
             applyActive(view, active: active)
-            // 暂停期间（切到其他 Tab）主题切换下发的灯光状态从未渲染过：
-            // 恢复前台时强制补发全部期望状态（灯光/坐垫/光束均幂等），杜绝深浅色切换后近光不灭
-            if active { context.coordinator.applyDesired(view, force: true) }
         }
     }
 
@@ -779,7 +776,7 @@ enum ModelViewerAsset {
           beamDir.y = -0.26 + t * 0.56; // 0% 下压收敛到约15°（不能太低）→ 100% 抬升越过水平线
           beamDir.normalize();
           if (beamGroup && beamOrigin && lightsState) {
-            applyBeam(); // 光锥、眩光一起重摆
+            applyBeam(); // 光锥、光池、眩光一起重摆
           }
           needsRender = true;
         };

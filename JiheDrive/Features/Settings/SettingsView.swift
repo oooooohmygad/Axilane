@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
@@ -8,13 +9,14 @@ struct SettingsView: View {
     @Environment(\.activeMainTab) private var activeMainTab
 
     @State private var showSigninDetail = false
-    @State private var showDonate = false
-    @State private var showUpdate = false
     @State private var showDisclaimer = false
-    /// 调试模式（全局）：开启后投屏/蓝牙等模块才写日志文件；右上角瓢虫图标直达
-    @ObservedObject private var debugMode = DebugModeStore.shared
     @StateObject private var signin = SigninStore()
     @StateObject private var profileStore = UserProfileStore()
+    @ObservedObject private var debugMode = DebugModeStore.shared
+    // 石栏开机密码（大灯/控制器入口用），存在这里详情页就不用每次问
+    @State private var powerCode = DeviceAuth.powerOnCode
+    @State private var hasCustomPowerCode = DeviceAuth.hasCustomPowerCode()
+    @State private var powerCodeSaved = false
 
     var body: some View {
         ScrollView(showsIndicators: false) {
@@ -32,12 +34,17 @@ struct SettingsView: View {
                 SigninPanel(store: signin, onMore: { showSigninDetail = true })
                     .staggerIn(2)
 
-                // 功能行全部并成一张分组卡：行间细分隔线，不再一条一块卡、卡间留缝
-                settingsGroup.staggerIn(3)
+                modelSection.staggerIn(3)
+
+                deviceSection.staggerIn(4)
+
+                supportDeveloperSection.staggerIn(5)
+
+                disclaimerSection.staggerIn(6)
 
                 logoutButton
                     .padding(.top, 16)
-                    .staggerIn(4)
+                    .staggerIn(7)
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, 8)
@@ -60,27 +67,14 @@ struct SettingsView: View {
             SigninDetailSheet()
                 .environmentObject(signin)
         }
-        .sheet(isPresented: $showDonate) {
-            DonateView()
-        }
-        .sheet(isPresented: $showUpdate) {
-            UpdateSheet()
-                .environmentObject(AppUpdateService.shared)
-        }
-        .sheet(isPresented: $showDisclaimer) {
-            DisclaimerSheet()
-        }
     }
 
-    // MARK: - 调试模式 / 外观（右上角图标切换）
+    // MARK: - 调试模式 / 外观（右上角）
 
-    /// 调试模式：开启后投屏/蓝牙等模块才写日志文件；图标高亮表示已开
+    /// 调试模式：开启后才写投屏/蓝牙通信日志；图标高亮表示已开。
     private var debugModeButton: some View {
         Button {
-            let turningOn = !debugMode.isEnabled
-            debugMode.isEnabled.toggle()
-            MirrorLogStore.append(turningOn ? "调试模式已开启：全部日志开始落盘"
-                                            : "调试模式已关闭：全部日志停止落盘")
+            debugMode.toggle()
         } label: {
             Image(systemName: debugMode.isEnabled ? "ladybug.fill" : "ladybug")
                 .font(.system(size: 14, weight: .semibold))
@@ -130,49 +124,34 @@ struct SettingsView: View {
     }
 
     private var modelSection: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Image(systemName: "cube.transparent.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.brand)
-                    .frame(width: 28, height: 28)
+        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    Image(systemName: "cube.transparent.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.brand)
+                        .frame(width: 28, height: 28)
 
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("坐垫联动")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Theme.label)
-                    Text(vehicleName)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.secondary)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("坐垫联动")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Theme.label)
+                        Text(vehicleName)
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.secondary)
+                    }
+
+                    Spacer(minLength: 6)
+
+                    Toggle("", isOn: seatLinkBinding)
+                        .labelsHidden()
+                        .tint(Theme.brand)
                 }
 
-                Spacer(minLength: 6)
-
-                Toggle("", isOn: seatLinkBinding)
-                    .labelsHidden()
-                    .tint(Theme.brand)
-            }
-
-            Text(linkHint)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.tertiary)
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(.vertical, 14)
-    }
-
-    /// 功能行合并分组卡：坐垫联动 / 版本更新 / 支持开发者 / 免责声明，
-    /// 行与行之间只放细分隔线，不再各自成卡、卡间留间隔
-    private var settingsGroup: some View {
-        AppleCard(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
-            VStack(spacing: 0) {
-                modelSection
-                HairLine()
-                UpdateEntryCard { showUpdate = true }
-                HairLine()
-                DonateEntryCard { showDonate = true }
-                HairLine()
-                disclaimerSection
+                Text(linkHint)
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
     }
@@ -189,7 +168,143 @@ struct SettingsView: View {
             : "已关闭：模型坐垫不跟随真实坐垫，仅 3D 看车内手动开关时才会动。"
     }
 
-    // MARK: - 调试与日志
+    // MARK: - 设备（石栏开机密码）
+
+    /// 石栏大灯 / 控制器的 8 位开机密码：在这里存好，设备页验证时直接比对，
+    /// 没存则回落出厂默认 22222222
+    private var deviceSection: some View {
+        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 12) {
+                    Image(systemName: "key.horizontal.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.brand)
+                        .frame(width: 28, height: 28)
+
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("石栏开机密码")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Theme.label)
+                        Text(hasCustomPowerCode
+                             ? "已保存自定义密码 · 连接大灯/控制器时自动校验"
+                             : "未保存，使用默认密码 \(DeviceAuth.defaultPowerOnCode)")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+
+                TextField("8 位数字密码", text: $powerCode)
+                    .keyboardType(.numberPad)
+                    .font(.system(size: 18, design: .rounded))
+                    .multilineTextAlignment(.center)
+                    .padding(10)
+                    .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+
+                HStack(spacing: 12) {
+                    Button {
+                        DeviceAuth.setPowerOnCode(powerCode)
+                        hasCustomPowerCode = DeviceAuth.hasCustomPowerCode()
+                        powerCodeSaved = true
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) { powerCodeSaved = false }
+                    } label: {
+                        Text(powerCodeSaved ? "已保存 ✓" : "保存")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(.white)
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 42)
+                            .background(Theme.brand, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+
+                    if hasCustomPowerCode {
+                        Button {
+                            DeviceAuth.setPowerOnCode("")
+                            powerCode = DeviceAuth.defaultPowerOnCode
+                            hasCustomPowerCode = false
+                        } label: {
+                            Text("恢复默认")
+                                .font(.system(size: 15, weight: .semibold))
+                                .foregroundStyle(Theme.red)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 42)
+                                .background(Theme.red.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+                        }
+                        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: - 支持开发者
+
+    private static let douyinSupportURL = URL(
+        string: "https://v.douyin.com/eJGlfLIYxQw/?utm_campaign=client_share&app=aweme&utm_medium=ios&tt_from=more&utm_source=more"
+    )!
+
+    private var supportDeveloperSection: some View {
+        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
+            Button {
+                UIApplication.shared.open(Self.douyinSupportURL)
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "play.rectangle.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.brand)
+                        .frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("支持开发者")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Theme.label)
+                        Text("去抖音看看")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "arrow.up.right")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(Theme.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+        }
+    }
+
+    // MARK: - 免责声明
+
+    /// 免责声明入口：登录页与这里都能点开全文
+    private var disclaimerSection: some View {
+        AppleCard(padding: EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16)) {
+            Button {
+                showDisclaimer = true
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "doc.text.fill")
+                        .font(.system(size: 15, weight: .medium))
+                        .foregroundStyle(Theme.brand)
+                        .frame(width: 28, height: 28)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("免责声明")
+                            .font(.system(size: 17))
+                            .foregroundStyle(Theme.label)
+                        Text("项目性质 · 账号风险与使用规范")
+                            .font(.system(size: 12))
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 12, weight: .semibold))
+                        .foregroundStyle(Theme.tertiary)
+                }
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+        }
+        .sheet(isPresented: $showDisclaimer) {
+            DisclaimerSheet()
+        }
+    }
 
     // MARK: - 账号
 
@@ -303,36 +418,5 @@ struct SettingsView: View {
                 .shadow(color: Theme.cardShadow, radius: 24, x: 0, y: 4)
         }
         .buttonStyle(PressableStyle(scale: 0.99, brightness: 0))
-    }
-
-    // MARK: - 免责声明
-
-    /// 免责声明入口行（并进 settingsGroup 分组卡；登录页也能打开全文）
-    private var disclaimerSection: some View {
-        Button {
-            showDisclaimer = true
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.text.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.brand)
-                    .frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("免责声明")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Theme.label)
-                    Text("项目性质 · 账号风险与使用规范")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.secondary)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.tertiary)
-            }
-            .contentShape(Rectangle())
-            .padding(.vertical, 14)
-        }
-        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
     }
 }

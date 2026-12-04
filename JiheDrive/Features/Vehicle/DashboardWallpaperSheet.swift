@@ -3,7 +3,7 @@ import SwiftUI
 import UIKit
 
 /// 车机仪表壁纸：云端列表 / 制作上传 / 删除
-/// 启用壁纸仍需在极核官方 App 操作
+/// 与 Flutter VehicleWallpaperSheet 对齐；启用仍需在极核官方 App 操作
 struct DashboardWallpaperSheet: View {
     let vehicle: Vehicle
 
@@ -513,7 +513,7 @@ struct DashboardWallpaperItem: Identifiable, Hashable {
     }
 }
 
-/// 官方仪表轮廓：主页按原图叠；速度卡提亮成白线
+/// 官方仪表轮廓：主页按原图叠；速度卡提亮成白线（对齐 Flutter wallpaper_frame_preview）
 private struct WallpaperOutlineLayer: View {
     let url: URL?
     var onDark: Bool

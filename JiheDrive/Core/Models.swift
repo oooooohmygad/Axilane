@@ -22,9 +22,6 @@ struct Vehicle: Identifiable, Hashable {
     /// 车型名（vehicleTypeName / modelName）
     let modelName: String?
     let soc: Int
-    /// 接口明确给了 soc 字段（含真实 0%）时为 true；false 表示响应里没有 soc，0 只是默认值。
-    /// 0 电量的车必须能显示 0%，不能被当"缺数据"回退旧值（曾导致 0 电显示 100%）。
-    let socKnown: Bool
     let rangeKm: Int
     let totalMileKm: Double
     let isOnline: Bool
@@ -74,7 +71,6 @@ struct Vehicle: Identifiable, Hashable {
             name: name,
             modelName: modelName,
             soc: soc,
-            socKnown: socKnown,
             rangeKm: rangeKm,
             totalMileKm: totalMileKm,
             isOnline: isOnline,
@@ -111,14 +107,13 @@ struct Vehicle: Identifiable, Hashable {
     }
 
 #if !WIDGET_EXTENSION
-    /// 用 V2 / batteryInfo 双源覆盖电量、续航、充电态
+    /// 用 V2 / batteryInfo 覆盖电量、续航、充电态（对齐小程序双源合并）
     func withBattery(_ battery: BatteryInfo) -> Vehicle {
         Vehicle(
             vinNo: vinNo,
             name: name,
             modelName: modelName,
-            soc: battery.levelKnown ? battery.level : soc,
-            socKnown: battery.levelKnown || socKnown,
+            soc: battery.level > 0 ? battery.level : soc,
             rangeKm: (battery.rangeKm ?? 0) > 0 ? (battery.rangeKm ?? rangeKm) : rangeKm,
             totalMileKm: totalMileKm,
             isOnline: isOnline,
@@ -168,8 +163,7 @@ struct Vehicle: Identifiable, Hashable {
             vinNo: vinNo,
             name: detail.name == "我的车辆" ? name : detail.name,
             modelName: detail.modelName ?? modelName,
-            soc: detail.socKnown ? detail.soc : soc,
-            socKnown: detail.socKnown || socKnown,
+            soc: detail.soc > 0 ? detail.soc : soc,
             rangeKm: detail.rangeKm > 0 ? detail.rangeKm : rangeKm,
             totalMileKm: detail.totalMileKm > 0 ? detail.totalMileKm : totalMileKm,
             // 在线：详情明确给出才覆盖；锁态：详情 headLockState / lockStatus 为准
@@ -208,7 +202,7 @@ struct Vehicle: Identifiable, Hashable {
     }
 }
 
-/// 仪表壁纸轮廓 PNG（type 2=主页, type 1=速度卡）
+/// 仪表壁纸轮廓 PNG（type 2=主页, type 1=速度卡），对齐 Flutter VehicleWallpaperOutlines
 struct WallpaperOutlines: Hashable {
     var homeOutlineURL: URL?
     var speedOutlineURL: URL?
@@ -276,7 +270,6 @@ extension Vehicle {
         self.name = Self.firstString(json, keys: ["vehicleName", "deviceName", "name"]) ?? "我的车辆"
         self.modelName = Self.firstString(json, keys: ["vehicleTypeName", "modelName", "vehicleType"])
         self.soc = Self.intValue(json["bmssoc"] ?? iot["BMSSOC"] ?? iot["bmssoc"])
-        self.socKnown = (json["bmssoc"] ?? iot["BMSSOC"] ?? iot["bmssoc"]) != nil
         self.rangeKm = Self.intValue(
             json["hmiRidableMile"]
                 ?? iot["HMIRidableMile"]
@@ -597,7 +590,7 @@ extension Vehicle {
         return min(5, max(0, Int(value)))
     }
 
-    /// lockStatus 0=锁 1=开 → headLockState → 缺省已锁
+    /// 对齐 Flutter / 小程序：lockStatus 0=锁 1=开 → headLockState → 缺省已锁
     private static func lockState(_ json: [String: Any], _ iot: [String: Any]) -> Bool {
         if let raw = json["lockStatus"] ?? iot["LockStatus"] ?? iot["lockStatus"] {
             let text = "\(raw)".trimmingCharacters(in: .whitespacesAndNewlines).lowercased()

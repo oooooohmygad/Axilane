@@ -1,212 +1,134 @@
-import SwiftUI
+﻿import SwiftUI
 import WebKit
 
-/// CarPlay 页：单页流程——预览即操作面（点按/滑动直接控制），
+/// CarPlay 页：CarWithin 式单页流程——预览即操作面（点按/滑动直接控制），
 /// 启动立即进进度（自检是第 0 步），Wi-Fi 与输出设置内联成卡片，无流程弹窗。
 struct MirrorView: View {
-    @EnvironmentObject var model: AppModel
+    @EnvironmentObject private var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
-    @StateObject var store = MirrorStore()
-    @StateObject var controller = CPMirrorController()
-    /// 叠画数据源（保护板优先，未连保护板时用计量模块）；1Hz 去重发布，避免整页高频重算
-    @ObservedObject var overlaySource = BMSOverlayBurnIn.shared
+    @Environment(\.activeMainTab) private var activeMainTab
+    @StateObject private var store = MirrorStore()
+    @StateObject private var controller = CPMirrorController()
+    @ObservedObject private var bmsStore = BMSStore.shared
     @ObservedObject private var ble = DeviceBLEManager.shared
 
     @State private var checks: [CPMirrorDiagnostics.CheckResult] = []
     @State private var runningChecks = false
     /// 自检硬性失败的合并原因（内联展示，不再弹窗）
     @State private var checkFailure: String?
+    @State private var showExport = false
+    @State private var exportURL: URL?
     @State private var showFullscreen = false
-    @State var wifiSaveTask: Task<Void, Never>?
-    @State var wifiSaved = false
-    @State var showLogs = false
-    @State var showSettings = false
-    @State var showQRScan = false
-    /// 自动投屏看护任务：App 前台时周期检测是否连上已存 Wi-Fi
-    @State private var autoStartTask: Task<Void, Never>?
-    /// 调试模式（全局开关在「我的」右上角瓢虫图标）：开了才显示运行日志入口
-    @ObservedObject var debugMode = DebugModeStore.shared
-    /// 投屏时返回后台自动画中画（CarPlay 设置里可开关）
-    @State var autoPiPOnBackground = CPDisplayConfig.autoPiPOnBackground
-    /// 分辨率/帧率/图标大小属「重启 CarPlay 生效」参数：改动后亮出提示，关弹窗复位
-    @State var displayNeedsRestart = false
+    @State private var wifiSaveTask: Task<Void, Never>?
+    @State private var wifiSaved = false
+    @State private var showLogs = false
+    @State private var showSettings = false
+    @State private var showWiFiScanner = false
     @State private var showStartupHint = false
     @State private var startupHintTask: Task<Void, Never>?
     @State private var exitButtonVisible = true
     @State private var exitFadeTask: Task<Void, Never>?
     @State private var showVehicleInfo = false
-    /// 全屏是否横屏（用户点旋转按钮自选，不自动翻转）
-    @State private var fullscreenLandscape = false
-    /// 投屏时保持屏幕常亮（关闭 = 允许自动锁屏，靠保活/画中画维持会话）
-    @State var keepScreenOn = CPMirrorController.keepScreenOn
+    @State private var autoStartTask: Task<Void, Never>?
+    @ObservedObject private var debugMode = DebugModeStore.shared
+
     // BMS 叠画（本地状态驱动 UI；写入 UserDefaults 持久化）
-    @State var bmsOverlayEnabled = BMSOverlayConfig.enabled
-    @State var bmsOverlayPosition = BMSOverlayConfig.position
-    @State var bmsOverlaySize = BMSOverlayConfig.size
-    @State var bmsOverlayFields = BMSOverlayConfig.fields
-    @State var bmsOverlayOpacity = BMSOverlayConfig.overlayOpacity
-    /// 叠画是否处于「手动拖拽放置」状态：拖拽写入 customPoint 后四角预设不再高亮，
-    /// 避免「按钮亮着左上、卡片却停在中间」的视觉冲突；点四角任一即回到预设态。
-    @State var bmsOverlayCustom = BMSOverlayConfig.customPoint != nil
-    // ↑ 标注 internal（无 private）的成员被 MirrorView+Settings.swift 扩展使用，勿改回 private
+    @State private var bmsOverlayEnabled = BMSOverlayConfig.enabled
+    @State private var bmsOverlayPosition = BMSOverlayConfig.position
+    @State private var bmsOverlaySize = BMSOverlayConfig.size
+    @State private var bmsOverlayFields = BMSOverlayConfig.fields
+    @State private var autoPiPOnBackground = CPDisplayConfig.autoPiPOnBackground
 
     var body: some View {
-        // 生命周期修饰链拆出 body（表达式过大导致编译器类型检查超时）
-        withLifecycleModifiers(
-            mainContent
-                .background(Theme.groupedBackground)
-        )
-    }
-
-    /// 页面主体（标题 + 预览 + 启动卡）：固定布局不滚动，
-    /// 内容按屏排布，小屏机型靠预览区自适应高度容纳
-    private var mainContent: some View {
-        VStack(spacing: 14) {
-            LargeTitle("CarPlay") {
-                HStack(spacing: 10) {
-                    circleIcon("gearshape.fill", label: "CarPlay 设置") { showSettings = true }
-                    // 运行日志只在调试模式下显示（全局开关在「我的」右上角瓢虫图标）
-                    if debugMode.isEnabled {
-                        circleIcon("doc.text.magnifyingglass", label: "运行日志") { showLogs = true }
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 14) {
+                LargeTitle(
+                    "CarPlay",
+                    subtitle: controller.hasVideo
+                        ? "画面已就绪 · 点按/滑动画面直接操作"
+                        : "启动后画面在上方，直接触控操作"
+                ) {
+                    HStack(spacing: 10) {
+                        circleIcon("gearshape.fill", label: "CarPlay 设置") { showSettings = true }
+                        if debugMode.isEnabled {
+                            circleIcon("doc.text.magnifyingglass", label: "运行日志") { showLogs = true }
+                        }
                     }
                 }
+                .staggerIn(0)
+
+                previewSection.staggerIn(1)
+
+                launchCard.staggerIn(2)
             }
-            .staggerIn(0)
+            .padding(.horizontal, Theme.page)
             .padding(.top, 8)
-
-            previewSection.staggerIn(1)
-
-            launchCard.staggerIn(2)
-
-            Spacer(minLength: 0)
+            .padding(.bottom, 118)
         }
-        .padding(.horizontal, Theme.page)
-        .padding(.bottom, 118)
-    }
-
-    /// onAppear / onChange / sheet / 全屏 cover 等生命周期修饰（从 body 拆出）
-    private func withLifecycleModifiers(_ view: some View) -> some View {
-        view
-            .onAppear {
-                // 只做本地检查；蓝牙/定位/本地网络权限一律延迟到真正需要时
-                store.recheckIdentity()
-                refreshBMSOverlayBurnIn()
-                bmsOverlayCustom = BMSOverlayConfig.customPoint != nil
+        .background(Theme.groupedBackground)
+        .onAppear {
+            // 只做本地检查；蓝牙/定位/本地网络权限一律延迟到真正需要时
+            store.recheckIdentity()
+            refreshBMSOverlayBurnIn()
+            startAutoStartWatcherIfNeeded()
+        }
+        .onDisappear {
+            autoStartTask?.cancel()
+            autoStartTask = nil
+        }
+        .onChange(of: scenePhase) { _, phase in
+            switch phase {
+            case .active:
                 startAutoStartWatcherIfNeeded()
+                controller.syncAutoPictureInPicturePolicy()
+            case .inactive, .background:
+                _ = controller.handleSceneGoingBackground()
+            @unknown default:
+                break
             }
-            .onDisappear {
+        }
+        .onChange(of: store.autoStartOnWiFi) { _, enabled in
+            if enabled { startAutoStartWatcherIfNeeded() }
+            else {
                 autoStartTask?.cancel()
                 autoStartTask = nil
             }
-            // 叠画数据刷新不再挂 onChange：BLE 实时数据高频变化会把主线程
-            // 轰炸出卡顿，且切页/锁屏后 onChange 停刷导致仪表数据冻结。
-            // BMSOverlayBurnIn 自带 1s 定时刷新（直读 BMSStore）+ 0.8s 节流。
-            .onChange(of: bmsOverlayEnabled) { _, _ in refreshBMSOverlayBurnIn() }
-            .onChange(of: bmsOverlayPosition) { _, _ in refreshBMSOverlayBurnIn() }
-            .onChange(of: bmsOverlaySize) { _, _ in refreshBMSOverlayBurnIn() }
-            .onChange(of: bmsOverlayFields) { _, _ in refreshBMSOverlayBurnIn() }
-            .onChange(of: controller.phase) { _, phase in
-                handlePhase(phase)
-            }
-            // CarPlay 主屏「车辆按钮」点按（requestUI）：退全屏并弹车辆信息页
-            .onChange(of: controller.carUIRequestID) { _, id in
-                guard id != nil else { return }
-                showFullscreen = false
-                showVehicleInfo = true
-            }
-            .sheet(isPresented: $showVehicleInfo) { vehicleInfoSheet }
-            .sheet(isPresented: $showSettings) { settingsSheet }
-            .onChange(of: showSettings) { _, shown in
-                if !shown { displayNeedsRestart = false }
-            }
-            .sheet(isPresented: $showLogs) { logsSheet }
-            .onChange(of: showFullscreen) { _, active in
-                handleFullscreenToggle(active)
-            }
-            // 回后台自动切画中画：退后台只登记等待，由系统
-            // Home 手势转场自动从内联画面接管（不主动 startPictureInPicture）。
-            // 全屏页里按 Home 同样生效，不再被 showFullscreen 拦截。
-            // 锁屏会先走 .inactive（退后台前停本地解码与画中画），再走 .background（判后台资格）。
-            .onChange(of: scenePhase) { _, phase in
-                // 后台时叠画渲染节流从 0.8s 拉长到 3s：切后台瞬间主线程被
-                // 全树重算 + 系统快照占满，高频渲染是卡死嫌疑之一
-                BMSOverlayBurnIn.isAppBackground = phase != .active
-                handleScenePhase(phase)
-            }
-            // 自动投屏：开关切换时启停看护；连上目标 Wi-Fi 立即检测一次
-            .onChange(of: store.autoStartOnWiFi) { _, enabled in
-                if enabled { startAutoStartWatcherIfNeeded() }
-                else {
-                    autoStartTask?.cancel()
-                    autoStartTask = nil
-                }
-            }
-            .onChange(of: store.currentSSID) { _, _ in
-                maybeAutoStartCarPlay()
-            }
-            .fullScreenCover(isPresented: $showFullscreen) {
-                fullscreenView
-            }
-    }
-
-    /// 全屏开合：退出恢复竖屏 + 主动要关键帧防预览黑屏
-    private func handleFullscreenToggle(_ active: Bool) {
-        if !active {
-            fullscreenLandscape = false
-            setFullscreenLandscape(false)
-            controller.requestKeyFrame()
         }
-    }
-
-    /// 前后台/锁屏：业务判断全部在总控里（退后台停本地解码与画中画、
-    /// 进后台判后台资格、回前台恢复 + 补关键帧），这里只转场景。
-    private func handleScenePhase(_ phase: ScenePhase) {
-        switch phase {
-        case .active:
-            controller.resumeFromBackground()
-            startAutoStartWatcherIfNeeded()
-            controller.syncAutoPictureInPicturePolicy()
-        case .inactive: controller.willResignActive()
-        case .background:
-            // 自动画中画兜底：系统没从内联画面接管时主动拉起一次
-            controller.handleSceneGoingBackground()
-            controller.enterBackground()
-        @unknown default: break
+        .onChange(of: store.currentSSID) { _, _ in
+            maybeAutoStartCarPlay()
         }
-    }
-
-    // MARK: - 自动投屏（连上已存 Wi-Fi 自动启动）
-
-    /// App 前台 + 开启自动投屏时，周期性检测是否已连上已存 Wi-Fi。
-    private func startAutoStartWatcherIfNeeded() {
-        guard store.autoStartOnWiFi else { return }
-        autoStartTask?.cancel()
-        autoStartTask = Task { @MainActor in
-            while !Task.isCancelled {
-                store.detectSSID()
-                maybeAutoStartCarPlay()
-                try? await Task.sleep(nanoseconds: 3_000_000_000)
-                guard scenePhase == .active else { continue }
+        .onChange(of: bmsStore.realtime?.soc) { _, _ in refreshBMSOverlayBurnIn() }
+        .onChange(of: bmsStore.realtime?.totalVoltage) { _, _ in refreshBMSOverlayBurnIn() }
+        .onChange(of: bmsStore.realtime?.current) { _, _ in refreshBMSOverlayBurnIn() }
+        .onChange(of: bmsStore.realtime?.power) { _, _ in refreshBMSOverlayBurnIn() }
+        .onChange(of: bmsOverlayEnabled) { _, _ in refreshBMSOverlayBurnIn() }
+        .onChange(of: bmsOverlayPosition) { _, _ in refreshBMSOverlayBurnIn() }
+        .onChange(of: bmsOverlaySize) { _, _ in refreshBMSOverlayBurnIn() }
+        .onChange(of: bmsOverlayFields) { _, _ in refreshBMSOverlayBurnIn() }
+        .onChange(of: controller.phase) { _, phase in
+            handlePhase(phase)
+        }
+        // CarPlay 主屏「车辆按钮」点按（requestUI）：退全屏并弹车辆信息页
+        .onChange(of: controller.carUIRequestID) { _, id in
+            guard id != nil else { return }
+            showFullscreen = false
+            showVehicleInfo = true
+        }
+        .sheet(isPresented: $showExport) {
+            if let exportURL {
+                ActivitySheet(url: exportURL)
             }
         }
-    }
-
-    private func maybeAutoStartCarPlay() {
-        guard scenePhase == .active else { return }
-        guard store.shouldAutoStartCarPlay(isRunning: controller.phase.isRunning) else { return }
-        store.markAutoStartTriggered()
-        // 自动启动时沿用用户已勾选的「投到极核仪表」
-        startMirror()
-    }
-
-    /// Wi-Fi 未连上仪表热点时自动弹设置（启动预检里调用）
-    private func openSettingsForWiFiIfNeeded() {
-        let current = store.currentSSID?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        let resolved = store.resolvedSSID
-        // 已定位到当前 Wi-Fi 且与预设一致 → 不打扰
-        if !current.isEmpty, current == resolved { return }
-        showSettings = true
-        controller.appendLog("未检测到仪表热点 Wi-Fi，已自动打开设置")
+        .sheet(isPresented: $showVehicleInfo) { vehicleInfoSheet }
+        .sheet(isPresented: $showSettings) { settingsSheet }
+        .sheet(isPresented: $showLogs) { logsSheet }
+        .onChange(of: showFullscreen) { _, active in
+            // 全屏开关统一改方向：不依赖 cover onDisappear（部分退出路径不回调）
+            setFullscreenLandscape(active)
+        }
+        .fullScreenCover(isPresented: $showFullscreen) {
+            fullscreenView
+        }
     }
 
     // MARK: - 预览区（第一交互面）
@@ -216,16 +138,17 @@ struct MirrorView: View {
         CGFloat(CPDisplayConfig.width) / CGFloat(CPDisplayConfig.height)
     }
 
-    /// 出画前是同尺寸占位框；出画后卡片只作展示（点击不再误触全屏），
-    /// 全屏 / 画中画入口在画面下方的操作行，全屏内才是直接触控的操作面。
+    /// 出画前是同尺寸占位框，出画后画面直接可点/可滑（同手机小窗）；
+    /// 全屏与画中画收进画面右上角浮层，不再单独占一行按钮。
     @ViewBuilder
     private var previewSection: some View {
-        VStack(spacing: 10) {
         Group {
         if controller.hasVideo {
-            // 全屏呈现期间卡片停喂数据：同一帧不再两路解码
-            // 卡片触摸直接转发 CarPlay（点击不再误触全屏，全屏走下方按钮）
-            CPPreviewView(controller: controller, paused: showFullscreen, interactive: true)
+            ZStack(alignment: .topTrailing) {
+                // 全屏呈现期间卡片停喂数据：同一帧不再两路解码（点全屏卡住的根因之一）
+                CPPreviewView(controller: controller, paused: showFullscreen) {
+                    showFullscreen = true
+                }
                 .aspectRatio(streamAspect, contentMode: .fit)
                 .frame(maxWidth: .infinity)
                 .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
@@ -236,26 +159,29 @@ struct MirrorView: View {
                 .overlay {
                     GeometryReader { geo in
                         if bmsOverlayEnabled {
-                            BMSDraggableOverlay(
+                            BMSOverlayCard(
+                                realtime: bmsStore.realtime,
+                                connected: ble.isConnected(.bms),
                                 size: bmsOverlaySize,
-                                fields: bmsOverlayFields,
-                                realtime: overlaySource.previewRealtime,
-                                connected: overlaySource.previewConnected,
-                                canvas: geo.size
+                                fields: bmsOverlayFields
                             )
+                            .frame(width: geo.size.width * bmsOverlaySize.widthRatio)
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: bmsOverlayPosition.alignment)
+                            .padding(10)
+                            .allowsHitTesting(false)
                         }
-                    }.clipped()
+                    }
                 }
 
-            // 全屏 / 画中画操作行（入口不放在画面上，避免误触）
-            HStack(spacing: 10) {
-                previewActionButton(icon: "arrow.up.left.and.arrow.down.right",
-                                    title: "全屏操作", tint: Theme.brand) {
-                    showFullscreen = true
+                HStack(spacing: 8) {
+                    previewOverlayIcon("pip.enter", label: "画中画") {
+                        _ = controller.startPictureInPicture()
+                    }
+                    previewOverlayIcon("arrow.up.left.and.arrow.down.right", label: "全屏") {
+                        showFullscreen = true
+                    }
                 }
-                previewActionButton(icon: "pip.enter", title: "画中画", tint: Theme.teal) {
-                    _ = controller.startPictureInPicture()
-                }
+                .padding(10)
             }
         } else {
             // 启动前占位：与出画后的预览同比例，流程视觉不断档
@@ -271,12 +197,10 @@ struct MirrorView: View {
                         Image(systemName: controller.phase.isRunning ? "iphone.gen3.radiowaves.left.and.right" : "car.fill")
                             .font(.system(size: 30, weight: .semibold))
                             .foregroundStyle(phaseColor.opacity(0.7))
-                        Text(previewPlaceholderTitle)
+                        Text(controller.phase.isRunning ? "正在连接，画面就绪后显示在这里" : "启动后画面显示在这里")
                             .font(Theme.footnote)
                             .foregroundStyle(Theme.secondary)
-                        Text(controller.phase.isRunning
-                             ? "出画后点「全屏操作」即可直接触控"
-                             : "停止后预览会清空，再次启动即可")
+                        Text("出画后点按 / 滑动画面即可直接操作")
                             .font(Theme.caption)
                             .foregroundStyle(Theme.tertiary)
                     }
@@ -285,21 +209,20 @@ struct MirrorView: View {
         }
         // 主页面 16pt 边距内再外扩 8pt：预览栏更宽更大
         .padding(.horizontal, -8)
-        }
     }
 
-    /// 预览下方操作行的宽按钮
-    private func previewActionButton(icon: String, title: String, tint: Color,
-                                     action: @escaping () -> Void) -> some View {
+    /// 预览右上角的半透明浮层小圆钮
+    private func previewOverlayIcon(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(tint)
-                .frame(maxWidth: .infinity)
-                .frame(height: 42)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 30, height: 30)
+                .background(Circle().fill(Color.black.opacity(0.5)))
+                .overlay(Circle().strokeBorder(Color.white.opacity(0.3), lineWidth: 1))
         }
-        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+        .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
+        .accessibilityLabel(label)
     }
 
     // MARK: - Wi-Fi 预设
@@ -412,11 +335,7 @@ struct MirrorView: View {
                     AppleCard(padding: 16) {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack(spacing: 10) {
-                                // "carplay" 符号在当前系统不存在（carplay.fill 同理，
-                                // 之前已验证无效），Image(systemName:) 找不到符号会
-                                // 静默渲染成空白 → 图标看着是「透明」的。
-                                // 换成确认存在的 airplayvideo（Tab 栏同款，SF Symbols 1 起）。
-                                Image(systemName: "airplayvideo")
+                                Image(systemName: "carplay")
                                     .font(.system(size: 16, weight: .semibold))
                                     .foregroundStyle(Theme.brand)
                                     .frame(width: 28)
@@ -477,6 +396,521 @@ struct MirrorView: View {
         }
     }
 
+    // MARK: - 运行日志弹窗（完整列表 + 导出 / 清空 / 复制）
+
+    private var logsSheet: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(alignment: .leading, spacing: 10) {
+                    HStack(spacing: 16) {
+                        Button {
+                            exportURL = MirrorLogStore.exportFile()
+                            showExport = exportURL != nil
+                        } label: {
+                            Label("导出", systemImage: "square.and.arrow.up")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        Button {
+                            UIPasteboard.general.string = controller.logs.joined(separator: "\n")
+                        } label: {
+                            Label("复制", systemImage: "doc.on.doc")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        Button {
+                            controller.clearLogs()
+                            MirrorLogStore.clearAll()
+                        } label: {
+                            Label("清空", systemImage: "trash")
+                                .font(.system(size: 13, weight: .semibold))
+                        }
+                        Spacer()
+                    }
+
+                    if controller.logs.isEmpty {
+                        Text("暂无日志")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.tertiary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                    } else {
+                        ForEach(Array(controller.logs.suffix(200).enumerated()), id: \.offset) { _, line in
+                            Text(line)
+                                .font(.system(size: 11, design: .monospaced))
+                                .foregroundStyle(Theme.secondary)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                        }
+                    }
+                }
+                .padding(.horizontal, 20)
+                .padding(.vertical, 12)
+            }
+            .background(Theme.groupedBackground)
+            .navigationTitle("运行日志")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("完成") { showLogs = false } }
+            }
+        }
+    }
+
+    /// CarPlay 设置：画面 / BMS 叠画 / 网络 / 输出
+    private var settingsSheet: some View {
+        SheetShell(
+            title: "CarPlay 设置",
+            subtitle: "画面 · Wi-Fi · 叠画 · 输出",
+            onClose: { showSettings = false }
+        ) {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 16) {
+                    settingsHeroBanner
+                    settingsSectionLabel("画面", icon: "display", tint: Theme.brand)
+                    displayConfigCard
+                    settingsSectionLabel("BMS 叠画", icon: "bolt.batteryblock.fill", tint: Theme.green)
+                    bmsOverlaySettingsCard
+                    settingsSectionLabel("网络", icon: "wifi", tint: Theme.teal)
+                    wifiSetupCard
+                    settingsSectionLabel("输出", icon: "tv.and.hifispeaker.fill", tint: Theme.orange)
+                    outputSettingsCard
+                }
+                .padding(.horizontal, Theme.page)
+                .padding(.top, 4)
+                .padding(.bottom, 36)
+            }
+            .background(Theme.groupedBackground)
+        }
+        .sheetChrome()
+        .fullScreenCover(isPresented: $showWiFiScanner) {
+            WiFiQRScannerView(
+                onResult: { ssid, password in
+                    store.wifiSSID = ssid
+                    store.wifiPassword = password
+                    wifiSaved = store.commitWiFi()
+                    showWiFiScanner = false
+                },
+                onCancel: { showWiFiScanner = false }
+            )
+        }
+    }
+
+    private func settingsSectionLabel(_ title: String, icon: String, tint: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 22, height: 22)
+                .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(tint))
+            Text(title.uppercased())
+                .font(.system(size: 12, weight: .bold))
+                .foregroundStyle(Theme.secondary)
+                .tracking(0.6)
+            Spacer(minLength: 0)
+        }
+        .padding(.leading, 2)
+        .padding(.top, 4)
+    }
+
+    /// 顶部氛围条：当前分辨率 / 叠画状态一览
+    private var settingsHeroBanner: some View {
+        ZStack(alignment: .bottomLeading) {
+            RoundedRectangle(cornerRadius: 20, style: .continuous)
+                .fill(
+                    LinearGradient(
+                        colors: [
+                            Color(hex: 0x0B1220),
+                            Color(hex: 0x16324A),
+                            Theme.brand.opacity(0.55)
+                        ],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing
+                    )
+                )
+            // 假预览比例窗
+            HStack(alignment: .bottom, spacing: 14) {
+                ZStack(alignment: bmsOverlayPosition.alignment) {
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .fill(Color.white.opacity(0.08))
+                        .overlay(
+                            Image(systemName: "car.side.fill")
+                                .font(.system(size: 22, weight: .semibold))
+                                .foregroundStyle(.white.opacity(0.22))
+                        )
+                    if bmsOverlayEnabled {
+                        BMSOverlayCard(
+                            realtime: bmsStore.realtime,
+                            connected: ble.isConnected(.bms),
+                            size: .compact,
+                            fields: bmsOverlayFields,
+                            compactChrome: true
+                        )
+                        .scaleEffect(0.72, anchor: bmsOverlayPosition.unitPoint)
+                        .padding(6)
+                    }
+                }
+                .frame(width: 168, height: 168 / streamAspect)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                        .strokeBorder(Color.white.opacity(0.18), lineWidth: 1)
+                )
+
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("实时预览布局")
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                    Text("\(CPDisplayConfig.resolution.rawValue) · \(CPDisplayConfig.fps.title)")
+                        .font(.system(size: 12, weight: .medium, design: .rounded))
+                        .foregroundStyle(.white.opacity(0.7))
+                    HStack(spacing: 6) {
+                        Circle()
+                            .fill(bmsOverlayEnabled ? Theme.green : Color.white.opacity(0.35))
+                            .frame(width: 7, height: 7)
+                        Text(bmsOverlayEnabled ? "BMS 叠画已开 · \(bmsOverlayPosition.title)" : "BMS 叠画关闭")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.78))
+                    }
+                    Spacer(minLength: 0)
+                }
+                .padding(.bottom, 2)
+                Spacer(minLength: 0)
+            }
+            .padding(16)
+        }
+        .frame(maxWidth: .infinity)
+        .frame(height: 132)
+    }
+
+    /// 画面参数卡：分辨率 / 帧率 / 外观 / 图标大小（对齐 CarWithin 参数面）。
+    /// 用 Menu+Picker（项目内已验证的稳定模式），不用 segmented（部分系统版本崩溃案例）。
+    private var displayConfigCard: some View {
+        AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                settingsIconTitle("画面参数", icon: "rectangle.ratio.16.to.9", tint: Theme.brand)
+                displayMenuRow("分辨率", current: CPDisplayConfig.resolution.rawValue) {
+                    ForEach(CPDisplayConfig.Resolution.allCases) { res in
+                        Button {
+                            CPDisplayConfig.resolution = res
+                        } label: {
+                            Label(res.rawValue, systemImage: CPDisplayConfig.resolution == res ? "checkmark" : "circle")
+                        }
+                    }
+                }
+                displayMenuRow("帧率", current: CPDisplayConfig.fps.title) {
+                    ForEach(CPDisplayConfig.FPS.allCases) { item in
+                        Button {
+                            CPDisplayConfig.fps = item
+                        } label: {
+                            Label(item.title, systemImage: CPDisplayConfig.fps == item ? "checkmark" : "circle")
+                        }
+                    }
+                }
+                displayMenuRow("外观", current: CPDisplayConfig.appearance.title) {
+                    ForEach(CPDisplayConfig.Appearance.allCases) { item in
+                        Button {
+                            CPDisplayConfig.appearance = item
+                            // 白天/夜间实时切换 CarPlay 界面；跟随系统需重启 CarPlay
+                            controller.applyCarPlayAppearance()
+                        } label: {
+                            Label(item.title, systemImage: CPDisplayConfig.appearance == item ? "checkmark" : "circle")
+                        }
+                    }
+                }
+                displayMenuRow("图标大小", current: CPDisplayConfig.iconSize.title) {
+                    ForEach(CPDisplayConfig.IconSize.allCases) { item in
+                        Button {
+                            CPDisplayConfig.iconSize = item
+                        } label: {
+                            Label(item.title, systemImage: CPDisplayConfig.iconSize == item ? "checkmark" : "circle")
+                        }
+                    }
+                }
+                Toggle(isOn: $autoPiPOnBackground) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("返回后台自动画中画")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.label)
+                        Text("投屏中切到桌面或其他 App 时自动弹出画中画悬浮窗")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .tint(Theme.brand)
+                .onChange(of: autoPiPOnBackground) { _, value in
+                    CPDisplayConfig.autoPiPOnBackground = value
+                    controller.syncAutoPictureInPicturePolicy()
+                }
+                Text("分辨率 / 帧率 / 图标大小需重启 CarPlay；外观可实时切换（回跟随系统需重启）。")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+    }
+
+    private func settingsIconTitle(_ title: String, icon: String, tint: Color) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(.white)
+                .frame(width: 28, height: 28)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(tint))
+            Text(title)
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(Theme.label)
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// BMS 叠画：开关 + 四角位置 + 尺寸 + 字段（预览与投屏同步）。
+    private var bmsOverlaySettingsCard: some View {
+        AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 10) {
+                    Image(systemName: "square.stack.3d.up.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.green))
+                    Text("叠到预览 / 投屏")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.label)
+                    Spacer(minLength: 8)
+                    Toggle("", isOn: $bmsOverlayEnabled)
+                        .labelsHidden()
+                        .tint(Theme.green)
+                        .onChange(of: bmsOverlayEnabled) { _, value in
+                            BMSOverlayConfig.enabled = value
+                        }
+                }
+
+                Text(bmsOverlayEnabled
+                     ? "开启后本机预览、全屏、画中画与极核投屏都会叠 BMS 数据。"
+                     : "关闭时画面保持纯净 CarPlay；打开即可在角落看电量。")
+                    .font(Theme.caption)
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if bmsOverlayEnabled {
+                    Text("位置")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.secondary)
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 8) {
+                        ForEach(BMSOverlayConfig.Position.allCases) { pos in
+                            Button {
+                                bmsOverlayPosition = pos
+                                BMSOverlayConfig.position = pos
+                            } label: {
+                                HStack(spacing: 6) {
+                                    Image(systemName: pos.icon)
+                                        .font(.system(size: 12, weight: .semibold))
+                                    Text(pos.title)
+                                        .font(.system(size: 13, weight: .semibold))
+                                }
+                                .foregroundStyle(bmsOverlayPosition == pos ? .white : Theme.label)
+                                .frame(maxWidth: .infinity)
+                                .frame(height: 38)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                        .fill(bmsOverlayPosition == pos ? Theme.green : Theme.surfaceAlt)
+                                )
+                            }
+                            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+                        }
+                    }
+
+                    Text("尺寸")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.secondary)
+                    HStack(spacing: 8) {
+                        ForEach(BMSOverlayConfig.Size.allCases) { item in
+                            Button {
+                                bmsOverlaySize = item
+                                BMSOverlayConfig.size = item
+                            } label: {
+                                Text(item.title)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(bmsOverlaySize == item ? .white : Theme.label)
+                                    .frame(maxWidth: .infinity)
+                                    .frame(height: 34)
+                                    .background(
+                                        Capsule().fill(bmsOverlaySize == item ? Theme.brand : Theme.surfaceAlt)
+                                    )
+                            }
+                            .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
+                        }
+                    }
+
+                    Text("显示字段")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(Theme.secondary)
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: 8)], spacing: 8) {
+                        ForEach(BMSOverlayConfig.Field.allCases) { field in
+                            let on = bmsOverlayFields.contains(field)
+                            Button {
+                                var next = bmsOverlayFields
+                                if on {
+                                    guard next.count > 1 else { return }
+                                    next.remove(field)
+                                } else {
+                                    next.insert(field)
+                                }
+                                bmsOverlayFields = next
+                                BMSOverlayConfig.fields = next
+                            } label: {
+                                HStack(spacing: 5) {
+                                    Image(systemName: field.icon)
+                                        .font(.system(size: 11, weight: .semibold))
+                                    Text(field.title)
+                                        .font(.system(size: 12, weight: .semibold))
+                                }
+                                .foregroundStyle(on ? Theme.brand : Theme.secondary)
+                                .padding(.horizontal, 10)
+                                .frame(height: 32)
+                                .frame(maxWidth: .infinity)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .fill(on ? Theme.brand.opacity(0.12) : Theme.surfaceAlt)
+                                )
+                                .overlay(
+                                    RoundedRectangle(cornerRadius: 9, style: .continuous)
+                                        .strokeBorder(on ? Theme.brand.opacity(0.35) : Color.clear, lineWidth: 1)
+                                )
+                            }
+                            .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
+                        }
+                    }
+
+                    if !ble.isConnected(.bms) {
+                        HStack(spacing: 8) {
+                            Image(systemName: "antenna.radiowaves.left.and.right.slash")
+                                .foregroundStyle(Theme.orange)
+                            Text("尚未连接保护板：叠画会显示占位，连接后自动刷新。")
+                                .font(Theme.caption)
+                                .foregroundStyle(Theme.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .padding(10)
+                        .background(Theme.orange.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                }
+            }
+        }
+    }
+
+    /// 「标题 ··· 当前值」行：点开弹菜单
+    private func displayMenuRow<Options: View>(
+        _ title: String, current: String,
+        @ViewBuilder options: () -> Options
+    ) -> some View {
+        HStack(spacing: 10) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.label)
+            Spacer(minLength: 8)
+            Menu {
+                options()
+            } label: {
+                HStack(spacing: 4) {
+                    Text(current)
+                        .font(.system(size: 13, weight: .medium))
+                        .foregroundStyle(Theme.brand)
+                    Image(systemName: "chevron.up.chevron.down")
+                        .font(.system(size: 9, weight: .bold))
+                        .foregroundStyle(Theme.tertiary)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+                .background(Theme.brand.opacity(0.10), in: Capsule())
+            }
+        }
+    }
+
+    // MARK: - Wi-Fi 预设卡片（内联，输入后防抖自动保存）
+
+    private var wifiSetupCard: some View {
+        AppleCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: "wifi")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.teal))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Wi-Fi 预设")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Theme.label)
+                        Text(store.currentSSID.map { "已检测：\($0)" }
+                              ?? (store.locationDenied
+                                  ? "定位被拒，请手填名称"
+                                  : "可手填；须与手机当前网络一致"))
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 0)
+                    if wifiSaved {
+                        Label("已保存", systemImage: "checkmark.circle.fill")
+                            .font(Theme.caption.weight(.semibold))
+                            .foregroundStyle(Theme.green)
+                    }
+                    Button { showWiFiScanner = true } label: {
+                        Image(systemName: "qrcode.viewfinder")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Theme.brand.opacity(0.12)))
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
+                    .accessibilityLabel("扫码填入 Wi-Fi")
+                    Button { store.detectSSID() } label: {
+                        Image(systemName: "arrow.clockwise")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.secondary)
+                            .frame(width: 32, height: 32)
+                            .background(Circle().fill(Theme.surfaceAlt))
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
+                }
+
+                TextField("Wi-Fi 名称（SSID）", text: $store.wifiSSID)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onChange(of: store.wifiSSID) { _, _ in scheduleWifiSave() }
+
+                SecureField("Wi-Fi 密码（开放网络留空，否则 8–63 位）", text: $store.wifiPassword)
+                    .textFieldStyle(.roundedBorder)
+                    .autocorrectionDisabled()
+                    .textInputAutocapitalization(.never)
+                    .onChange(of: store.wifiPassword) { _, _ in scheduleWifiSave() }
+
+                // 只保存预设（CarPlay 会话用），不会替你去连接热点——
+                // 加入仪表热点请在系统设置完成
+                HStack(spacing: 8) {
+                    Image(systemName: wifiSaved ? "checkmark.circle.fill" : "square.and.arrow.down")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(wifiSaved ? Theme.green : Theme.secondary)
+                    Text(wifiSaved ? "已保存，启动 CarPlay 时自动使用"
+                                   : "填写后自动保存（仅保存，不会替你连接热点）")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.secondary)
+                    Spacer()
+                }
+
+                Toggle(isOn: $store.autoStartOnWiFi) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("连上此 Wi-Fi 自动投屏")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.label)
+                        Text("App 开着时，检测到已保存的网络就自动启动 CarPlay（含仪表投屏开关状态）")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                }
+                .tint(Theme.brand)
+                .onChange(of: store.autoStartOnWiFi) { _, _ in store.commitAutoStartOnWiFi() }
+            }
+        }
+    }
+
     // MARK: - 启动卡（自检并入进度：点启动立即响应）
 
     private var launchCard: some View {
@@ -502,7 +936,9 @@ struct MirrorView: View {
                         Text("启动本机 CarPlay")
                             .font(Theme.headline)
                             .foregroundStyle(Theme.label)
-                        Text(launchSubtitle)
+                        Text(controller.hasVideo
+                             ? "本地预览与触控可用"
+                             : "点启动立即进进度，自检自动完成")
                             .font(Theme.footnote)
                             .foregroundStyle(Theme.secondary)
                     }
@@ -512,8 +948,7 @@ struct MirrorView: View {
                                pulsing: awaitingPicture)
                 }
 
-                // 进度条只在真正启动中 / 自检失败时显示；停止后收起，避免像还在加载
-                if showLaunchProgress {
+                if !controller.hasVideo {
                     PhaseStepTracker(steps: Self.startupSteps,
                                      completed: startupProgress.completed,
                                      active: startupProgress.active,
@@ -533,7 +968,7 @@ struct MirrorView: View {
                         }
                         .padding(10)
                         .background(Theme.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    } else if controller.phase.isRunning {
+                    } else {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "info.circle")
                                 .font(.system(size: 13, weight: .semibold))
@@ -546,18 +981,6 @@ struct MirrorView: View {
                         .padding(10)
                         .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
-                } else if !controller.hasVideo {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 13, weight: .semibold))
-                            .foregroundStyle(Theme.brand)
-                        Text(connectionGuide)
-                            .font(Theme.footnote)
-                            .foregroundStyle(Theme.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(10)
-                    .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
 
                 if showStartupHint {
@@ -593,6 +1016,176 @@ struct MirrorView: View {
         }
     }
 
+    // MARK: - 输出设置（画面输出到哪：本机预览，可选投到极核仪表）
+
+    private var outputSettingsCard: some View {
+        AppleCard(padding: 16) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(spacing: 10) {
+                    Image(systemName: "tv.and.hifispeaker.fill")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 28, height: 28)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Theme.orange))
+                    Text("输出设置")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.label)
+                    Spacer(minLength: 0)
+                    if store.castToZeeho {
+                        if controller.zeehoStatus.hasPrefix("失败") {
+                            Button {
+                                controller.retryDashboardLink()
+                            } label: {
+                                Label("重试", systemImage: "arrow.clockwise")
+                                    .font(Theme.caption.weight(.semibold))
+                                    .foregroundStyle(Theme.brand)
+                            }
+                            .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
+                        }
+                        StatusPill(text: controller.zeehoStatus,
+                                   color: controller.zeehoStatus == "投屏中" ? Theme.green : Theme.secondary)
+                    }
+                }
+
+                Toggle("投到极核仪表", isOn: $store.castToZeeho)
+                    .font(Theme.footnote.weight(.semibold))
+                    .foregroundStyle(Theme.label)
+                    .tint(Theme.brand)
+                    .onChange(of: store.castToZeeho) { _, value in
+                        store.commitCastToZeeho()
+                        controller.setCastToZeeho(value)
+                    }
+
+                if !store.castToZeeho {
+                    Text("关闭时只在本机出画面；仪表 IP、车型与裁剪在开启后显示。")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.secondary)
+                }
+
+                if store.castToZeeho {
+                    // 投屏参数（对齐 CarWithin 极核枚举）：帧率 / 码率 / 编码档，重启 CarPlay 生效
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("投屏参数")
+                            .font(.system(size: 12, weight: .bold))
+                            .foregroundStyle(Theme.secondary)
+                        displayMenuRow("帧率", current: CPDisplayConfig.zeehoFPS.title) {
+                            ForEach(CPDisplayConfig.ZeehoFPS.allCases) { item in
+                                Button {
+                                    CPDisplayConfig.zeehoFPS = item
+                                } label: {
+                                    Label(item.title, systemImage: CPDisplayConfig.zeehoFPS == item ? "checkmark" : "circle")
+                                }
+                            }
+                        }
+                        displayMenuRow("码率", current: CPDisplayConfig.zeehoBitrate.title) {
+                            ForEach(CPDisplayConfig.ZeehoBitrate.allCases) { item in
+                                Button {
+                                    CPDisplayConfig.zeehoBitrate = item
+                                } label: {
+                                    Label(item.title, systemImage: CPDisplayConfig.zeehoBitrate == item ? "checkmark" : "circle")
+                                }
+                            }
+                        }
+                        displayMenuRow("编码档位", current: CPDisplayConfig.zeehoProfile.title) {
+                            ForEach(CPDisplayConfig.ZeehoProfile.allCases) { item in
+                                Button {
+                                    CPDisplayConfig.zeehoProfile = item
+                                } label: {
+                                    Label(item.title, systemImage: CPDisplayConfig.zeehoProfile == item ? "checkmark" : "circle")
+                                }
+                            }
+                        }
+                        Text("自动码率 = 2.5Mbps × 帧率/25；Main 档同码率文字更清晰。修改后重启 CarPlay 生效。")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.tertiary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    HStack(spacing: 10) {
+                        Image(systemName: "gauge.with.needle")
+                            .font(.system(size: 15, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                            .frame(width: 24)
+                        TextField("仪表 IP，如 192.168.0.1", text: $store.dashboardIP)
+                            .textFieldStyle(.roundedBorder)
+                            .keyboardType(.decimalPad)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .onChange(of: store.dashboardIP) { _, _ in store.commitDashboardIP() }
+                        Menu {
+                            Picker("裁剪", selection: $store.cropMode) {
+                                Text("居中裁剪").tag("crop")
+                                Text("完整画面").tag("fit")
+                            }
+                        } label: {
+                            Image(systemName: "crop.rotate")
+                                .font(.system(size: 14, weight: .semibold))
+                                .foregroundStyle(Theme.secondary)
+                                .frame(width: 36, height: 36)
+                                .background(RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                    .fill(Theme.surfaceAlt))
+                        }
+                        .onChange(of: store.cropMode) { _, value in
+                            store.commitCropMode()
+                            controller.setCropMode(value)
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        Image(systemName: "car.fill")
+                            .font(.system(size: 14, weight: .semibold))
+                            .foregroundStyle(Theme.brand)
+                            .frame(width: 24)
+                        Text("仪表车型")
+                            .font(Theme.footnote.weight(.medium))
+                            .foregroundStyle(Theme.label)
+                        Spacer(minLength: 8)
+                        Menu {
+                            ForEach(CPMirrorController.zeehoModels, id: \.id) { model in
+                                Button {
+                                    controller.setZeehoModel(model.id)
+                                } label: {
+                                    if controller.zeehoModelID == model.id {
+                                        Label(model.name, systemImage: "checkmark")
+                                    } else {
+                                        Text(model.name)
+                                    }
+                                }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(controller.zeehoModelName)
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.system(size: 10, weight: .semibold))
+                            }
+                            .foregroundStyle(Theme.label)
+                            .padding(.horizontal, 12)
+                            .padding(.vertical, 7)
+                            .background(Theme.surfaceAlt, in: Capsule())
+                        }
+                    }
+
+                    HStack(spacing: 10) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(controller.zeehoSpecText)
+                                .font(Theme.caption.weight(.semibold))
+                                .foregroundStyle(Theme.label)
+                            Text(controller.zeehoModelID == "auto"
+                                 ? "投屏规格随仪表协商自动适配"
+                                 : "已选 \(controller.zeehoModelName) · 规格按所选车型协商，异常时回退自适应")
+                                .font(Theme.caption)
+                                .foregroundStyle(Theme.secondary)
+                        }
+                        Spacer(minLength: 0)
+                        StatusPill(text: controller.zeehoStatus,
+                                   color: controller.zeehoStatus == "投屏中" ? Theme.green : Theme.secondary)
+                    }
+                }
+            }
+        }
+    }
+
     /// 阶段配色：出画=绿，失败/缺身份=红，回退=橙，其余=蓝
     private var phaseColor: Color {
         switch controller.phase {
@@ -612,33 +1205,6 @@ struct MirrorView: View {
         default:
             return false
         }
-    }
-
-    /// 停止 / 未启动时不挂进度条；启动中或自检失败才显示，避免停完还像在加载
-    private var showLaunchProgress: Bool {
-        if checkFailure != nil || runningChecks { return true }
-        if controller.hasVideo { return false }
-        return controller.phase.isRunning
-    }
-
-    private var launchSubtitle: String {
-        if controller.hasVideo { return "本地预览与触控可用" }
-        switch controller.phase {
-        case .stopped:
-            return "已停止，可再次启动"
-        case .failed:
-            return "启动失败，修正后重试"
-        case .idle, .identityMissing:
-            return "点启动立即进进度，自检自动完成"
-        default:
-            return awaitingPicture ? "正在连接，请稍候…" : "点启动立即进进度，自检自动完成"
-        }
-    }
-
-    private var previewPlaceholderTitle: String {
-        if controller.phase.isRunning { return "正在连接，画面就绪后显示在这里" }
-        if case .stopped = controller.phase { return "投屏已停止" }
-        return "启动后画面显示在这里"
     }
 
     // MARK: - 启动步骤与进度
@@ -698,10 +1264,10 @@ struct MirrorView: View {
         return "请先连上 Wi-Fi/仪表热点，并点右上角「Wi-Fi 预设」填写名称与密码，否则 iPhone 无法回连控制端口。"
     }
 
-    func refreshBMSOverlayBurnIn() {
+    private func refreshBMSOverlayBurnIn() {
         BMSOverlayBurnIn.shared.refresh(
-            realtime: overlaySource.previewRealtime,
-            connected: overlaySource.previewConnected,
+            realtime: bmsStore.realtime,
+            connected: ble.isConnected(.bms),
             enabled: bmsOverlayEnabled,
             position: bmsOverlayPosition,
             size: bmsOverlaySize,
@@ -727,6 +1293,9 @@ struct MirrorView: View {
             startupHintTask?.cancel()
             startupHintTask = nil
             showStartupHint = false
+            // 仪表重连失败会整场 stop：顺带退出全屏，避免黑屏卡死
+            if case .stopped = phase { showFullscreen = false }
+            if case .failed = phase { showFullscreen = false }
         default:
             break
         }
@@ -737,7 +1306,6 @@ struct MirrorView: View {
     private var startButton: some View {
         Button {
             if controller.phase.isRunning {
-                showFullscreen = false
                 controller.stop()
             } else {
                 startMirror()
@@ -757,6 +1325,29 @@ struct MirrorView: View {
             )
         }
         .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+    }
+
+    /// App 前台 + 开启自动投屏时，周期性检测是否已连上已存 Wi-Fi。
+    private func startAutoStartWatcherIfNeeded() {
+        guard store.autoStartOnWiFi else { return }
+        autoStartTask?.cancel()
+        autoStartTask = Task { @MainActor in
+            while !Task.isCancelled {
+                store.detectSSID()
+                maybeAutoStartCarPlay()
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                guard scenePhase == .active else { continue }
+            }
+        }
+    }
+
+    @MainActor
+    private func maybeAutoStartCarPlay() {
+        guard scenePhase == .active else { return }
+        guard store.shouldAutoStartCarPlay(isRunning: controller.phase.isRunning) else { return }
+        store.markAutoStartTriggered()
+        // 自动启动时沿用用户已勾选的「投到极核仪表」
+        startMirror()
     }
 
     /// 启动：点按钮立即进进度（自检 = 第 0 步），自检通过自动继续发起会话；
@@ -779,10 +1370,6 @@ struct MirrorView: View {
                 checkFailure = hardFailures
                     .map { "\($0.name)：\($0.detail)" }
                     .joined(separator: "\n")
-                // Wi-Fi 预检不过 → 自动唤起设置让用户去连热点/回填
-                if hardFailures.contains(where: { $0.name.contains("Wi-Fi") }) {
-                    openSettingsForWiFiIfNeeded()
-                }
                 return
             }
             let localIP = CPMirrorDiagnostics.localIPv4() ?? ""
@@ -800,64 +1387,48 @@ struct MirrorView: View {
     private var fullscreenView: some View {
         ZStack(alignment: .topLeading) {
             Color.black.ignoresSafeArea()
-            // 等比缩放完整显示（不裁切上下/左右），翻转与否由用户点旋转按钮决定
             CPPreviewView(controller: controller, fullscreen: true) {
                 reviveFullscreenExit()
             }
+            .aspectRatio(streamAspect, contentMode: .fit)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
                 GeometryReader { geo in
                     if bmsOverlayEnabled {
-                        BMSDraggableOverlay(
+                        BMSOverlayCard(
+                            realtime: bmsStore.realtime,
+                            connected: ble.isConnected(.bms),
                             size: bmsOverlaySize,
-                            fields: bmsOverlayFields,
-                            realtime: overlaySource.previewRealtime,
-                            connected: overlaySource.previewConnected,
-                            canvas: geo.size
+                            fields: bmsOverlayFields
                         )
+                        .frame(width: geo.size.width * bmsOverlaySize.widthRatio)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: bmsOverlayPosition.alignment)
+                        .padding(16)
+                        .allowsHitTesting(false)
                     }
-                }.clipped()
+                }
             }
 
             if exitButtonVisible {
-                HStack(spacing: 10) {
-                    // 翻转由用户自选：点按切换横竖屏（不强制、不自动）
-                    Button {
-                        fullscreenLandscape.toggle()
-                        setFullscreenLandscape(fullscreenLandscape)
-                    } label: {
-                        Image(systemName: fullscreenLandscape
-                              ? "rectangle.landscape.rotate" : "rectangle.portrait.rotate")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .background(Circle().fill(Color.black.opacity(0.55)))
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
-                            .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
-                    .accessibilityLabel("旋转画面")
-
-                    Button {
-                        showFullscreen = false
-                    } label: {
-                        Image(systemName: "arrow.down.right.and.arrow.up.left")
-                            .font(.system(size: 16, weight: .semibold))
-                            .foregroundStyle(.white)
-                            .frame(width: 44, height: 44)
-                            .background(Circle().fill(Color.black.opacity(0.55)))
-                            .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
-                            .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
+                Button {
+                    showFullscreen = false
+                } label: {
+                    Image(systemName: "arrow.down.right.and.arrow.up.left")
+                        .font(.system(size: 16, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(Circle().fill(Color.black.opacity(0.55)))
+                        .overlay(Circle().strokeBorder(Color.white.opacity(0.35), lineWidth: 1))
+                        .shadow(color: .black.opacity(0.4), radius: 6, y: 2)
                 }
+                .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
                 .padding(16)
                 .transition(.opacity)
             }
         }
         .onAppear {
             reviveFullscreenExit()
-            // 翻转不自动：进全屏保持当前方向，用户点旋转按钮自选
+            // 父级 onChange(showFullscreen) 统一驱动旋转，这里不再重复设置方向
         }
         .onDisappear {
             exitFadeTask?.cancel()
@@ -898,6 +1469,19 @@ struct MirrorView: View {
         }
     }
 
+    /// 密码输入防抖自动保存，省掉「仅保存」按钮。
+    private func scheduleWifiSave() {
+        wifiSaveTask?.cancel()
+        wifiSaveTask = Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            guard !Task.isCancelled else { return }
+            store.commitWiFi()
+            await MainActor.run { wifiSaved = true }
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            await MainActor.run { wifiSaved = false }
+        }
+    }
+
     // MARK: - 自检（并入启动进度，结果内联展示）
 
     private func runChecks() async -> [CPMirrorDiagnostics.CheckResult] {
@@ -918,83 +1502,3 @@ struct MirrorView: View {
 
 
 }
-
-// MARK: - 启动步骤追踪器（分段胶囊进度）
-
-/// 展示 CarPlay 引导的 7 个阶段：一排分段胶囊随完成度逐格点亮，
-/// 下方单行文字说明当前步骤——不放一排小圆点，保持干净。
-private struct PhaseStepTracker: View {
-    let steps: [String]
-    let completed: Int
-    let active: Int
-    let failed: Bool
-    let accent: Color
-
-    private var headline: String {
-        if failed { return "连接未完成，可查看下方日志或重试" }
-        if completed >= steps.count { return "连接完成，画面输出中" }
-        let step = active >= 0 && active < steps.count ? steps[active] : steps.first ?? ""
-        let ordinal = active >= 0 ? active + 1 : min(completed + 1, steps.count)
-        return "第 \(ordinal)/\(steps.count) 步 · \(step)"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, _ in
-                    Capsule()
-                        .fill(segmentColor(index))
-                        .frame(height: 8)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-
-            HStack(spacing: 6) {
-                if failed {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(accent)
-                } else if completed >= steps.count {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.green)
-                } else if active >= 0 {
-                    Circle()
-                        .fill(accent)
-                        .frame(width: 6, height: 6)
-                        .opacity(pulsing ? 0.35 : 1)
-                }
-                Text(headline)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-            .font(Theme.caption)
-            .foregroundStyle(failed ? accent : Theme.secondary)
-        }
-        .animation(.easeInOut(duration: 0.3), value: completed)
-        .animation(.easeInOut(duration: 0.3), value: active)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
-                pulsing = true
-            }
-        }
-    }
-
-    @State private var pulsing = false
-
-    private func segmentColor(_ index: Int) -> Color {
-        if index < completed { return Theme.green }
-        if index == active {
-            return failed ? accent : accent.opacity(pulsing ? 0.55 : 1)
-        }
-        return Theme.surfaceAlt
-    }
-}
-
-// MARK: - 分享面板
-
-// 日志导出改走 SystemSheetPresenter（命令式 present）：
-// SwiftUI `.sheet` 嵌 UIActivityViewController 在 iOS 26 上白屏，与更新页同一根因。
-
-// 2026-11-30：画面氛围光（边缘联动色）整套下线——预览边框方案与烧进画面的内发光都删了，
-// 投屏画面只保留 BMS 叠画卡片。BMSOverlayConfig 里的 glow / ambilight 配置项一并移除。

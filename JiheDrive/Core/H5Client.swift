@@ -1,6 +1,6 @@
 import Foundation
 
-/// 签到等 H5 通道（不可复用 App 端 appId）
+/// 签到等 H5 通道（与 Flutter H5ApiClient 对齐，不可复用 App 端 appId）
 enum H5Client {
     static let host = "https://h5.zeehoev.com"
     private static let appId = "AiTXmBrm"

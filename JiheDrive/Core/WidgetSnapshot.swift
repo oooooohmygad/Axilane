@@ -7,8 +7,6 @@ struct WidgetSnap: Equatable {
     var name = ""
     var vin = ""
     var soc = 0
-    /// soc 是接口明确给出的真实读数（含 0%）；false = 无数据，回填旧快照才合法
-    var socKnown = false
     var rangeKm = 0
     var charging = false
     var locked = true
@@ -70,7 +68,6 @@ struct WidgetSnap: Equatable {
             "name": name,
             "vin": vin,
             "soc": soc,
-            "socKnown": socKnown,
             "rangeKm": rangeKm,
             "charging": charging,
             "locked": locked,
@@ -114,7 +111,6 @@ struct WidgetSnap: Equatable {
         snap.name = string(raw["name"])
         snap.vin = string(raw["vin"])
         snap.soc = int(raw["soc"])
-        snap.socKnown = bool(raw["socKnown"])
         snap.rangeKm = int(raw["rangeKm"])
         snap.charging = bool(raw["charging"])
         snap.locked = bool(raw["locked"], fallback: true)
@@ -244,7 +240,6 @@ enum WidgetSnapshot {
             snap.name = vehicle.name
             snap.vin = vehicle.vinNo
             snap.soc = vehicle.soc
-            snap.socKnown = vehicle.socKnown
             snap.rangeKm = vehicle.rangeKm
             snap.locked = vehicle.isLocked
             snap.online = vehicle.isOnline
@@ -414,7 +409,7 @@ enum WidgetSnapshot {
             snap.monthMile = old.monthMile
             return
         }
-        if snap.soc <= 0, !snap.socKnown, old.soc > 0 { snap.soc = old.soc; snap.socKnown = true }
+        if snap.soc <= 0, old.soc > 0 { snap.soc = old.soc }
         if snap.rangeKm <= 0, old.rangeKm > 0 { snap.rangeKm = old.rangeKm }
         if snap.vin.isEmpty { snap.vin = old.vin }
         if snap.name.isEmpty { snap.name = old.name }

@@ -1,6 +1,6 @@
 import Foundation
 
-/// 彦阳 BMS — Modbus RTU over BLE。
+/// 彦阳 BMS — Modbus RTU over BLE（对齐 Flutter `yanyang_protocol.dart` / 彦阳小程序）。
 ///
 /// 轮询：
 /// - 71~72 (4B) 运行时间

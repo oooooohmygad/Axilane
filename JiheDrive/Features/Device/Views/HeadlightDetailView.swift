@@ -6,6 +6,7 @@ import SwiftUI
 /// 指令记录收进诊断弹窗（带复制）。协议沿用 motor_handle 的 5A A5 电机帧。
 struct HeadlightDetailView: View {
     @EnvironmentObject private var ble: DeviceBLEManager
+    @EnvironmentObject private var session: DeviceSession
     @EnvironmentObject private var model: AppModel
     @EnvironmentObject private var appearance: AppearanceStore
     @ObservedObject var store: MotorStore
@@ -297,9 +298,7 @@ struct HeadlightDetailView: View {
             }
         )
         .tint(accent)
-        // 只要求参数已读：电机移动中(busy)不再禁用滑块——移动要数秒，
-        // 按旧逻辑每次拖完滑块都会被禁用约 2 秒，表现为「滑块滑不动」
-        .disabled(!store.paramsLoaded)
+        .disabled(!store.paramsLoaded || store.busy)
     }
 
     /// 记忆位置区：替代固定快捷档位，内容来自用户保存（本地持久化）
@@ -583,8 +582,7 @@ struct HeadlightDetailView: View {
                                     ForEach(MotorProject.all) { project in
                                         let selected = store.selectedProject == project.index
                                         Button {
-                                            // 车型预设直接下发；参数未读取时这是唯一的恢复入口
-                                            store.applyProject(project)
+                                            withServiceAuth { store.applyProject(project) }
                                         } label: {
                                             VStack(spacing: 4) {
                                                 Text(project.name)
@@ -637,15 +635,17 @@ struct HeadlightDetailView: View {
                             Toggle("反转方向", isOn: Binding(
                                 get: { store.reverse },
                                 set: { newValue in
-                                    store.reverse = newValue
-                                    store.setReverse(newValue)
+                                    withServiceAuth {
+                                        store.reverse = newValue
+                                        store.setReverse(newValue)
+                                    }
                                 }
                             ))
                             .disabled(!store.paramsLoaded)
 
                             HStack(spacing: 10) {
                                 Button {
-                                    store.softZero()
+                                    withServiceAuth { store.softZero() }
                                 } label: {
                                     Text("软归零")
                                         .font(Theme.footnote)
@@ -653,7 +653,7 @@ struct HeadlightDetailView: View {
                                 }
                                 .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
                                 Button {
-                                    store.hardZero()
+                                    withServiceAuth { store.hardZero() }
                                 } label: {
                                     Text("硬归零")
                                         .font(Theme.footnote)
@@ -673,6 +673,16 @@ struct HeadlightDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("完成") { showSettings = false } }
+            }
+        }
+    }
+
+    private func withServiceAuth(_ action: @escaping () -> Void) {
+        if session.serviceVerified {
+            action()
+        } else {
+            session.requestServiceAuth { ok in
+                if ok { action() }
             }
         }
     }

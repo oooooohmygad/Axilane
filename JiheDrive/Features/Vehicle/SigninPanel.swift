@@ -1,68 +1,51 @@
 import SwiftUI
 
-/// 「我的」页今日签到简约卡（2026-12-01 重做）：
-/// 只保留一行状态（状态胶囊 + 连签/积分摘要），整卡点击打开详情弹窗
-/// （签到 / 社区任务 / 盲盒奖励全在 SigninDetailSheet 里操作），
-/// 卡片高度从 ~190pt 压到 ~56pt，我的页尽量不再滚动。
+/// 车辆页签到卡：对齐 Flutter SigninPanel
 struct SigninPanel: View {
     @ObservedObject var store: SigninStore
     var onMore: (() -> Void)?
 
     var body: some View {
-        AppleCard(padding: EdgeInsets(top: 12, leading: 16, bottom: 12, trailing: 14)) {
-            Button {
-                onMore?()
-            } label: {
-                HStack(spacing: 12) {
-                    ZStack {
-                        Circle()
-                            .fill(Theme.brand.opacity(0.12))
-                        Image(systemName: "gift.fill")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.brand)
-                    }
-                    .frame(width: 32, height: 32)
+        AppleCard {
+            VStack(alignment: .leading, spacing: 12) {
+                header
 
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("今日签到")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.label)
-                        Text(subtitle)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.secondary)
-                            .lineLimit(1)
-                            .minimumScaleFactor(0.85)
-                    }
-
-                    Spacer(minLength: 6)
-
-                    statusBadge
-                    communityBadge
-                    Image(systemName: "chevron.right")
-                        .font(.system(size: 12, weight: .semibold))
+                if store.loading && store.info == nil {
+                    ProgressView()
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 18)
+                } else if let info = store.info {
+                    bodyCard(info)
+                } else if let error = store.error {
+                    SoftBanner(text: error, icon: "exclamationmark.triangle.fill", tone: Theme.orange)
+                } else {
+                    Text("登录后可签到领积分")
+                        .font(Theme.footnote)
                         .foregroundStyle(Theme.tertiary)
                 }
-                .contentShape(Rectangle())
             }
-            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
-            .accessibilityLabel("今日签到，点按查看详情")
         }
     }
 
-    /// 一行摘要：状态 + 连签天数 + 今日积分变化；异常/未登录优雅降级
-    private var subtitle: String {
-        if store.loading && store.info == nil { return "加载中…" }
-        if let error = store.error, !error.isEmpty { return error }
-        guard let info = store.info else { return "登录后可签到领积分" }
-        let today = info.todayEarnedScore + (store.communityDone ? 3 : 0)
-        var text: String
-        if store.signedToday {
-            text = "连续 \(info.continueDays) 天 · 今日已得 +\(today) 分"
-        } else {
-            text = "连续 \(info.continueDays) 天 · 今日可 +\(info.todayRuleScore) 分"
+    private var header: some View {
+        HStack(spacing: 8) {
+            Text("今日签到")
+                .font(.system(size: 16, weight: .bold))
+                .foregroundStyle(Theme.label)
+            Spacer(minLength: 0)
+            if let total = store.totalSignCount {
+                Text("已累计 \(total) 天")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+            }
+            statusBadge
+            communityBadge
+            if let onMore {
+                Button("更多", action: onMore)
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.brand)
+            }
         }
-        if store.communityRunning { text += " · 社区任务中" }
-        return text
     }
 
     private var statusBadge: some View {
@@ -79,7 +62,7 @@ struct SigninPanel: View {
 
     private var communityBadge: some View {
         let done = store.communityDone
-        return Text(done ? "社区完成" : "社区未完成")
+        return Text(done ? "社区已完成" : "社区未完成")
             .font(.system(size: 11, weight: .bold))
             .foregroundStyle(done ? Theme.green : Theme.orange)
             .padding(.horizontal, 8)
@@ -87,6 +70,133 @@ struct SigninPanel: View {
             .background(
                 Capsule().fill((done ? Theme.green : Theme.orange).opacity(0.14))
             )
+    }
+
+    private func bodyCard(_ info: SigninInfo) -> some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 0) {
+                metric("\(info.daysUntilLottery)", unit: "天", label: "距盲盒")
+                metric("\(info.continueDays)", unit: "天", label: "连续签到")
+                metric("+\(info.todayEarnedScore + (store.communityDone ? 3 : 0))", unit: "分", label: "今日积分", accent: true)
+            }
+
+            HairLine()
+
+            taskRow(
+                title: "签到",
+                desc: store.signedToday ? "今日已签到" : "今日可 +\(info.todayRuleScore) 分",
+                done: store.signedToday,
+                score: store.signedToday ? "+\(info.todayEarnedScore)" : "—"
+            )
+
+            taskRow(
+                title: "社区",
+                desc: store.communityRunning ? "正在执行发帖 / 点赞 / 分享…" : (store.communityDone ? "今日已完成" : "发帖 / 点赞 / 分享"),
+                done: store.communityDone,
+                score: store.communityDone ? "+3" : "—"
+            )
+
+            if let last = info.lastTime, !last.isEmpty {
+                HStack {
+                    Text("最近签到")
+                        .font(.system(size: 11))
+                        .foregroundStyle(Theme.secondary)
+                    Spacer()
+                    Text(last)
+                        .font(.system(size: 11, weight: .semibold))
+                        .foregroundStyle(Theme.label)
+                }
+            }
+
+            HStack(spacing: 8) {
+                if !store.signedToday {
+                    Button {
+                        Task { await store.signInToday() }
+                    } label: {
+                        HStack {
+                            if store.signingIn {
+                                ProgressView().tint(.white)
+                            }
+                            Text(store.signingIn ? "签到中…" : "签到 +\(info.todayRuleScore)")
+                                .font(.system(size: 14, weight: .bold))
+                        }
+                        .foregroundStyle(.white)
+                        .frame(maxWidth: .infinity)
+                        .frame(height: 40)
+                        .background(
+                            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                                .fill(Theme.brand)
+                        )
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
+                    .disabled(store.signingIn)
+                }
+
+                Button {
+                    Task { await store.runCommunity() }
+                } label: {
+                    HStack {
+                        if store.communityRunning {
+                            ProgressView().tint(Theme.brand)
+                        }
+                        Text(store.communityRunning ? "社区任务中…" : (store.communityDone ? "社区已完成" : "社区任务 +3"))
+                            .font(.system(size: 14, weight: .bold))
+                    }
+                    .foregroundStyle(store.communityDone ? Theme.tertiary : Theme.brand)
+                    .frame(maxWidth: .infinity)
+                    .frame(height: 40)
+                    .background(
+                        RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            .fill(Theme.brand.opacity(0.12))
+                    )
+                }
+                .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
+                .disabled(store.communityRunning || store.communityDone)
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Theme.groupedBackground)
+        )
+    }
+
+    private func metric(_ value: String, unit: String, label: String, accent: Bool = false) -> some View {
+        VStack(spacing: 3) {
+            HStack(alignment: .firstTextBaseline, spacing: 1) {
+                Text(value)
+                    .font(.system(size: 20, weight: .bold, design: .rounded))
+                    .foregroundStyle(accent ? Theme.brand : Theme.label)
+                    .monospacedDigit()
+                Text(unit)
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.tertiary)
+            }
+            Text(label)
+                .font(.system(size: 11))
+                .foregroundStyle(Theme.secondary)
+        }
+        .frame(maxWidth: .infinity)
+    }
+
+    private func taskRow(title: String, desc: String, done: Bool, score: String) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: done ? "checkmark.circle.fill" : "circle")
+                .font(.system(size: 18))
+                .foregroundStyle(done ? Theme.green : Theme.tertiary)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title)
+                    .font(.system(size: 14, weight: .semibold))
+                    .foregroundStyle(Theme.label)
+                Text(desc)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.secondary)
+            }
+            Spacer(minLength: 0)
+            Text(score)
+                .font(.system(size: 13, weight: .bold))
+                .foregroundStyle(done ? Theme.brand : Theme.tertiary)
+        }
     }
 }
 

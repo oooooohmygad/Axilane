@@ -1,6 +1,7 @@
 import Foundation
 
 // MARK: - 灯具传输通道与识别
+// 对齐调试工具源码 Protocol.java / BleController.java 的 LINKS 表：
 // 按广播名分类传输方式，各类通道使用不同的服务/特征与帧校验。
 
 enum LampTransport: String {
@@ -258,7 +259,8 @@ final class LampFrameDecoder {
 }
 
 // MARK: - 灯效模式表
-// 适用产品：极核 AE4/5 前位置灯二代（广播前缀 NWC3154/400/430）。
+// 真值来源：调试工具 assets/mode-library-seed.json 的产品 154/400/430
+// （极核 AE4/5 前位置灯二代，广播前缀 NWC3154/400/430，与 KVNWC 同源）。
 // 模式名与通道绑定：同一编号在行车/转向/开机下是不同模式，不能混排。
 // 固件把模式号钳制在 1...0x6A(106)，只收录该范围。
 

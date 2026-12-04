@@ -9,7 +9,6 @@ struct RootView: View {
     @StateObject private var appearance = AppearanceStore()
     @StateObject private var messages = MessageStore()
     @StateObject private var seatLinkage = SeatLinkageStore()
-    @StateObject private var updater = AppUpdateService.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -32,12 +31,6 @@ struct RootView: View {
         .environmentObject(appearance)
         .environmentObject(messages)
         .environmentObject(seatLinkage)
-        .environmentObject(updater)
-        // 在线更新：自动检查发现新版时全局弹出更新页（24h 一次，可忽略/稍后）
-        .sheet(isPresented: $updater.offerSheet) {
-            UpdateSheet(automatic: true)
-                .environmentObject(updater)
-        }
         .preferredColorScheme(appearance.mode == .system ? nil : appearance.resolvedScheme)
         .tint(Theme.brand)
         .animation(Motion.spring, value: model.isLoggedIn)
@@ -62,9 +55,6 @@ struct RootView: View {
             LocationPermissionRequester.shared.request()
             await messages.requestPermission()
             await messages.refresh()
-            // 登录后延迟 5 秒做一次在线更新检查（节奏受 24h 策略约束）
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
-            if !Task.isCancelled { await updater.autoCheckIfNeeded() }
             while !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 60_000_000_000)
                 guard !Task.isCancelled else { break }

@@ -1,54 +1,19 @@
 import Foundation
 
-// MARK: - 蚂蚁充电机协议（协议表 charger 3.0.2）
-// - BLE/MQTT/SERIAL 统一 packetConfig：prefix=7EC1 / suffix=AA55 / needCrc=true。
-//   帧格式：[0x7E, addr] FUNC(1) REG_L REG_H(小端) LEN(1) DATA... CRC_L CRC_H(小端) [0xAA, 0x55]
-//   CRC16-Modbus，范围 = addr + FUNC + REG + LEN + DATA（串联子帧的后续段不含 addr）。
-// - 命令表（func → ack）：
-//   01 读实时数据（ack 11，148 字节）· 02 读设置参数（ack 12）· 03 读充电器日志（ack 13）
-//   04 读芯片 ID（ack 14）· 05 读保护次数（ack 15）· 22 写参数（ack 42）
-//   23 校验密码权限（ack 43）· 51 充电器控制（ack 61）· 86 蓝牙请求（ack 96）
-//   FF 错误应答：00 成功 / 01 权限不够 / 02 数据小于最小值 / 03 数据大于最大值 / 04 地址超限制 / 05 密码错误
-// - 批量读（bulkReadCommands，hex=func+regLE+lenBE）：
-//   chargerParamBatchRead=01000094（实时 148B）· powerParam=0200001A · chargeParam=021A0070
-//   calibrationParam=028A0020 · systemParam=02AA0040 · otherParam=02EA0012 · customParam=02FC0020
-//   factoryParam=021002B6 · protectNum=05000014
-// - 寄存器偏移换算规则：协议表 reg 字段是「线上两个字节的原序 hex」，
-//   线上寄存器小端 → 偏移 = Int(reg[2..<4] + reg[0..<2], 16)。
-//   例：实时表最后一条 "9300" → 偏移 0x93=147，len 1 → 148 字节恰好读完。
+// MARK: - 蚂蚁充电机协议（新协议引擎）
 
-/// 充电机命令集中配置
+/// 充电机命令集中配置：寄存器/功能码全部收口在此，实机联调后按需调整
 enum ChargerCommandConfig {
-    /// 默认通讯地址（帧头第二字节）。充电机 packetConfig prefix=7EC1 → 默认 0xC1。
-    /// 设备设置过自定义通讯地址时，可在详情页设置里覆盖。
-    static let defaultAddress: UInt8 = 0xC1
-    /// 读实时数据功能码（ack = realtimeAckFunc）
-    static let realtimeReadFunc: UInt8 = 0x01
-    static let realtimeAckFunc: UInt8 = 0x11
+    /// 实时数据读：蚂蚁族 BLE 实测帧头 7EA1 11 00（功能码 0x11 / 寄存器 0x0000）
+    static let realtimeFunc: UInt8 = 0x11
     static let realtimeRegister: UInt16 = 0x0000
-    static let realtimeReadLength: UInt8 = 0x94
-    /// 读设置参数（ack 12）
-    static let settingsReadFunc: UInt8 = 0x02
-    static let settingsAckFunc: UInt8 = 0x12
-    /// 读充电器日志（ack 13，寄存器 = 页码）
-    static let logReadFunc: UInt8 = 0x03
-    static let logAckFunc: UInt8 = 0x13
-    /// 读保护次数（ack 15）
-    static let protectNumFunc: UInt8 = 0x05
-    static let protectNumAckFunc: UInt8 = 0x15
-    /// 写参数（ack 42）
-    static let writeFunc: UInt8 = 0x22
-    static let writeAckFunc: UInt8 = 0x42
-    /// 密码权限校验（ack 43）
-    static let authFunc: UInt8 = 0x23
-    static let authAckFunc: UInt8 = 0x43
-    /// 充电器控制（ack 61）
-    static let controlFunc: UInt8 = 0x51
-    static let controlAckFunc: UInt8 = 0x61
-    /// 错误应答
-    static let errorFunc: UInt8 = 0xFF
-    /// 历史日志每页条数
+    static let realtimeReadLength: UInt8 = 0xF5
+    /// 历史监控数据（ChargerHistoryTools.js 实锤 funcCode="86"）
+    static let historyFunc: UInt8 = 0x86
+    /// 历史数据每页条数（ChargerHistoryTools.buildCommand 页大小）
     static let historyPageSize: UInt8 = 10
+    /// 默认通讯地址（帧头第二字节）
+    static let defaultAddress: UInt8 = 0xA1
 }
 
 struct ChargerFrame {
@@ -61,7 +26,7 @@ struct ChargerFrame {
 
 enum ChargerProtocol {
     /// 组读/写帧。读帧 LEN=读取长度；写帧 LEN=数据长度。
-    /// - Parameter address: 通讯地址（帧头第二字节），默认 0xC1
+    /// - Parameter address: 通讯地址（帧头第二字节），默认 0xA1
     static func frame(
         funcCode: UInt8,
         register: UInt16,
@@ -79,395 +44,32 @@ enum ChargerProtocol {
         body.append(contentsOf: data)
         // CRC 范围 = addr + FUNC + REG + LEN + DATA（ProtocolBasic.packageCommand：prefix 去掉首字节 0x7E）
         let crc = BMSProtocol.crc16(body)
-        // 新引擎 CRC 小端（低字节在前）
+        // 新引擎 CRC 小端（低字节在前），与保护板老帧相反
         let raw: [UInt8] = [0x7E] + body + [UInt8(crc & 0xFF), UInt8(crc >> 8), 0xAA, 0x55]
         return Data(raw)
     }
 
-    /// 实时数据读帧（func 01，寄存器 0x0000，长度 0x94=148 字节，ack=0x11）
+    /// 实时数据读帧
     static func realtimeFrame(address: UInt8 = ChargerCommandConfig.defaultAddress) -> Data {
         frame(
-            funcCode: ChargerCommandConfig.realtimeReadFunc,
+            funcCode: ChargerCommandConfig.realtimeFunc,
             register: ChargerCommandConfig.realtimeRegister,
             readLength: ChargerCommandConfig.realtimeReadLength,
             address: address
         )
     }
 
-    /// 设置参数块读帧（func 02；ack=0x12）。block 用 ChargerSettingsBlock 定义。
-    static func settingsFrame(block: ChargerSettingsBlock, address: UInt8 = ChargerCommandConfig.defaultAddress) -> Data {
-        frame(funcCode: ChargerCommandConfig.settingsReadFunc, register: block.start,
-              readLength: UInt8(block.length), address: address)
-    }
-
-    /// 保护次数读帧（func 05，寄存器 0x0000，长度 0x14=20 字节，ack=0x15）
-    static func protectNumFrame(address: UInt8 = ChargerCommandConfig.defaultAddress) -> Data {
-        frame(funcCode: ChargerCommandConfig.protectNumFunc, register: 0x0000,
-              readLength: 0x14, address: address)
-    }
-
-    /// 历史日志读帧（func 03，寄存器 = 页码小端，LEN=0；ack=0x13 返回 8 字节/条记录）
-    static func historyFrame(page: Int, address: UInt8 = ChargerCommandConfig.defaultAddress) -> Data {
-        frame(funcCode: ChargerCommandConfig.logReadFunc, register: UInt16(page), readLength: 0, address: address)
-    }
-
-    /// 旧版兼容：mini 程序 ChargerHistoryTools 曾用 func 0x86（页大小+起始序号）读历史。
-    /// 若设备固件走旧命令字，保留这条路径做联调比对。
-    static func legacyHistoryFrame(page: Int, pageSize: UInt8, address: UInt8 = ChargerCommandConfig.defaultAddress) -> Data {
+    /// 历史监控数据读帧（ChargerHistoryTools.buildCommand：页大小 1 字节 + 起始序号 LE16，序号从 1 起）
+    static func historyFrame(page: Int, pageSize: UInt8, address: UInt8 = ChargerCommandConfig.defaultAddress) -> Data {
         let start = UInt16(page * Int(pageSize) + 1)
         let payload: [UInt8] = [
             pageSize,
             UInt8(start & 0xFF),
             UInt8((start >> 8) & 0xFF)
         ]
-        return frame(funcCode: 0x86, register: 0x0000, data: payload, address: address)
-    }
-
-    /// 写参数帧（func 22）。value 按寄存器定义缩放（raw = value × range）后小端写入。
-    static func writeFrame(register: UInt16, rawValue: UInt64, length: Int,
-                           address: UInt8 = ChargerCommandConfig.defaultAddress) -> Data {
-        var payload: [UInt8] = []
-        for i in 0..<max(0, min(length, 8)) {
-            payload.append(UInt8(truncatingIfNeeded: rawValue >> (8 * UInt64(i))))
-        }
-        return frame(funcCode: ChargerCommandConfig.writeFunc, register: register,
-                     data: payload, address: address)
-    }
-
-    /// 密码权限校验帧（func 23）。
-    /// 1~4 级：8 字节密码（如 "234A0108"）；5 级 / 9 级：12 字节（"236A010C" / "2376010C"）。
-    static func authFrame(level: Int, password: String,
-                          address: UInt8 = ChargerCommandConfig.defaultAddress) -> Data {
-        let bytes = Array(password.utf8.prefix(level >= 5 ? 12 : 8))
-        let register: UInt16
-        switch level {
-        case 1: register = 0x014A   // 线上 reg 字节 4A 01
-        case 2: register = 0x0152
-        case 3: register = 0x015A
-        case 4: register = 0x0162
-        case 5: register = 0x016A
-        case 9: register = 0x0176   // 9 级（root）
-        default: register = 0x014A
-        }
-        return frame(funcCode: ChargerCommandConfig.authFunc, register: register,
-                     data: bytes, address: address)
-    }
-
-    /// 控制帧（func 51）。template 是协议表的 8 位 hex（func + regLE2 + len2），
-    /// 其中 reg 两个字节即线上字节序（如 openCharging="51030000" → reg=0x0003）。
-    static func controlFrame(template: String, extra: [UInt8] = [],
-                             address: UInt8 = ChargerCommandConfig.defaultAddress) -> Data? {
-        let hex = template.filter { !$0.isWhitespace }
-        guard hex.count >= 8,
-              let funcCode = UInt8(hex.prefix(2), radix: 16),
-              let regLo = UInt8(hex[hex.index(hex.startIndex, offsetBy: 2)..<hex.index(hex.startIndex, offsetBy: 4)], radix: 16),
-              let regHi = UInt8(hex[hex.index(hex.startIndex, offsetBy: 4)..<hex.index(hex.startIndex, offsetBy: 6)], radix: 16) else { return nil }
-        let register = UInt16(regLo) | (UInt16(regHi) << 8)
-        var payload = extra
-        if payload.isEmpty, hex.count >= 8 {
-            // 无 {n} 占位（如 "51030000"）：第 7~8 位是长度字段的重复，DATA 为空
-            payload = []
-        }
-        return frame(funcCode: funcCode, register: register, data: payload, address: address)
-    }
-
-    // MARK: - 寄存器解码
-
-    /// 小端解码一个数值。signed 类型（short）按补码处理；uint64 直接返回（≤2^53 时无损）。
-    static func decodeValue(_ bytes: [UInt8], offset: Int, length: Int, signed: Bool) -> Double? {
-        guard offset >= 0, length > 0, offset + length <= bytes.count else { return nil }
-        var raw: UInt64 = 0
-        for i in 0..<length { raw |= UInt64(bytes[offset + i]) << (8 * UInt64(i)) }
-        if signed {
-            switch length {
-            case 1: return Double(Int8(truncatingIfNeeded: raw))
-            case 2: return Double(Int16(truncatingIfNeeded: raw))
-            case 4: return Double(Int32(truncatingIfNeeded: raw))
-            case 8: return Double(Int64(bitPattern: raw))
-            default: return nil
-            }
-        }
-        return Double(raw)
-    }
-
-    /// 寄存器字段解码：raw ÷ range（range=0 视为 1）
-    static func decodeField(_ def: ChargerRegDef, in data: [UInt8], baseOffset: Int = 0) -> Double? {
-        guard let raw = decodeValue(data, offset: baseOffset + def.offset,
-                                    length: def.length, signed: def.signed) else { return nil }
-        let range = def.range > 0 ? def.range : 1
-        return raw / range
+        return frame(funcCode: ChargerCommandConfig.historyFunc, register: 0x0000, data: payload, address: address)
     }
 }
-
-// MARK: - 寄存器定义
-
-struct ChargerRegDef {
-    /// 数据在响应 payload 中的字节偏移（协议表 reg 字段小端换算）
-    let offset: Int
-    let length: Int
-    let range: Double
-    let signed: Bool
-    let key: String
-    let name: String
-    let unit: String
-
-    init(_ offset: Int, _ length: Int, _ range: Double, signed: Bool = false,
-         _ key: String, _ name: String, _ unit: String = "") {
-        self.offset = offset
-        self.length = length
-        self.range = range
-        self.signed = signed
-        self.key = key
-        self.name = name
-        self.unit = unit
-    }
-}
-
-/// 充电机寄存器表命名空间
-enum ChargerRealtimeTable {}
-
-/// 实时数据表（reportDefine[11]，62 条；batch read 01000094 → 148 字节全覆盖）
-/// 实时帧 0x11 全字段，顺序即协议顺序。
-extension ChargerRealtimeTable {
-    static let realtime: [ChargerRegDef] = [
-        ChargerRegDef(0x00, 1, 1, "currentAuthRead", "当前权限"),
-        ChargerRegDef(0x01, 1, 1, "workingStatusRead", "工作状态"),
-        ChargerRegDef(0x04, 8, 1, "protectionFlagRead", "保护表示位"),
-        ChargerRegDef(0x0C, 8, 1, "promptFlagRead", "提示标识位"),
-        ChargerRegDef(0x14, 8, 1, "pushFlagRead", "推送标识位"),
-        ChargerRegDef(0x1C, 2, 10, "inputVoltageRead", "输入电压", "V"),
-        ChargerRegDef(0x1E, 2, 100, "inputCurrentRead", "输入电流", "A"),
-        ChargerRegDef(0x20, 2, 10, "inputFrequencyRead", "输入频率", "Hz"),
-        ChargerRegDef(0x22, 2, 1, "inputPowerRead", "输入功率", "W"),
-        ChargerRegDef(0x24, 2, 100, "powerFactorRead", "功率因素", "PF"),
-        ChargerRegDef(0x26, 2, 100, "thdRead", "THD", "%"),
-        ChargerRegDef(0x28, 2, 1, "setPowerRead", "设定功率", "W"),
-        ChargerRegDef(0x2E, 2, 10, "busVoltageRead", "母线电压", "V"),
-        ChargerRegDef(0x30, 2, 10, "outputVoltageRead", "输出电压", "V"),
-        ChargerRegDef(0x32, 2, 100, "outputCurrentRead", "输出电流", "A"),
-        ChargerRegDef(0x34, 2, 1, "outputPowerRead", "输出功率", "W"),
-        ChargerRegDef(0x36, 2, 10, signed: true, "portVoltageRead", "端口电压", "V"),
-        ChargerRegDef(0x38, 2, 1, "lineResistanceRead", "线路内阻", "Ω"),
-        ChargerRegDef(0x3A, 2, 1, "chargingModeRead", "充电模式"),
-        ChargerRegDef(0x3C, 2, 1, "workStageRead", "工作阶段"),
-        ChargerRegDef(0x40, 2, 1, signed: true, "ambientTemperatureRead", "环境温度", "℃"),
-        ChargerRegDef(0x42, 2, 1, signed: true, "shellTemperatureRead", "外壳温度", "℃"),
-        ChargerRegDef(0x44, 2, 1, signed: true, "transformerTemperatureRead", "变压器温度", "℃"),
-        ChargerRegDef(0x46, 2, 1, signed: true, "llcmosTemperatureRead", "LLCMOS温度", "℃"),
-        ChargerRegDef(0x48, 2, 1, signed: true, "pfcmosTemperatureRead", "PFCMOS温度", "℃"),
-        ChargerRegDef(0x4A, 2, 1, signed: true, "rectifierBridgeTemperatureRead", "整流桥温度", "℃"),
-        ChargerRegDef(0x50, 4, 1, "cumulativeWorkingTimeRead", "累计工作时间", "S"),
-        ChargerRegDef(0x54, 4, 1, "cumulativeChargingTimeRead", "累计充电时间", "S"),
-        ChargerRegDef(0x58, 4, 1000, "cumulativeChargingCapacityRead", "累计充电容量", "Ah"),
-        ChargerRegDef(0x5C, 4, 1, "thisWorkingTimeRead", "本次工作时间", "S"),
-        ChargerRegDef(0x60, 4, 1, "thisChargingTimeRead", "本次充电时间", "S"),
-        ChargerRegDef(0x64, 4, 1000, "thisChargingCapacityRead", "本次充电容量", "Ah"),
-        ChargerRegDef(0x68, 2, 1, "fanSpeedRead", "风扇转速", "RPM"),
-        ChargerRegDef(0x6A, 2, 10, "llcFrequencyRead", "LLC频率", "KHz"),
-        ChargerRegDef(0x6C, 2, 1, "workingEfficiencyRead", "工作效率", "%"),
-        ChargerRegDef(0x6E, 2, 1000, "maxVoltageRead", "最高单体电压", "V"),
-        ChargerRegDef(0x70, 2, 1000, "minVoltageRead", "最低单体电压", "V"),
-        ChargerRegDef(0x72, 2, 10, "batteryVoltageRead", "电池电压", "V"),
-        ChargerRegDef(0x74, 2, 10, signed: true, "batteryCurrentRead", "电池电流", "A"),
-        ChargerRegDef(0x76, 2, 1, signed: true, "batteryTemperatureRead", "电池温度", "℃"),
-        ChargerRegDef(0x78, 2, 1, "batteryHighestCellRead", "电池最高单体", "C"),
-        ChargerRegDef(0x7A, 2, 1, "batteryLowestCellRead", "电池最低单体", "C"),
-        ChargerRegDef(0x7C, 2, 1, "batterySOCRead", "电池SOC", "%"),
-        ChargerRegDef(0x7E, 2, 10, "requestCurrentRead", "请求电流", "A"),
-        ChargerRegDef(0x80, 2, 10, "requestVoltageRead", "请求电压", "V"),
-        ChargerRegDef(0x82, 2, 1, "controlStatusRead", "控制状态"),
-        ChargerRegDef(0x84, 2, 1, "baterryNumRead", "电池串数", "C"),
-        ChargerRegDef(0x86, 2, 1, "chargeTimeRead", "剩余充电时间", "min"),
-        ChargerRegDef(0x88, 1, 1, "bsStateRead", "电池状态"),
-        ChargerRegDef(0x8A, 2, 1, "bsType", "电芯类型"),
-        ChargerRegDef(0x8C, 2, 10, "currentSetVol", "电源模式设置电压", "V"),
-        ChargerRegDef(0x8E, 2, 100, "currentSetCurrent", "电源模式设置电流", "A"),
-        ChargerRegDef(0x90, 2, 1, "delayChargerTime", "延时充电倒计时", "min"),
-        ChargerRegDef(0x92, 1, 1, "setMode", "设置模式"),
-        ChargerRegDef(0x93, 1, 1, "checkSelfFlag", "自检标识"),
-    ]
-}
-
-/// 设置参数块（func 02 批量读；offset 为相对「寄存器 0x0000」的全局偏移）
-struct ChargerSettingsBlock {
-    let key: String
-    let title: String
-    /// 起始寄存器（小端值）
-    let start: UInt16
-    /// 读取字节数
-    let length: Int
-
-    /// powerParam=0200001A：电源参数（输出电压/保护/限流/限功率）
-    static let power = ChargerSettingsBlock(key: "powerParam", title: "电源参数", start: 0x0000, length: 0x1A)
-    /// chargeParam=021A0070：充电参数（模式/三段五段/盲充 1-3 + 单体组）
-    static let charge = ChargerSettingsBlock(key: "chargeParam", title: "充电参数", start: 0x001A, length: 0x70)
-    /// calibrationParam=028A0020：校准参数
-    static let calibration = ChargerSettingsBlock(key: "calibrationParam", title: "校准参数", start: 0x008A, length: 0x20)
-    /// systemParam=02AA0040：系统参数
-    static let system = ChargerSettingsBlock(key: "systemParam", title: "系统参数", start: 0x00AA, length: 0x40)
-}
-
-/// 电源参数段（reportDefine[12] off 0..0x19，13 × uint16）
-extension ChargerRealtimeTable {
-    static let powerParams: [ChargerRegDef] = [
-        ChargerRegDef(0x00, 2, 10, "outputVoltage", "输出电压", "V"),
-        ChargerRegDef(0x02, 2, 10, "outputOverVoltageProtection", "输出过压保护", "V"),
-        ChargerRegDef(0x04, 2, 10, "outputUnderVoltageProtection", "输出欠压保护", "V"),
-        ChargerRegDef(0x06, 2, 100, "outputCurrentLimit", "输出限流", "A"),
-        ChargerRegDef(0x08, 2, 100, "outputOverCurrentProtection", "输出过流保护", "A"),
-        ChargerRegDef(0x0A, 2, 1, "outputOverCurrentDelay", "输出过流延时", "20us"),
-        ChargerRegDef(0x0C, 2, 1, "outputPowerLimit", "输出限功率", "W"),
-        ChargerRegDef(0x0E, 2, 1, "outputOverPowerProtection", "输出过功率保护", "W"),
-        ChargerRegDef(0x10, 2, 1, "outputOverPowerDelay", "输出过功率延时", "20us"),
-    ]
-}
-
-/// 盲充参数组（reportDefine[12]；组 1/2/3 为整车模式，组 4 为单体模式）
-struct ChargerStageParamGroup {
-    let index: Int
-    let title: String
-    let defs: [ChargerRegDef]
-}
-
-extension ChargerStageParamGroup {
-    /// 每组 12 个字段，组内相对偏移 0/2/4/5/6/8/10/12/14/16/18/20（组1 起点 30，组2 56，组3 82，单体组 112）
-    static func group(_ index: Int, title: String, base: Int) -> ChargerStageParamGroup {
-        ChargerStageParamGroup(index: index, title: title, defs: [
-            ChargerRegDef(base + 0, 2, 10, "quickVoltage\(index)", "快充模式电压", "V"),
-            ChargerRegDef(base + 2, 2, 1, "quickCurrent\(index)", "最大功率", "W"),
-            ChargerRegDef(base + 4, 1, 1, "chargeConfig\(index)", "充电配置"),
-            ChargerRegDef(base + 5, 1, 1, "constantVoltage\(index)", "复充次数"),
-            ChargerRegDef(base + 6, 2, 100, "stopCurrent\(index)", "停止电流", "A"),
-            ChargerRegDef(base + 8, 2, 10, "constantCurrent2Voltage\(index)", "恒流2电压", "V"),
-            ChargerRegDef(base + 10, 2, 100, "constantCurrent2Current\(index)", "恒流2电流", "A"),
-            ChargerRegDef(base + 12, 2, 10, "fastChargeVoltage\(index)", "快充电压", "V"),
-            ChargerRegDef(base + 14, 2, 100, "fastChargeCurrent\(index)", "快充电流", "A"),
-            ChargerRegDef(base + 16, 2, 10, "constantCurrent1Voltage\(index)", "恒流1电压", "V"),
-            ChargerRegDef(base + 18, 2, 100, "constantCurrent1Current\(index)", "恒流1电流", "A"),
-            ChargerRegDef(base + 20, 2, 10, "prechargeVoltage\(index)", "预充电压", "V"),
-            ChargerRegDef(base + 22, 2, 100, "prechargeCurrent\(index)", "预充电流", "A"),
-            ChargerRegDef(base + 24, 2, 1, "maxStartupTime\(index)", "最大开机时间", "S"),
-        ])
-    }
-
-    static let stage1 = group(1, title: "盲充参数 1", base: 30)
-    static let stage2 = group(2, title: "盲充参数 2", base: 56)
-    static let stage3 = group(3, title: "盲充参数 3", base: 82)
-    /// 单体组（蓝牙单体模式）在协议表里字段名带「单体」前缀，range 与整车组不同（电压 /100）
-    static let monomer = ChargerStageParamGroup(index: 4, title: "单体参数（蓝牙单体模式）", defs: [
-        ChargerRegDef(112, 1, 1, "chargeConfig4", "充电配置"),
-        ChargerRegDef(113, 1, 1, "constantVoltage4", "复充次数"),
-        ChargerRegDef(114, 2, 100, "stopCurrent4", "单体停止电流", "A"),
-        ChargerRegDef(116, 2, 100, "constantCurrent2Voltage4", "单体恒流2电压", "V"),
-        ChargerRegDef(118, 2, 100, "constantCurrent2Current4", "单体恒流2电流", "A"),
-        ChargerRegDef(120, 2, 100, "fastChargeVoltage4", "单体快充电压", "V"),
-        ChargerRegDef(122, 2, 100, "fastChargeCurrent4", "单体快充电流", "A"),
-        ChargerRegDef(124, 2, 100, "constantCurrent1Voltage4", "单体恒流1电压", "V"),
-        ChargerRegDef(126, 2, 100, "constantCurrent1Current4", "单体恒流1电流", "A"),
-        ChargerRegDef(128, 2, 100, "prechargeVoltage4", "单体预充电压", "V"),
-        ChargerRegDef(130, 2, 100, "prechargeCurrent4", "单体预充电流", "A"),
-        ChargerRegDef(132, 2, 1, "maxStartupTime4", "最大开机时间", "S"),
-    ])
-
-    static let all: [ChargerStageParamGroup] = [.stage1, .stage2, .stage3, .monomer]
-}
-
-/// 充电模式 / 充电设置寄存器（写参数用，func 22）
-extension ChargerRealtimeTable {
-    /// chargingMode=221A0002（offset 26，level 5）
-    static let chargingModeDef = ChargerRegDef(26, 2, 1, "chargingMode", "充电模式")
-    /// chargingSetting=221C0002（offset 28，level 5；三段/五段）
-    static let chargingSettingDef = ChargerRegDef(28, 2, 1, "chargingSetting", "充电设置")
-    /// closeCurrent=021C...（offset 136，range /100，A）
-    static let closeCurrentDef = ChargerRegDef(136, 2, 100, "closeCurrent", "关机电流", "A")
-}
-
-/// 充电器控制动作（sendCommands func 51 全表摘录；level 为所需权限等级）
-enum ChargerControlAction: String, CaseIterable, Identifiable {
-    case openCharging
-    case closeCharging
-    case openOutput
-    case closeOutput
-    case saveApplication
-    case faultClear
-    case restartPower
-    case restoreFactorySettings
-    case activeBs
-    case setVoltage
-    case setCurrent
-    case checkSelf
-
-    var id: String { rawValue }
-
-    /// 协议表 hex 模板（func + regLE + len；{n} 表示带 n 字节数据）
-    var template: String {
-        switch self {
-        case .openCharging: return "51030000"
-        case .closeCharging: return "51020000"
-        case .openOutput: return "51040000"
-        case .closeOutput: return "51050000"
-        case .saveApplication: return "51000000"
-        case .faultClear: return "51210000"
-        case .restartPower: return "510D0000"
-        case .restoreFactorySettings: return "510E0000"
-        case .activeBs: return "511F0000"
-        case .setVoltage: return "51220002"
-        case .setCurrent: return "51230002"
-        case .checkSelf: return "51320000"
-        }
-    }
-
-    var title: String {
-        switch self {
-        case .openCharging: return "打开充电"
-        case .closeCharging: return "关闭充电"
-        case .openOutput: return "打开输出"
-        case .closeOutput: return "关闭输出"
-        case .saveApplication: return "保存应用"
-        case .faultClear: return "故障清除"
-        case .restartPower: return "重启电源"
-        case .restoreFactorySettings: return "恢复出厂设置"
-        case .activeBs: return "激活电池"
-        case .setVoltage: return "设置电源电压"
-        case .setCurrent: return "设置电源电流"
-        case .checkSelf: return "开启自检"
-        }
-    }
-
-    /// 所需权限等级（协议表 level 字段）
-    var requiredLevel: Int {
-        switch self {
-        case .openOutput, .closeOutput: return 9
-        case .saveApplication, .setVoltage, .setCurrent, .checkSelf: return 5
-        case .restartPower, .restoreFactorySettings: return 3
-        default: return 1
-        }
-    }
-
-    /// 是否需要二次确认
-    var destructive: Bool {
-        switch self {
-        case .restartPower, .restoreFactorySettings, .closeCharging, .closeOutput: return true
-        default: return false
-        }
-    }
-}
-
-/// 错误应答码（reportDefine[FF]）
-enum ChargerErrorCode {
-    static let table: [UInt8: String] = [
-        0x00: "成功",
-        0x01: "权限不够",
-        0x02: "数据小于最小值",
-        0x03: "数据大于最大值",
-        0x04: "地址超限制",
-        0x05: "密码错误",
-        0x06: "固件升级成功",
-        0x07: "GPRS固件升级成功",
-    ]
-}
-
-// MARK: - 通知分帧解码器
 
 /// 通知分片 → 子帧列表。头部 [0x7E, addr] 扫描，单包内按 FUNC+REG+LEN+CRC 串联子帧逐个解析，
 /// 全部子帧 CRC 校验通过且以 0xAA 0x55 收尾才算完整包；失败则逐字节后移。
@@ -556,7 +158,7 @@ final class ChargerFrameDecoder {
     }
 }
 
-// MARK: - 历史监控数据记录（测试样例 4001980800000000…）
+// MARK: - 历史监控数据记录（charger_log_analysis_1.0.0.js 实锤）
 
 /// 历史记录 8 字节/条，低 4 bit = dataType：
 /// 0=测量（输入/输出电压电流） 1=保护标志位（64bit 右移 4 位） 2=阶段变化（充电阶段/工作状态）
@@ -615,8 +217,9 @@ extension ChargerProtocol {
     }
 }
 
-// MARK: - 保护/提示标志位文案
-// 提示/保护位表顺序按协议 i18n 条目排列；位序如对不上可用联调日志校准。
+// MARK: - 保护标志位文案
+// 顺序取自小程序 power.* i18n（index43~77）；页面逻辑在反编译产物中是桩，
+// 位序按 i18n 序列排布，index56/70 为数字占位（对应保留位），联调日志可校准。
 
 extension ChargerHistoryRecord {
     static let protectionFlags: [String] = [
@@ -631,28 +234,48 @@ extension ChargerHistoryRecord {
         "升级固件", "自检失败"
     ]
 
-    /// 提示标识位（promptFlags，uint64）：充电过程状态提示
-    static let promptFlags: [String] = [
-        "继电器短路", "继电器断路", "通讯参数错误", "复充电流减半",
-        "复充前回电压", "复充中", "小于停止电流", "大于充电时间",
-        "充电线断开", "电池连接错误", "满压充过", "PFC启动错误",
-        "输入继电器保护", "输出继电器保护"
-    ]
-
     var protectionNames: [String] {
         guard case .protection(let flags) = self else { return [] }
         return BMSProtocol.flagNames(flags, table: Self.protectionFlags)
     }
 }
 
-extension ChargerRealtime {
-    /// 保护位触发的名称列表
-    var protectionNames: [String] {
-        protectFlags == 0 ? [] : BMSProtocol.flagNames(protectFlags, table: ChargerHistoryRecord.protectionFlags)
-    }
+// MARK: - 实时数据模型
 
-    /// 提示位触发的名称列表
-    var promptNames: [String] {
-        promptFlags == 0 ? [] : BMSProtocol.flagNames(promptFlags, table: ChargerHistoryRecord.promptFlags)
+/// 充电机实时快照：0x11 响应若与蚂蚁族字段布局兼容则展示结构化字段，
+/// 否则只留原始帧（诊断面板可复制，供联调补寄存器表）。
+struct ChargerRealtime {
+    var voltage: Double = 0
+    var current: Double = 0
+    var power: Int = 0
+    var soc: Int = 0
+    var mosTemperature: Int = 0
+    var cellTemperature: Int = 0
+    var protectFlags: UInt64 = 0
+    var warningFlags: UInt64 = 0
+    var chargerVoltage: Double = 0
+    var chargerCurrent: Double = 0
+    var parsed: Bool = false
+    var rawHex = ""
+}
+
+extension ChargerRealtime {
+    /// 用蚂蚁 0x11 顺序游标尝试解析（与保护板同族布局）
+    static func from(data: [UInt8]) -> ChargerRealtime? {
+        guard let bms = BMSProtocol.parseRealtime(data) else { return nil }
+        return ChargerRealtime(
+            voltage: bms.totalVoltage,
+            current: bms.current,
+            power: bms.power,
+            soc: bms.soc,
+            mosTemperature: bms.mosTemperature,
+            cellTemperature: bms.temperatures.first ?? 0,
+            protectFlags: bms.protectFlags,
+            warningFlags: bms.warningFlags,
+            chargerVoltage: bms.chargerVoltage,
+            chargerCurrent: bms.chargerCurrent,
+            parsed: true,
+            rawHex: bms.rawHex
+        )
     }
 }

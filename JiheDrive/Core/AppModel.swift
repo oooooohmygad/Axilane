@@ -105,13 +105,6 @@ final class AppModel: ObservableObject {
 
     func bootstrap() async {
         guard isLoggedIn else { return }
-        // token 剩余不足 3 天先静默续期，别等首轮请求 401 才走被动刷新
-        if client.refreshToken?.isEmpty == false {
-            let remain = client.tokenExpiresAt - Date().timeIntervalSince1970
-            if client.tokenExpiresAt <= 0 || remain < 3 * 86400 {
-                Task { [client] in _ = await client.refreshAccessToken() }
-            }
-        }
         await loadVehicles()
         // 网络权限刚放行时首拉常常直接失败（国行「无线数据」弹窗期间）：
         // 车辆列表仍为空就小步重试几轮，等权限/网络真正就绪
@@ -216,13 +209,6 @@ final class AppModel: ObservableObject {
             throw ZeehoError.decoding("登录成功但未返回 token")
         }
         client.token = token
-        // 落 refresh_token 与过期时刻：实测 loginByPhone 返回 expires_in=863999（约 10 天），
-        // token 过期后靠 refresh_token 自动续期，不再踢回登录页
-        let sessionInfo = Self.sessionTokenInfo(from: response["data"])
-        client.refreshToken = sessionInfo.refresh
-        if let expiresIn = sessionInfo.expiresIn {
-            client.tokenExpiresAt = Date().timeIntervalSince1970 + expiresIn
-        }
         if let id = Self.userId(from: response["data"]) {
             client.userId = id
         }
@@ -359,7 +345,7 @@ final class AppModel: ObservableObject {
         defer { if !quiet { batteryLoading = false } }
 
         do {
-            // V2 给充电骨架（功率/充满文案），batteryInfo 覆盖 soc/电压/电流
+            // 小程序规则：V2 给充电骨架（功率/充满文案），batteryInfo 覆盖 soc/电压/电流
             async let v2Task = client.get("/v1.0/app/cfmotoserverapp/vehicleHomePageV2/\(vin)")
             async let infoTask = client.get("/v1.0/app/cfmotoserverapp/batteryInfo/\(vin)")
             let v2Res = try? await v2Task
@@ -505,7 +491,7 @@ final class AppModel: ObservableObject {
         try ZeehoClient.requireOK(res, fallback: "寻车失败")
     }
 
-    /// 高声寻车：鸣笛 + 闪灯
+    /// 高声寻车：鸣笛 + 闪灯（与 Flutter loudFindVehicle 一致）
     func loudFindVehicle(_ vehicle: Vehicle) async throws {
         let res = try await client.post(
             "/v1.0/app/cfmotoserverapp/vehicleInfo/controlV2",
@@ -572,8 +558,7 @@ final class AppModel: ObservableObject {
         }
         snap.vin = vehicle.vinNo
         snap.name = vehicle.name
-        snap.soc = vehicle.socKnown ? vehicle.soc : (previous?.soc ?? 0)
-        snap.socKnown = vehicle.socKnown
+        snap.soc = vehicle.soc > 0 ? vehicle.soc : (previous?.soc ?? 0)
         snap.rangeKm = vehicle.rangeKm > 0 ? vehicle.rangeKm : (previous?.rangeKm ?? 0)
         snap.charging = vehicle.isCharging
         snap.locked = vehicle.isLocked
@@ -618,27 +603,6 @@ final class AppModel: ObservableObject {
             if let value = map[key] as? String, !value.isEmpty { return value }
         }
         return nil
-    }
-
-    /// 登录响应里的 refresh_token / expires_in（tokenInfo 内层或 data 顶层）
-    private static func sessionTokenInfo(from data: Any?) -> (refresh: String?, expiresIn: TimeInterval?) {
-        guard let map = data as? [String: Any] else { return (nil, nil) }
-        let info = (map["tokenInfo"] as? [String: Any]) ?? map
-        var refresh: String? = nil
-        for key in ["refresh_token", "refreshToken"] {
-            if let value = info[key] as? String, !value.isEmpty {
-                refresh = value
-                break
-            }
-        }
-        var expiresIn: TimeInterval? = nil
-        let raw = info["expires_in"] ?? info["expiresIn"]
-        if let number = raw as? NSNumber {
-            expiresIn = number.doubleValue
-        } else if let text = raw as? String, let parsed = Double(text) {
-            expiresIn = parsed
-        }
-        return (refresh, expiresIn)
     }
 
     static func userId(from data: Any?) -> String? {

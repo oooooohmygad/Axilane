@@ -1,6 +1,7 @@
 import UIKit
 
 /// 仪表壁纸导出：1024×600 主页 + 从主页裁出的 307×460 速度卡
+/// 裁切参数与 Flutter WallpaperExporter / 小程序 wallpaperExport 对齐
 enum WallpaperExporter {
     static let homeW = 1024
     static let homeH = 600

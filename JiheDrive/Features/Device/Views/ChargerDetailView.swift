@@ -1,36 +1,27 @@
 import SwiftUI
 
-/// 蚂蚁充电机详情页（协议 3.0.2）：
-/// Hero（输出电压/电流大数字 + 能量流 + SOC 电池）→ 控制台（权限门禁 + 控制指令）
-/// → 电源模式 → 输入侧 → 温度 → 充电统计 → 提示消息（提示位/保护位）→ 历史日志
-/// → 参数编辑（电源参数 + 盲充 1-3 + 单体组，func 22 逐项写入）→ 诊断/设置。
+/// 蚂蚁充电机详情页（对齐官方 App 版式）：
+/// 充电状态徽章 + 输出电压/输出电流左列 + 充电机→电池能量流（SOC 动态填充）
+/// + 电量/电池电压/实时功率条 + 提示消息（状态 + 保护位 chips）+ 温度行 + 历史日志
+/// + 诊断（含自定义帧调试）。官方的「首充模式/开机时长/设置电压电流/单次充电容量/
+/// 外壳·变压器·PFC 温度」来自服务端寄存器表，0x11 兼容解析暂无这些字段，先不展示。
 struct ChargerDetailView: View {
     @EnvironmentObject private var ble: DeviceBLEManager
     @ObservedObject var store: ChargerStore
     @State private var showDiagnostics = false
     @State private var showSettings = false
-    @State private var showParams = false
-    @State private var showPassword = false
     @State private var copyToast = false
-    @State private var confirmAction: ChargerControlAction?
 
     private var rt: ChargerRealtime? { store.realtime }
     private var connected: Bool { ble.isConnected(.charger) }
-    private var hasData: Bool { connected && (rt?.parsed ?? false) }
-    private var charging: Bool { rt?.isCharging ?? false }
-    private var auth: Int { store.currentAuth }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(spacing: 8) {
                 headerRow
                 heroCard
-                controlCard
-                powerModeCard
-                inputCard
-                temperatureCard
-                statsCard
                 statusCard
+                temperatureCard
                 historyCard
             }
             .padding(.horizontal, 14)
@@ -38,7 +29,7 @@ struct ChargerDetailView: View {
             .padding(.bottom, 48)
         }
         .background(Theme.groupedBackground)
-        .navigationTitle("充电机")
+        .navigationTitle("充电器")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -47,12 +38,6 @@ struct ChargerDetailView: View {
                 } label: {
                     Image(systemName: store.isPolling ? "pause.circle" : "play.circle")
                 }
-                Button {
-                    showParams = true
-                } label: {
-                    Image(systemName: "slider.horizontal.3")
-                }
-                .accessibilityLabel("参数")
                 Button {
                     showDiagnostics = true
                 } label: {
@@ -77,42 +62,6 @@ struct ChargerDetailView: View {
         }
         .sheet(isPresented: $showDiagnostics) { diagnosticsSheet }
         .sheet(isPresented: $showSettings) { settingsSheet }
-        .sheet(isPresented: $showParams) { paramsSheet }
-        .sheet(isPresented: $showPassword) { passwordSheet }
-        .confirmationDialog(
-            confirmAction.map { "确认\($0.title)？" } ?? "",
-            isPresented: Binding(get: { confirmAction != nil }, set: { if !$0 { confirmAction = nil } }),
-            titleVisibility: .visible
-        ) {
-            Button("确认执行", role: .destructive) {
-                if let action = confirmAction { Task { await store.performControl(action) } }
-                confirmAction = nil
-            }
-            Button("取消", role: .cancel) { confirmAction = nil }
-        } message: {
-            Text(confirmAction.map { "\($0.title) 会立即下发到设备（func 0x51）。" } ?? "")
-        }
-        .overlay(alignment: .bottom) { toastOverlay }
-    }
-
-    // MARK: - Toast
-
-    @ViewBuilder
-    private var toastOverlay: some View {
-        if let toast = store.controlToast {
-            Text(toast)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(.white)
-                .padding(.horizontal, 16)
-                .padding(.vertical, 10)
-                .background(Theme.label.opacity(0.9), in: Capsule())
-                .padding(.bottom, 24)
-                .transition(.move(edge: .bottom).combined(with: .opacity))
-                .task(id: toast) {
-                    try? await Task.sleep(nanoseconds: 2_200_000_000)
-                    store.clearToast()
-                }
-        }
     }
 
     // MARK: - Header
@@ -125,116 +74,104 @@ struct ChargerDetailView: View {
                 .lineLimit(1)
             Spacer(minLength: 8)
             StatusPill(
-                text: connected ? "已连接 · \(auth) 级权限" : "未连接",
+                text: connected ? "已连接" : "未连接",
                 color: connected ? Theme.green : Theme.secondary,
                 pulsing: connected
             )
         }
     }
 
-    // MARK: - Hero（充电状态 + 输出大数字 + 能量流）
+    /// 实时数据是否已解析出结构化字段
+    private var hasParsedRealtime: Bool { connected && (rt?.parsed ?? false) }
+
+    /// 是否在充电（电流绝对值大于 0.1A 视为充电中）
+    private var charging: Bool { hasParsedRealtime && abs(rt?.current ?? 0) > 0.1 }
+
+    // MARK: - Hero（充电状态 + 充电机→电池能量流）
 
     private var heroCard: some View {
         AppleCard(padding: 0) {
             VStack(spacing: 0) {
-                // 状态徽章
-                HStack(spacing: 8) {
-                    Circle()
-                        .fill(charging ? Theme.green : Theme.secondary)
-                        .frame(width: 7, height: 7)
-                    Text(charging ? "充电中" : (connected ? (hasData ? "待机" : "等待数据") : "未连接"))
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(charging ? Theme.green : Theme.secondary)
-                    if hasData {
-                        Text("输出功率 \(Int(rt?.outputPower ?? 0)) W")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.tertiary)
-                    }
+                // 充电状态徽章（对齐官方顶部胶囊）
+                HStack {
                     Spacer()
-                    if hasData {
-                        Text(modeTitle)
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.brand)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 5)
-                            .background(Theme.brand.opacity(0.10), in: Capsule())
-                    }
+                    Text(charging ? "充电状态 · 充电中" : (connected ? "充电状态 · 待机" : "充电状态"))
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 7)
+                        .background(charging ? Theme.green : Theme.secondary, in: Capsule())
+                    Spacer()
                 }
-                .padding(.horizontal, 16)
                 .padding(.top, 16)
 
-                // 大数字行
-                HStack(alignment: .center, spacing: 0) {
-                    bigMetric(value: hasData ? String(format: "%.1f", rt?.outputVoltage ?? 0) : "--",
-                              unit: "V", label: "输出电压", color: Theme.brand)
-                    Rectangle()
-                        .fill(Theme.separator.opacity(0.4))
-                        .frame(width: 1, height: 52)
-                    bigMetric(value: hasData ? String(format: "%.2f", rt?.outputCurrent ?? 0) : "--",
-                              unit: "A", label: "输出电流", color: Color(hex: 0x0EA5E9))
-                }
-                .padding(.top, 10)
+                HStack(alignment: .center, spacing: 14) {
+                    // 左列：输出电压 / 输出电流（对齐官方左列数据）
+                    VStack(alignment: .leading, spacing: 12) {
+                        heroStatRow("输出电压", "arrow.down.circle",
+                                    hasParsedRealtime ? String(format: "%.1f", rt?.chargerVoltage ?? 0) : "--",
+                                    "V", Theme.brand)
+                        heroStatRow("输出电流", "gauge",
+                                    hasParsedRealtime ? String(format: "%.1f", rt?.chargerCurrent ?? 0) : "--",
+                                    "A", Color(hex: 0x0EA5E9))
+                    }
 
-                // 能量流
-                flowGraphic
-                    .padding(.vertical, 10)
+                    Spacer(minLength: 0)
+
+                    flowGraphic
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 18)
 
                 Divider().opacity(0.6)
 
-                // 信息条
                 HStack(spacing: 0) {
                     infoCell("电池电量",
-                             hasData && (rt?.soc ?? 0) > 0 ? "\(rt?.soc ?? 0)" : "--",
-                             hasData && (rt?.soc ?? 0) > 0 ? "%" : nil)
-                    verticalDivider
-                    infoCell("电池电压", hasData ? String(format: "%.1f", rt?.voltage ?? 0) : "--",
-                             hasData ? "V" : nil)
-                    verticalDivider
-                    infoCell("剩余充满", hasData && (rt?.value("chargeTimeRead") ?? 0) > 0
-                             ? formatRemain(rt?.value("chargeTimeRead") ?? 0) : "--", nil)
+                             hasParsedRealtime && (rt?.soc ?? 0) > 0 ? "\(rt?.soc ?? 0)" : "--",
+                             hasParsedRealtime && (rt?.soc ?? 0) > 0 ? "%" : nil)
+                    Rectangle()
+                        .fill(Theme.separator.opacity(0.5))
+                        .frame(width: 1, height: 34)
+                    infoCell("电池电压", hasParsedRealtime ? String(format: "%.1f", rt?.voltage ?? 0) : "--",
+                             hasParsedRealtime ? "V" : nil)
+                    Rectangle()
+                        .fill(Theme.separator.opacity(0.5))
+                        .frame(width: 1, height: 34)
+                    infoCell("实时功率", hasParsedRealtime ? "\(abs(rt?.power ?? 0))" : "--",
+                             hasParsedRealtime ? "W" : nil)
                 }
-                .padding(.vertical, 13)
+                .padding(.vertical, 14)
                 .padding(.horizontal, 8)
             }
         }
     }
 
-    private var verticalDivider: some View {
-        Rectangle()
-            .fill(Theme.separator.opacity(0.5))
-            .frame(width: 1, height: 34)
-    }
-
-    private var modeTitle: String {
-        // 充电模式枚举值与文案的对应关系未验证，展示原始值 + 充电/电源区分
-        let setMode = rt?.setMode ?? 0
-        if setMode != 0 { return "电源模式" }
-        return "充电模式 · \(rt?.chargingMode ?? 0)"
-    }
-
-    private func bigMetric(value: String, unit: String, label: String, color: Color) -> some View {
-        VStack(spacing: 3) {
-            HStack(alignment: .firstTextBaseline, spacing: 4) {
-                Text(value)
-                    .font(.system(size: 40, weight: .bold, design: .rounded))
-                    .foregroundStyle(color)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.6)
-                Text(unit)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(Theme.tertiary)
-            }
+    private func heroStatRow(_ label: String, _ icon: String, _ value: String,
+                             _ unit: String, _ color: Color) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: icon)
+                .font(.system(size: 12, weight: .semibold))
+                .foregroundStyle(color)
             Text(label)
                 .font(.system(size: 12))
                 .foregroundStyle(Theme.secondary)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value)
+                    .font(.system(size: 16, weight: .bold, design: .rounded))
+                    .foregroundStyle(color)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+                Text(unit)
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.tertiary)
+            }
         }
-        .frame(maxWidth: .infinity)
     }
 
-    /// 充电机 → 电池能量流示意（充电时闪电流动）
+    /// 充电机 → 电池能量流示意（对齐官方的设备对电池视觉）
     private var flowGraphic: some View {
-        HStack(alignment: .bottom, spacing: 12) {
+        HStack(alignment: .bottom, spacing: 10) {
             VStack(spacing: 5) {
                 ZStack {
                     RoundedRectangle(cornerRadius: 12, style: .continuous)
@@ -242,12 +179,13 @@ struct ChargerDetailView: View {
                         .frame(width: 62, height: 62)
                     Image(systemName: "fanblades.fill")
                         .font(.system(size: 26, weight: .semibold))
-                        .foregroundStyle(charging ? Theme.brand : Theme.secondary)
+                        .foregroundStyle(Theme.secondary)
                 }
                 Text("充电机")
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(Theme.secondary)
             }
+            // 能量流箭头（充电时点亮）
             HStack(spacing: 3) {
                 ForEach(0..<3, id: \.self) { index in
                     Image(systemName: "bolt.fill")
@@ -274,7 +212,7 @@ struct ChargerDetailView: View {
             ZStack(alignment: .bottom) {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .fill(Theme.surfaceAlt)
-                let soc = hasData ? Double(rt?.soc ?? 0) : 0
+                let soc = hasParsedRealtime ? Double(rt?.soc ?? 0) : 0
                 GeometryReader { geo in
                     VStack(spacing: 0) {
                         Spacer(minLength: 0)
@@ -292,13 +230,6 @@ struct ChargerDetailView: View {
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
                     .strokeBorder(Theme.separator.opacity(0.6), lineWidth: 1)
             )
-            .overlay(alignment: .center) {
-                if hasData && (rt?.soc ?? 0) > 0 {
-                    Text("\(rt?.soc ?? 0)%")
-                        .font(.system(size: 11, weight: .bold, design: .rounded))
-                        .foregroundStyle(.white)
-                }
-            }
         }
     }
 
@@ -323,321 +254,19 @@ struct ChargerDetailView: View {
         .frame(maxWidth: .infinity)
     }
 
-    // MARK: - 控制台（func 51 + 权限门禁）
+    // MARK: - 提示消息（状态 chips + 保护位，对齐官方提示消息条）
 
-    private var controlCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) {
-                    Text("控制台")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.label)
-                    Spacer()
-                    Button {
-                        showPassword = true
-                    } label: {
-                        Label("权限 \(auth) 级", systemImage: auth >= 5 ? "lock.open.fill" : "lock.fill")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(auth >= 5 ? Theme.green : Theme.secondary)
-                            .padding(.horizontal, 10)
-                            .padding(.vertical, 6)
-                            .background((auth >= 5 ? Theme.green : Theme.secondary).opacity(0.10), in: Capsule())
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
-                }
-
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    controlButton(.openCharging, icon: "play.fill", color: Theme.green)
-                    controlButton(.closeCharging, icon: "stop.fill", color: Theme.orange)
-                    controlButton(.activeBs, icon: "battery.100.bolt", color: Theme.brand)
-                    controlButton(.faultClear, icon: "wand.and.stars", color: Theme.teal)
-                    controlButton(.saveApplication, icon: "tray.and.arrow.down.fill", color: Theme.indigo)
-                    controlButton(.checkSelf, icon: "stethoscope", color: Theme.brand)
-                    controlButton(.openOutput, icon: "bolt.horizontal.fill", color: Theme.green)
-                    controlButton(.closeOutput, icon: "bolt.horizontal", color: Theme.orange)
-                    controlButton(.restartPower, icon: "arrow.clockwise", color: Theme.red)
-                    controlButton(.restoreFactorySettings, icon: "arrow.uturn.backward", color: Theme.red)
-                }
-
-                Text("按钮上的 🔒 表示当前权限不足（打开/关闭输出需 9 级，保存应用/自检需 5 级，重启/恢复出厂需 3 级），点「权限」卡先校验密码。恢复出厂设置会清空全部参数，慎重。")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
+    private var protectionEntries: [String] {
+        guard let flags = store.latestProtectionFlags, flags != 0 else { return [] }
+        return BMSProtocol.flagNames(flags, table: ChargerHistoryRecord.protectionFlags)
     }
 
-    private func controlButton(_ action: ChargerControlAction, icon: String, color: Color) -> some View {
-        let unlocked = auth >= action.requiredLevel
-        return Button {
-            if action.destructive {
-                confirmAction = action
-            } else {
-                Task { await store.performControl(action) }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: unlocked ? icon : "lock.fill")
-                    .font(.system(size: 12, weight: .bold))
-                Text(action.title)
-                    .font(.system(size: 13, weight: .semibold))
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-            }
-            .frame(maxWidth: .infinity)
-            .frame(height: 40)
-            .foregroundStyle(unlocked ? color : Theme.tertiary)
-            .background((unlocked ? color : Theme.secondary).opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-        }
-        .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
-        .disabled(!connected || !unlocked)
-    }
-
-    // MARK: - 电源模式（setVoltage / setCurrent，func 51 level 5）
-
-    private var powerModeCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack {
-                    Text("电源模式")
-                        .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Theme.label)
-                    Spacer()
-                    if hasData {
-                        Text("当前设定 \(String(format: "%.1f", rt?.value("currentSetVol") ?? 0))V / \(String(format: "%.2f", rt?.value("currentSetCurrent") ?? 0))A")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondary)
-                    }
-                }
-                Text("「充电模式」走充电参数/协议充；「电源模式」直接设定输出电压/电流（func 51 setVoltage/setCurrent，需 5 级权限）。当前模式见 Hero 卡右上角。")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-                HStack(spacing: 8) {
-                    Button {
-                        Task { await store.setPowerOutput(voltage: rt?.requestVoltage, current: nil) }
-                    } label: {
-                        Label("应用请求电压", systemImage: "arrow.down.circle")
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 38)
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
-                    .disabled(!connected || auth < 5)
-
-                    Button {
-                        Task { await store.setPowerOutput(voltage: nil, current: rt?.requestCurrent) }
-                    } label: {
-                        Label("应用请求电流", systemImage: "arrow.down.circle")
-                            .font(.system(size: 13, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 38)
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
-                    .disabled(!connected || auth < 5)
-                }
-                if hasData {
-                    HStack(spacing: 0) {
-                        infoCell("请求电压", String(format: "%.1f", rt?.requestVoltage ?? 0), "V")
-                        verticalDivider
-                        infoCell("请求电流", String(format: "%.2f", rt?.requestCurrent ?? 0), "A")
-                        verticalDivider
-                        infoCell("设定功率", "\(Int(rt?.setPower ?? 0))", "W")
-                    }
-                }
-            }
-        }
-    }
-
-    // MARK: - 输入侧
-
-    /// 输入侧小磁贴：图标 + 标题 + 数值/单位
-    private func metricTile(_ title: String, _ value: String, _ unit: String,
-                            icon: String, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
-                Image(systemName: icon)
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(color.opacity(0.85))
-                Text(title)
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.secondary)
-                    .lineLimit(1)
-            }
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value)
-                    .font(.system(size: 15, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.label)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
-                if !unit.isEmpty {
-                    Text(unit)
-                        .font(.system(size: 10))
-                        .foregroundStyle(Theme.tertiary)
-                }
-            }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(10)
-        .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
-    }
-
-    private var inputCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("输入侧")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.label)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 8) {
-                    metricTile("输入电压", hasData ? String(format: "%.1f", rt?.inputVoltage ?? 0) : "--", "V", icon: "bolt.fill", color: Theme.brand)
-                    metricTile("输入电流", hasData ? String(format: "%.2f", rt?.inputCurrent ?? 0) : "--", "A", icon: "arrow.triangle.swap", color: Color(hex: 0x0EA5E9))
-                    metricTile("输入功率", hasData ? "\(Int(rt?.inputPower ?? 0))" : "--", "W", icon: "gauge", color: Theme.orange)
-                    metricTile("输入频率", hasData ? String(format: "%.1f", rt?.value("inputFrequencyRead") ?? 0) : "--", "Hz", icon: "waveform", color: Theme.indigo)
-                    metricTile("功率因素", hasData ? String(format: "%.2f", rt?.value("powerFactorRead") ?? 0) : "--", "PF", icon: "percent", color: Theme.teal)
-                    metricTile("母线电压", hasData ? String(format: "%.1f", rt?.busVoltage ?? 0) : "--", "V", icon: "cable.connector", color: Theme.brand)
-                    metricTile("工作效率", hasData ? "\(Int(rt?.value("workingEfficiencyRead") ?? 0))" : "--", "%", icon: "chart.line.uptrend.xyaxis", color: Theme.green)
-                    metricTile("风扇转速", hasData ? "\(Int(rt?.value("fanSpeedRead") ?? 0))" : "--", "RPM", icon: "fanblades", color: Theme.secondary)
-                    metricTile("LLC频率", hasData ? String(format: "%.1f", rt?.value("llcFrequencyRead") ?? 0) : "--", "KHz", icon: "waveform.path.ecg", color: Theme.indigo)
-                }
-            }
-        }
-    }
-
-    // MARK: - 温度
-
-    private var temperatureCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("温度")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.label)
-                LazyVGrid(columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)], spacing: 10) {
-                    tempCell("环境", hasData ? rt?.value("ambientTemperatureRead") : nil)
-                    tempCell("外壳", hasData ? rt?.value("shellTemperatureRead") : nil)
-                    tempCell("变压器", hasData ? rt?.value("transformerTemperatureRead") : nil)
-                    tempCell("LLC MOS", hasData ? rt?.value("llcmosTemperatureRead") : nil)
-                    tempCell("PFC MOS", hasData ? rt?.value("pfcmosTemperatureRead") : nil)
-                    tempCell("整流桥", hasData ? rt?.value("rectifierBridgeTemperatureRead") : nil)
-                    tempCell("电池", hasData ? rt?.value("batteryTemperatureRead") : nil)
-                }
-            }
-        }
-    }
-
-    private func tempCell(_ label: String, _ value: Double?) -> some View {
-        let warm = (value ?? 0) > 60
-        return VStack(spacing: 4) {
-            Image(systemName: "thermometer.medium")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(warm ? Theme.red : Theme.orange)
-            HStack(alignment: .firstTextBaseline, spacing: 2) {
-                Text(value.map { String(format: "%.0f", $0) } ?? "--")
-                    .font(.system(size: 17, weight: .bold, design: .rounded))
-                    .foregroundStyle(Theme.label)
-                    .monospacedDigit()
-                if value != nil {
-                    Text("℃")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.tertiary)
-                }
-            }
-            Text(label)
-                .font(.system(size: 11))
-                .foregroundStyle(Theme.secondary)
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, 8)
-        .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-    }
-
-    // MARK: - 充电统计
-
-    private var statsCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("充电统计")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.label)
-                HStack(spacing: 0) {
-                    statCell("本次充电", hasData ? formatMinutes(rt?.value("thisChargingTimeRead") ?? 0) : "--",
-                             hasData ? String(format: "%.2f", rt?.value("thisChargingCapacityRead") ?? 0) : "--", "Ah")
-                    verticalDivider
-                    statCell("累计充电", hasData ? formatMinutes(rt?.value("cumulativeChargingTimeRead") ?? 0) : "--",
-                             hasData ? String(format: "%.1f", rt?.value("cumulativeChargingCapacityRead") ?? 0) : "--", "Ah")
-                    verticalDivider
-                    statCell("累计工作", hasData ? formatMinutes(rt?.value("cumulativeWorkingTimeRead") ?? 0) : "--", nil, nil)
-                }
-                if hasData {
-                    let highest = rt?.value("batteryHighestCellRead") ?? 0
-                    let lowest = rt?.value("batteryLowestCellRead") ?? 0
-                    HStack(spacing: 6) {
-                        Image(systemName: "battery.100")
-                            .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(Theme.secondary)
-                        Text("电池串数 \(Int(rt?.value("baterryNumRead") ?? 0)) · 单体 \(String(format: "%.3f", rt?.value("maxVoltageRead") ?? 0))/\(String(format: "%.3f", rt?.value("minVoltageRead") ?? 0))V · 最高/最低单体 \(Int(highest))/\(Int(lowest))")
-                            .font(.system(size: 12))
-                            .foregroundStyle(Theme.secondary)
-                        Spacer()
-                    }
-                }
-            }
-        }
-    }
-
-    private func statCell(_ label: String, _ time: String, _ capacity: String?, _ unit: String?) -> some View {
-        VStack(spacing: 4) {
-            Text(label)
-                .font(.system(size: 12))
-                .foregroundStyle(Theme.secondary)
-            Text(time)
-                .font(.system(size: 15, weight: .bold, design: .rounded))
-                .foregroundStyle(Theme.label)
-                .monospacedDigit()
-            if let capacity {
-                HStack(alignment: .firstTextBaseline, spacing: 2) {
-                    Text(capacity)
-                        .font(.system(size: 13, weight: .semibold, design: .rounded))
-                        .foregroundStyle(Theme.secondary)
-                    if let unit {
-                        Text(unit)
-                            .font(.system(size: 11))
-                            .foregroundStyle(Theme.tertiary)
-                    }
-                }
-            }
-        }
-        .frame(maxWidth: .infinity)
-    }
-
-    /// 秒 → "1h 23m" / "45m"
-    private func formatMinutes(_ seconds: Double) -> String {
-        let total = Int(seconds)
-        if total <= 0 { return "--" }
-        if total < 60 { return "\(total)s" }
-        let hours = total / 3600
-        let minutes = (total % 3600) / 60
-        if hours > 0 { return "\(hours)h \(minutes)m" }
-        return "\(minutes)m"
-    }
-
-    /// 分钟（协议表 chargeTimeRead 单位 = min）→ "1h 23m" / "45m"
-    private func formatRemain(_ minutes: Double) -> String {
-        let total = Int(minutes)
-        if total <= 0 { return "--" }
-        let hours = total / 60
-        let mins = total % 60
-        if hours > 0 { return "\(hours)h \(mins)m" }
-        return "\(mins)m"
-    }
-
-    // MARK: - 提示消息（提示位 + 保护位）
-
+    /// 状态 chips：连接 / 充电 / 数据解析（保护位单独展示）
     private var statusChips: [(String, Color)] {
         [
             (connected ? "已连接" : "未连接", connected ? Theme.green : Theme.secondary),
-            (charging ? "充电中" : (hasData ? "待机" : "等待数据"), charging ? Theme.green : Theme.secondary),
-            (hasData ? "解析正常" : "仅原始帧", hasData ? Theme.brand : Theme.orange),
+            (charging ? "充电中" : "待机", charging ? Theme.green : Theme.secondary),
+            (hasParsedRealtime ? "数据解析正常" : "仅原始帧", hasParsedRealtime ? Theme.brand : Theme.orange),
         ]
     }
 
@@ -659,19 +288,23 @@ struct ChargerDetailView: View {
                     }
                 }
 
-                // 提示标识位（充电过程提示：复充中/小于停止电流/充电线断开…）
-                let prompts = rt?.promptNames ?? []
-                ForEach(prompts, id: \.self) { name in
-                    flagRow(name, icon: "info.circle.fill", color: Theme.orange)
-                }
-
-                // 保护表示位
-                let entries = rt?.protectionNames ?? []
-                ForEach(entries, id: \.self) { name in
-                    flagRow(name, icon: "exclamationmark.triangle.fill", color: Theme.red)
-                }
-
-                if (rt?.protectFlags ?? 0) == 0 && connected && hasData {
+                let entries = protectionEntries
+                if !entries.isEmpty {
+                    ForEach(entries, id: \.self) { name in
+                        HStack(spacing: 8) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.red)
+                            Text(name)
+                                .font(.system(size: 13, weight: .bold))
+                                .foregroundStyle(Theme.red)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 9)
+                        .background(Theme.red.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                } else if connected {
                     HStack(spacing: 8) {
                         Image(systemName: "checkmark.shield.fill")
                             .font(.system(size: 13, weight: .semibold))
@@ -689,19 +322,41 @@ struct ChargerDetailView: View {
         }
     }
 
-    private func flagRow(_ name: String, icon: String, color: Color) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(color)
-            Text(name)
-                .font(.system(size: 13, weight: .bold))
-                .foregroundStyle(color)
-            Spacer(minLength: 0)
+    // MARK: - 温度（对齐官方温度行；MOS/电芯来自 0x11 兼容布局）
+
+    private var temperatureCard: some View {
+        AppleCard(padding: 14) {
+            HStack(spacing: 0) {
+                tempCell("MOS 温度", hasParsedRealtime ? Double(rt?.mosTemperature ?? 0) : nil)
+                Rectangle()
+                    .fill(Theme.separator.opacity(0.5))
+                    .frame(width: 1, height: 44)
+                tempCell("电芯温度", hasParsedRealtime ? Double(rt?.cellTemperature ?? 0) : nil)
+            }
         }
-        .padding(.horizontal, 12)
-        .padding(.vertical, 9)
-        .background(color.opacity(0.12), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    private func tempCell(_ label: String, _ value: Double?) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: "thermometer.medium")
+                .font(.system(size: 15, weight: .semibold))
+                .foregroundStyle(Theme.orange)
+            HStack(alignment: .firstTextBaseline, spacing: 2) {
+                Text(value.map { String(format: "%.1f", $0) } ?? "--")
+                    .font(.system(size: 18, weight: .bold, design: .rounded))
+                    .foregroundStyle(Theme.label)
+                    .monospacedDigit()
+                if value != nil {
+                    Text("℃")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.tertiary)
+                }
+            }
+            Text(label)
+                .font(.system(size: 12))
+                .foregroundStyle(Theme.secondary)
+        }
+        .frame(maxWidth: .infinity)
     }
 
     // MARK: - 历史日志
@@ -729,7 +384,7 @@ struct ChargerDetailView: View {
 
                 if store.historyRecords.isEmpty {
                     Text(connected
-                         ? "读取充电机历史监控数据（输入/输出电压电流、保护记录、阶段变化，func 03）"
+                         ? "读取充电机历史监控数据（输入/输出电压电流、保护记录、阶段变化）"
                          : "连接充电机后读取历史日志")
                         .font(Theme.footnote)
                         .foregroundStyle(Theme.secondary)
@@ -809,302 +464,6 @@ struct ChargerDetailView: View {
         }
     }
 
-    // MARK: - 参数编辑弹窗（电源参数 + 盲充组，func 22 写入）
-
-    @State private var draftPower: [String: String] = [:]
-    @State private var draftStages: [Int: [String: String]] = [:]
-    @State private var draftMode = ""
-    @State private var draftSetting = ""
-    @State private var activeStage = 1
-
-    private var paramsSheet: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
-                    readParamsCard
-                    powerParamsCard
-                    modeCard
-                    stageParamsCard
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-            }
-            .background(Theme.groupedBackground)
-            .navigationTitle("充电参数")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("完成") { showParams = false } }
-            }
-        }
-    }
-
-    private var readParamsCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack {
-                    Text("读取")
-                        .font(Theme.headline)
-                        .foregroundStyle(Theme.label)
-                    Spacer()
-                    if store.isReadingSettings {
-                        ProgressView()
-                            .controlSize(.small)
-                    }
-                }
-                Button {
-                    Task { await store.readSettings() }
-                } label: {
-                    Label("读取电源参数 + 充电参数", systemImage: "arrow.down.circle")
-                        .font(.system(size: 14, weight: .semibold))
-                        .frame(maxWidth: .infinity)
-                        .frame(height: 42)
-                        .foregroundStyle(Theme.brand)
-                        .background(Theme.brand.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
-                }
-                .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
-                .disabled(!connected || store.isReadingSettings)
-                Text("写入走 func 22（写后自动回读刷新）；数值超范围设备会回错误码（02/03）。输出电压/限流等寄存器需要 9 级权限，模式/三段五段需要 5 级。")
-                    .font(Theme.caption)
-                    .foregroundStyle(Theme.tertiary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }
-        }
-    }
-
-    private var powerParamsCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("电源参数")
-                    .font(Theme.headline)
-                    .foregroundStyle(Theme.label)
-                if let settings = store.powerSettings {
-                    ForEach(ChargerRealtimeTable.powerParams, id: \.key) { def in
-                        paramRow(def: def,
-                                 storeValue: settings.values[def.key],
-                                 text: bindingFor(key: def.key, in: $draftPower, initial: settings.values[def.key]),
-                                 onWrite: { value in
-                                     Task { await store.writeParameter(def, value: value, name: def.name) }
-                                 })
-                    }
-                } else {
-                    emptyHint("点上方「读取」拉取电源参数（func 02，26 字节）")
-                }
-            }
-        }
-    }
-
-    private var modeCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("工作模式 / 充电设置")
-                    .font(Theme.headline)
-                    .foregroundStyle(Theme.label)
-                if store.stageSettings != nil {
-                    paramRow(label: "充电模式（原始值）", unit: "", storeValue: store.stageSettings?.groups[-1]?["chargingMode"],
-                             text: $draftMode, onWrite: { value in
-                                 Task {
-                                     await store.writeParameter(ChargerRealtimeTable.chargingModeDef, value: value, name: "充电模式")
-                                 }
-                             })
-                    paramRow(label: "充电设置（三段/五段原始值）", unit: "", storeValue: store.stageSettings?.groups[-1]?["chargingSetting"],
-                             text: $draftSetting, onWrite: { value in
-                                 Task {
-                                     await store.writeParameter(ChargerRealtimeTable.chargingSettingDef, value: value, name: "充电设置")
-                                 }
-                             })
-                    Text("充电模式/充电设置的枚举值与文案对应关系未验证（官方文案含：盲充 1-3、通讯、蓝牙单体、CAN、485；五段式/快速充电三段式），先按原始值读写，联调确认后出选项。")
-                        .font(Theme.caption)
-                        .foregroundStyle(Theme.tertiary)
-                        .fixedSize(horizontal: false, vertical: true)
-                } else {
-                    emptyHint("读取充电参数后可修改充电模式 / 充电设置（func 22，需 5 级权限）")
-                }
-            }
-        }
-    }
-
-    private var stageParamsCard: some View {
-        AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("充电阶段参数")
-                    .font(Theme.headline)
-                    .foregroundStyle(Theme.label)
-                Picker("参数组", selection: $activeStage) {
-                    Text("盲充 1").tag(1)
-                    Text("盲充 2").tag(2)
-                    Text("盲充 3").tag(3)
-                    Text("单体").tag(4)
-                }
-                .pickerStyle(.segmented)
-
-                let group = ChargerStageParamGroup.all.first { $0.index == activeStage }
-                if let group, let values = store.stageSettings?.groups[activeStage] {
-                    ForEach(group.defs, id: \.key) { def in
-                        paramRow(def: def,
-                                 storeValue: values[def.key],
-                                 text: bindingForStage(group: activeStage, key: def.key, initial: values[def.key]),
-                                 onWrite: { value in
-                                     Task { await store.writeParameter(def, value: value, name: def.name) }
-                                 })
-                    }
-                } else if group != nil {
-                    emptyHint("点上方「读取」拉取充电参数（func 02，112 字节）")
-                }
-            }
-        }
-    }
-
-    private func emptyHint(_ text: String) -> some View {
-        Text(text)
-            .font(Theme.caption)
-            .foregroundStyle(Theme.tertiary)
-            .frame(maxWidth: .infinity, minHeight: 40)
-    }
-
-    /// 电源参数草稿绑定（首次进入时以设备当前值占位）
-    private func bindingFor(key: String, in dict: Binding<[String: String]>, initial: Double?) -> Binding<String> {
-        Binding(
-            get: {
-                if let existing = dict.wrappedValue[key] { return existing }
-                return initial.map { trimNumber($0) } ?? ""
-            },
-            set: { dict.wrappedValue[key] = $0 }
-        )
-    }
-
-    private func bindingForStage(group: Int, key: String, initial: Double?) -> Binding<String> {
-        Binding(
-            get: {
-                if let existing = draftStages[group]?[key] { return existing }
-                return initial.map { trimNumber($0) } ?? ""
-            },
-            set: {
-                var dict = draftStages[group] ?? [:]
-                dict[key] = $0
-                draftStages[group] = dict
-            }
-        )
-    }
-
-    private func trimNumber(_ value: Double) -> String {
-        if abs(value.rounded()) - abs(value) < 0.0001 { return String(Int(value)) }
-        return String(format: "%.2f", value)
-    }
-
-    /// 参数行：名称 + 当前值占位 + 输入框 + 写入按钮
-    @ViewBuilder
-    private func paramRow(def: ChargerRegDef, storeValue: Double?, text: Binding<String>, onWrite: @escaping (Double) -> Void) -> some View {
-        paramRow(label: def.name, unit: def.unit, storeValue: storeValue, text: text, onWrite: onWrite)
-    }
-
-    @ViewBuilder
-    private func paramRow(label: String, unit: String, storeValue: Double?, text: Binding<String>, onWrite: @escaping (Double) -> Void) -> some View {
-        let parsedValue = Double(text.wrappedValue.replacingOccurrences(of: " ", with: ""))
-        HStack(spacing: 8) {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(label)
-                    .font(.system(size: 13, weight: .medium))
-                    .foregroundStyle(Theme.label)
-                if let storeValue {
-                    Text("当前 \(trimNumber(storeValue))\(unit.isEmpty ? "" : " \(unit)")")
-                        .font(.system(size: 11))
-                        .foregroundStyle(Theme.tertiary)
-                }
-            }
-            Spacer(minLength: 4)
-            TextField("--", text: text)
-                .font(.system(size: 14, design: .rounded))
-                .keyboardType(.decimalPad)
-                .multilineTextAlignment(.trailing)
-                .frame(width: 84)
-                .padding(.horizontal, 10)
-                .padding(.vertical, 7)
-                .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            Button {
-                if let value = parsedValue { onWrite(value) }
-            } label: {
-                Image(systemName: "paperplane.fill")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
-                    .frame(width: 34, height: 34)
-                    .background(parsedValue != nil ? Theme.brand : Theme.secondary.opacity(0.5), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            }
-            .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
-            .disabled(parsedValue == nil || !connected)
-        }
-        .padding(.vertical, 2)
-    }
-
-    // MARK: - 密码校验弹窗（func 23）
-
-    @State private var passwordLevel = 1
-    @State private var passwordText = ""
-
-    private var passwordSheet: some View {
-        NavigationStack {
-            VStack(alignment: .leading, spacing: 16) {
-                AppleCard(padding: 14) {
-                    VStack(alignment: .leading, spacing: 12) {
-                        Text("密码权限校验")
-                            .font(Theme.headline)
-                            .foregroundStyle(Theme.label)
-                        Text("等级越高可操作的项目越多：控制类 1 级、重启/恢复出厂 3 级、模式与电源设定 5 级、输出开关/输出电压等 9 级。1~4 级密码 8 位，5/9 级密码 12 位。")
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.tertiary)
-                            .fixedSize(horizontal: false, vertical: true)
-                        Picker("等级", selection: $passwordLevel) {
-                            Text("1").tag(1)
-                            Text("2").tag(2)
-                            Text("3").tag(3)
-                            Text("4").tag(4)
-                            Text("5").tag(5)
-                            Text("9").tag(9)
-                        }
-                        .pickerStyle(.segmented)
-                        SecureField(passwordLevel >= 5 ? "12 位密码" : "8 位密码", text: $passwordText)
-                            .font(.system(size: 16, design: .monospaced))
-                            .textInputAutocapitalization(.characters)
-                            .autocorrectionDisabled()
-                            .padding(12)
-                            .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                        if let error = store.authError {
-                            Text(error)
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.red)
-                        }
-                        Button {
-                            Task {
-                                await store.authenticate(level: passwordLevel, password: passwordText)
-                            }
-                        } label: {
-                            Label("校验密码", systemImage: "checkmark.seal.fill")
-                                .font(.system(size: 15, weight: .semibold))
-                                .frame(maxWidth: .infinity)
-                                .frame(height: 44)
-                                .foregroundStyle(.white)
-                                .background(Theme.brand, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
-                        }
-                        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
-                        .disabled(passwordText.isEmpty || !connected)
-                        Text("密码仅本次会话使用，不会保存到设备外。校验通过后当前权限等级随实时帧刷新。")
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.tertiary)
-                    }
-                }
-                Spacer()
-            }
-            .padding(.horizontal, 20)
-            .padding(.top, 12)
-            .background(Theme.groupedBackground)
-            .navigationTitle("权限")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("完成") { showPassword = false } }
-            }
-        }
-        .presentationDetents([.medium, .large])
-    }
-
     // MARK: - 诊断弹窗（含自定义帧调试）
 
     private var diagnosticsSheet: some View {
@@ -1121,7 +480,7 @@ struct ChargerDetailView: View {
                                 columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
                                 spacing: 8
                             ) {
-                                StatusTile(icon: "cpu", title: "协议", value: "蚂蚁 3.0.2")
+                                StatusTile(icon: "cpu", title: "协议", value: "蚂蚁新协议引擎")
                                 StatusTile(icon: "number", title: "通讯地址",
                                            value: String(format: "0x%02X", store.address))
                                 StatusTile(icon: "timer", title: "轮询间隔",
@@ -1129,8 +488,6 @@ struct ChargerDetailView: View {
                                 StatusTile(icon: "arrow.clockwise.circle.fill", title: "轮询",
                                            value: store.isPolling ? "进行中" : "已暂停",
                                            valueColor: store.isPolling ? Theme.green : Theme.secondary)
-                                StatusTile(icon: "lock.shield", title: "权限", value: "\(store.currentAuth) 级")
-                                StatusTile(icon: "arrow.triangle.branch", title: "最近应答", value: store.lastAck.isEmpty ? "--" : store.lastAck)
                             }
                         }
                     }
@@ -1151,7 +508,7 @@ struct ChargerDetailView: View {
 
                     AppleCard(padding: 14) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("原始数据（0x11 实时块）")
+                            Text("原始数据")
                                 .font(Theme.headline)
                                 .foregroundStyle(Theme.label)
                             Text(rt?.rawHex.isEmpty == false ? (rt?.rawHex ?? "") : "暂无数据")
@@ -1188,7 +545,7 @@ struct ChargerDetailView: View {
         }
     }
 
-    /// 自定义帧调试：FUNC / 寄存器 / 数据
+    /// 自定义帧调试：FUNC / 寄存器 / 数据，联调补寄存器表用
     private var customCommandCard: some View {
         AppleCard(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
@@ -1212,7 +569,7 @@ struct ChargerDetailView: View {
                 }
                 .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
                 .disabled(!connected)
-                Text("帧格式自动按协议 3.0.2 组包（CRC 小端 / 寄存器小端 / 帧头 7E+\(String(format: "%02X", store.address)) / 帧尾 AA55）。读帧数据留空时 LEN=0x94。")
+                Text("帧格式自动按新协议引擎组包（CRC 小端 / 寄存器小端 / 帧头 7E+通讯地址 / 帧尾 AA55）。读帧数据留空时 LEN=0xF5。")
                     .font(Theme.caption)
                     .foregroundStyle(Theme.tertiary)
                     .fixedSize(horizontal: false, vertical: true)
@@ -1273,13 +630,13 @@ struct ChargerDetailView: View {
                             Text("通讯地址")
                                 .font(Theme.headline)
                                 .foregroundStyle(Theme.label)
-                            TextField("默认 0xC1，可填自定义地址", text: $store.customAddressHex)
+                            TextField("默认 0xA1，可填自定义地址（如 C1）", text: $store.customAddressHex)
                                 .font(.system(size: 14, design: .monospaced))
                                 .autocorrectionDisabled()
                                 .textInputAutocapitalization(.characters)
                                 .padding(10)
                                 .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                            Text("帧头第二字节：协议表 packetConfig 为 7EC1，默认 C1（7E C1 …）。设备设置过自定义通讯地址时填新地址。")
+                            Text("帧头第二字节：默认 A1（7E A1 …）。设备设置过自定义通讯地址时填新地址（帧头变为 7E xx …）。")
                                 .font(Theme.caption)
                                 .foregroundStyle(Theme.tertiary)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -1290,7 +647,7 @@ struct ChargerDetailView: View {
                 .padding(.vertical, 12)
             }
             .background(Theme.groupedBackground)
-            .navigationTitle("充电机设置")
+            .navigationTitle("充电器设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("完成") { showSettings = false } }

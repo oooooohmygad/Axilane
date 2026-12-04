@@ -5,10 +5,6 @@ struct BatteryInfo: Identifiable, Hashable {
     let id: String
     let name: String
     let level: Int
-    /// 接口明确给出了 SOC 字段（含真实 0%）时为 true；
-    /// false = 响应里根本没有 soc，0 只是"无数据"的默认值。
-    /// 电量 0% 必须能真实上屏，不能被当成缺数据回退旧值（曾导致 0 电显示 100%）。
-    let levelKnown: Bool
     let voltage: Double
     let temperature: Double
     let current: Double?
@@ -79,8 +75,7 @@ struct BatteryInfo: Identifiable, Hashable {
         BatteryInfo(
             id: other.detailId != nil ? other.id : (detailId != nil ? id : other.id),
             name: Self.pickName(other.name, name),
-            level: other.levelKnown ? other.level : level,
-            levelKnown: other.levelKnown || levelKnown,
+            level: other.level > 0 ? other.level : level,
             voltage: other.voltage > 0 ? other.voltage : voltage,
             temperature: other.temperature != 0 ? other.temperature : temperature,
             current: other.current ?? current,
@@ -136,8 +131,7 @@ struct BatteryInfo: Identifiable, Hashable {
         BatteryInfo(
             id: id,
             name: name,
-            level: levelKnown ? level : top.level,
-            levelKnown: levelKnown || top.levelKnown,
+            level: level > 0 ? level : top.level,
             voltage: voltage > 0 ? voltage : top.voltage,
             temperature: temperature != 0 ? temperature : top.temperature,
             current: top.current ?? current,
@@ -172,7 +166,6 @@ struct BatteryInfo: Identifiable, Hashable {
             id: "vehicle-\(vehicle.vinNo)",
             name: "动力电池",
             level: vehicle.soc,
-            levelKnown: vehicle.socKnown,
             voltage: scaledVolts(vehicle.voltage ?? 0),
             temperature: vehicle.temperature ?? 0,
             current: nil,
@@ -203,12 +196,9 @@ struct BatteryInfo: Identifiable, Hashable {
     }
 
     private static func make(_ json: [String: Any], index: Int) -> BatteryInfo? {
-        // optionalInt 区分「字段缺失(nil)」与「真实 0」：电量 0% 是合法读数，不能当缺数据
-        let levelRaw = optionalInt(JSONDig.first(json, keys: [
+        let level = intValue(JSONDig.first(json, keys: [
             "bmssoc", "batterySoc", "soc", "BmsSoc"
         ]))
-        let levelKnown = levelRaw != nil
-        let level = levelRaw ?? 0
         let grade = intValue(JSONDig.first(json, keys: ["batteryLevel"]))
         let voltage = scaledVolts(doubleValue(JSONDig.first(json, keys: [
             "bmsVoltage", "batteryVoltage", "voltage", "totalVoltage", "packVoltage"
@@ -264,9 +254,7 @@ struct BatteryInfo: Identifiable, Hashable {
         let parsedState = stateText(rawState, powerState: powerState)
         let charging = chargeRaw.map { $0 == 1 } ?? (parsedState == "充电中")
         let online = optionalOnline(JSONDig.first(json, keys: ["onlineStatus", "isOnline", "online"]))
-        // 显式 0 优先于 batteryLevel 兜底；两者都缺才是真的无数据
-        let soc = levelRaw ?? grade
-        let socKnown = levelKnown || grade > 0
+        let soc = level > 0 ? level : grade
 
         let typeName = type ?? ""
         let batteryName = name ?? ""
@@ -288,7 +276,6 @@ struct BatteryInfo: Identifiable, Hashable {
             id: batteryName.isEmpty ? "battery-\(index)" : "\(batteryName)-\(index)",
             name: batteryName.isEmpty ? "动力电池" : batteryName,
             level: max(0, min(100, soc)),
-            levelKnown: socKnown,
             voltage: voltage,
             temperature: temp,
             current: current,
@@ -321,7 +308,7 @@ struct BatteryInfo: Identifiable, Hashable {
         )
     }
 
-    /// >300 视为 0.1V 刻度（724 → 72.4V）
+    /// >300 视为 0.1V 刻度（724 → 72.4V），对齐小程序 voltScale
     private static func scaledVolts(_ raw: Double) -> Double {
         guard raw > 0 else { return 0 }
         return raw > 300 ? (raw / 10) : raw

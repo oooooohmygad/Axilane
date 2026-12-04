@@ -2,7 +2,6 @@ import SwiftUI
 
 /// 免责声明展示页：登录页与「我的」页均可打开。
 /// 内容与仓库根目录 DISCLAIMER.md 保持一致，改声明时两边同步。
-/// 版式：全文一体（单卡承载，章节间只用细分隔线），不再一章一块卡片。
 struct DisclaimerSheet: View {
     @Environment(\.dismiss) private var dismiss
 
@@ -14,21 +13,17 @@ struct DisclaimerSheet: View {
         ) {
             ScrollView(showsIndicators: false) {
                 VStack(alignment: .leading, spacing: 12) {
-                    AppleCard(padding: EdgeInsets(top: 16, leading: 16, bottom: 16, trailing: 16)) {
-                        VStack(alignment: .leading, spacing: 0) {
-                            introBlock
-                            ForEach(DisclaimerContent.sections) { section in
-                                HairLine()
-                                    .padding(.vertical, 14)
-                                sectionBlock(section)
-                            }
-                        }
+                    introCard
+
+                    ForEach(DisclaimerContent.sections) { section in
+                        sectionCard(section)
                     }
 
-                    Text("最后更新：2026-12-03")
+                    Text("最后更新：2026-12-02")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.tertiary)
                         .frame(maxWidth: .infinity)
+                        .padding(.top, 2)
                 }
                 .padding(.horizontal, Theme.page)
                 .padding(.top, 4)
@@ -38,37 +33,40 @@ struct DisclaimerSheet: View {
         .sheetChrome(detents: [.large])
     }
 
-    // MARK: - 一体化内容块
+    // MARK: - 卡片
 
-    private var introBlock: some View {
-        HStack(alignment: .top, spacing: 10) {
-            Image(systemName: "book.pages.fill")
-                .font(.system(size: 15, weight: .medium))
-                .foregroundStyle(Theme.brand)
-                .padding(.top, 2)
-            markdownText(DisclaimerContent.intro)
-                .font(.system(size: 13))
-                .foregroundStyle(Theme.label)
-                .fixedSize(horizontal: false, vertical: true)
+    private var introCard: some View {
+        AppleCard {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "book.pages.fill")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(Theme.brand)
+                    .padding(.top, 2)
+                markdownText(DisclaimerContent.intro)
+                    .font(.system(size: 13))
+                    .foregroundStyle(Theme.label)
+            }
         }
     }
 
-    private func sectionBlock(_ section: DisclaimerContent.Section) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 6) {
-                Image(systemName: section.highlight ? "exclamationmark.shield.fill" : "checkmark.shield")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(section.highlight ? Theme.orange : Theme.brand)
-                Text(section.title)
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(section.highlight ? Theme.orange : Theme.label)
-            }
+    private func sectionCard(_ section: DisclaimerContent.Section) -> some View {
+        AppleCard {
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: section.highlight ? "exclamationmark.shield.fill" : "checkmark.shield")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(section.highlight ? Theme.orange : Theme.brand)
+                    Text(section.title)
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(section.highlight ? Theme.orange : Theme.label)
+                }
 
-            ForEach(section.lines, id: \.self) { line in
-                markdownText(line)
-                    .font(.system(size: 12.5))
-                    .foregroundStyle(Theme.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+                ForEach(section.lines, id: \.self) { line in
+                    markdownText(line)
+                        .font(.system(size: 12.5))
+                        .foregroundStyle(Theme.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
         }
     }
@@ -108,7 +106,16 @@ private enum DisclaimerContent {
             ]
         ),
         Section(
-            title: "二、账号与封号风险（重点）",
+            title: "二、非官方接口与功能风险",
+            highlight: false,
+            lines: [
+                "1. 本应用的登录、签到、积分、社区任务、车辆状态、投屏、蓝牙等能力，均基于**公开渠道可观测的接口与协议**自行实现，并非官方开放 API。",
+                "2. 上述接口与协议**随时可能变更、加固或关闭**，由此导致的功能失效、数据异常等，本项目不承担责任，也不承诺持续维护。",
+                "3. 自动签到、社区任务等自动化能力**仅用于个人学习研究协议原理**，请勿用于任何批量、商用或破坏平台秩序的场景。"
+            ]
+        ),
+        Section(
+            title: "三、账号与封号风险（重点）",
             highlight: true,
             lines: [
                 "1. 使用本应用需要登录您本人的官方账号。**通过非官方方式访问官方服务，存在被平台风控、限制功能、清除积分、奖励失效乃至封禁账号的潜在风险。**",
@@ -117,7 +124,7 @@ private enum DisclaimerContent {
             ]
         ),
         Section(
-            title: "三、不提供任何担保",
+            title: "四、不提供任何担保",
             highlight: false,
             lines: [
                 "1. 本应用按\"现状\"提供，**不作任何明示或默示的担保**，包括但不限于可用性、准确性、稳定性、适销性及不侵权担保。",
@@ -125,7 +132,7 @@ private enum DisclaimerContent {
             ]
         ),
         Section(
-            title: "四、数据与隐私",
+            title: "五、数据与隐私",
             highlight: false,
             lines: [
                 "1. 本项目不设自有服务器。登录凭据与个人数据仅保存在您本人设备的本地（Keychain / UserDefaults / App Group），**不会上传至开发者或任何第三方**。",
@@ -133,7 +140,7 @@ private enum DisclaimerContent {
             ]
         ),
         Section(
-            title: "五、使用规范",
+            title: "六、使用规范",
             highlight: false,
             lines: [
                 "1. 本应用仅供个人学习交流，**禁止用于商业用途，禁止二次分发牟利**。",
@@ -142,14 +149,14 @@ private enum DisclaimerContent {
             ]
         ),
         Section(
-            title: "六、侵权处理",
+            title: "七、侵权处理",
             highlight: false,
             lines: [
                 "本项目尊重官方的知识产权。若官方认为本项目的某些实现侵犯其权益，请通过仓库 Issue 或其他渠道联系，**核实后将第一时间下线相关功能或删除本项目**。"
             ]
         ),
         Section(
-            title: "七、其他",
+            title: "八、其他",
             highlight: false,
             lines: [
                 "1. 本声明未尽事宜，参照中华人民共和国相关法律法规执行。",

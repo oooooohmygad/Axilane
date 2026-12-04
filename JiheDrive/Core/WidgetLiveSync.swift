@@ -1,7 +1,7 @@
 import Foundation
 import WidgetKit
 
-/// 小组件与 App 共用的云端刷新。
+/// 小组件与 App 共用的云端刷新（对齐 Scriptable 闸门）。
 /// 常更新：车辆 / 电量 / 骑行 / 胎压 / 积分，写入 App Group。
 /// 一天一次：签到、社区；未到盲盒日完全不打盲盒接口。
 enum WidgetLiveSync {
@@ -50,8 +50,6 @@ enum WidgetLiveSync {
             snap.soc = stored?.soc
                 ?? (sameExisting ? existing?.vehicle?.soc : nil)
                 ?? 0
-            snap.socKnown = (stored?.socKnown ?? false)
-                || (sameExisting ? (existing?.vehicle?.socKnown ?? false) : false)
             snap.rangeKm = stored?.rangeKm
                 ?? (sameExisting ? existing?.vehicle?.rangeKm : nil)
                 ?? 0
@@ -94,7 +92,7 @@ enum WidgetLiveSync {
         var vehicle: Vehicle?
         let tire: TireReading?
         let ride: RideTrackService.RideExtra?
-        let battery: (soc: Int, socKnown: Bool, range: Int, charging: Bool, seat: SeatState?)?
+        let battery: (soc: Int, range: Int, charging: Bool, seat: SeatState?)?
         if mode == .reuse, let existingVehicle = existing?.vehicle,
            wantedVin == nil || WidgetSnapshot.sameVin(existingVehicle.vinNo, wantedVin) {
             vehicle = existingVehicle
@@ -204,10 +202,7 @@ enum WidgetLiveSync {
 
         applyVehicle(&snap, vehicle: vehicle, tire: tire, ride: ride)
         if let battery {
-            if battery.soc > 0 || battery.socKnown {
-                snap.soc = battery.soc
-                snap.socKnown = true
-            }
+            if battery.soc > 0 { snap.soc = battery.soc }
             if battery.range > 0 { snap.rangeKm = battery.range }
             snap.charging = battery.charging
             // V2 是坐垫状态的权威来源，覆盖首页接口可能带来的旧值
@@ -219,7 +214,7 @@ enum WidgetLiveSync {
         if let cached = cachedSnap, WidgetSnapshot.hasVehicleData(cached) {
             let sameCar = WidgetSnapshot.sameVin(cached.vin, wantedVin ?? snap.vin)
             if sameCar {
-                if snap.soc <= 0, !snap.socKnown { snap.soc = cached.soc; snap.socKnown = true }
+                if snap.soc <= 0 { snap.soc = cached.soc }
                 if snap.rangeKm <= 0 { snap.rangeKm = cached.rangeKm }
                 if snap.name.isEmpty { snap.name = cached.name }
                 if snap.vin.isEmpty { snap.vin = cached.vin }
@@ -269,7 +264,7 @@ enum WidgetLiveSync {
 
     // MARK: - Vehicle
 
-    private static func fetchBattery(vin: String?) async -> (soc: Int, socKnown: Bool, range: Int, charging: Bool, seat: SeatState?)? {
+    private static func fetchBattery(vin: String?) async -> (soc: Int, range: Int, charging: Bool, seat: SeatState?)? {
         guard let vin, !vin.isEmpty else { return nil }
         async let v2Task = ZeehoClient.shared.get("/v1.0/app/cfmotoserverapp/vehicleHomePageV2/\(vin)")
         async let infoTask = ZeehoClient.shared.get("/v1.0/app/cfmotoserverapp/batteryInfo/\(vin)")
@@ -284,7 +279,7 @@ enum WidgetLiveSync {
             items = skeleton
         }
         guard let battery = items.first else { return nil }
-        return (battery.level, battery.levelKnown, battery.rangeKm ?? 0, battery.isLiveCharging, seat)
+        return (battery.level, battery.rangeKm ?? 0, battery.isLiveCharging, seat)
     }
 
     private static func fetchVehicle(hint: Vehicle?, wanted: String?) async -> Vehicle? {
@@ -348,10 +343,7 @@ enum WidgetLiveSync {
         }
         if !vehicle.name.isEmpty { snap.name = vehicle.name }
         if !vehicle.vinNo.isEmpty { snap.vin = vehicle.vinNo }
-        if vehicle.soc > 0 || vehicle.socKnown {
-            snap.soc = vehicle.soc
-            snap.socKnown = true
-        }
+        if vehicle.soc > 0 { snap.soc = vehicle.soc }
         if vehicle.rangeKm > 0 { snap.rangeKm = vehicle.rangeKm }
         snap.charging = vehicle.isCharging
         snap.locked = vehicle.isLocked
@@ -441,7 +433,7 @@ enum WidgetLiveSync {
         return 30 - (continueDays % 30)
     }
 
-    /// 仅盲盒日且今天还没领过才调用。
+    /// 仅盲盒日且今天还没领过才调用。对齐 Scriptable：lottery → supplementPrize。
     private static func claimLottery() async -> Lottery {
         var result = Lottery()
         result.left = 0

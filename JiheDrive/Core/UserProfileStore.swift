@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// 「我的」页数据：baseInfo 拿 userId，setting/{userId} 拿头像/昵称/积分。
+/// 对齐小程序「我的」：baseInfo 拿 userId，setting/{userId} 拿头像/昵称/积分。
 @MainActor
 final class UserProfileStore: ObservableObject {
     struct Profile: Equatable {

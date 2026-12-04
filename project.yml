@@ -49,7 +49,6 @@ targets:
       - sdk: ActivityKit.framework
       - sdk: UserNotifications.framework
       - sdk: Network.framework
-      - sdk: NetworkExtension.framework
       - sdk: CoreBluetooth.framework
       - sdk: VideoToolbox.framework
       - sdk: CoreMedia.framework
@@ -100,7 +99,7 @@ targets:
     info:
       path: JiheDriveWidget/Info.plist
       properties:
-        CFBundleDisplayName: Ride智行
+        CFBundleDisplayName: 极核智行
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
