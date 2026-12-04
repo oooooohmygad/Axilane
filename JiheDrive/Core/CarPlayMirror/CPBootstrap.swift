@@ -264,12 +264,16 @@ final class CPBootstrap {
             throw CPError.malformed("本机地址为空，暂不发 CarPlay 会话（等 Wi-Fi 地址恢复）")
         }
         var wifiInfo: CPIAP2.WiFiInfo?
-        if includeWiFi, let wifi = CPWiFiDefaults.validated() {
-            if wifi.password.isEmpty {
-                stage("未保存「\(wifi.ssid)」密码：StartSession 只带地址，请在 CarPlay 页填写当前家里 Wi-Fi 密码")
-            } else {
-                // 信道 0：不让 iOS 切 5G/2.4G，沿用手机已经连上的那张网
-                wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: 0)
+        if includeWiFi {
+            if let wifi = CPWiFiDefaults.validated() {
+                if wifi.password.isEmpty {
+                    stage("未保存「\(wifi.ssid)」密码：StartSession 只带地址，请在 CarPlay 页填写当前家里 Wi-Fi 密码")
+                } else {
+                    // 信道 0：不让 iOS 切 5G/2.4G，沿用手机已经连上的那张网
+                    wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: 0)
+                }
+            } else if let reason = CPWiFiDefaults.validationError() {
+                stage("Wi-Fi 预设未生效：\(reason)")
             }
         }
         let tag = wifiInfo == nil ? "不入网" : "当前网 \(wifiInfo!.ssid)"
@@ -308,6 +312,10 @@ enum CPWiFiDefaults {
         guard let ssid = defaults.string(forKey: "cp.wifi.ssid"), !ssid.isEmpty else {
             return "未配置 Wi-Fi 名称与密码，无法发起 CarPlay 会话（请在 CarPlay 页填写 Wi-Fi 预设）"
         }
+        // 西里尔/希腊同形字符会让 iOS 认为预设网不存在，永远等不到 7000 回连（b340 日志实锤 Х U+0425）
+        if let bad = lookalikeDescription(ssid) {
+            return "Wi-Fi 名称含形近非英文字符（\(bad)），iOS 找不到这张网；请删掉后用英文输入法重填"
+        }
         let password = defaults.string(forKey: "cp.wifi.password") ?? ""
         let channel = UInt8(defaults.integer(forKey: "cp.wifi.channel"))
         if ssid.utf8.count > 32 { return "Wi-Fi 名称超过 32 字节（当前 \(ssid.utf8.count)），iPhone 无法使用该预设" }
@@ -316,6 +324,18 @@ enum CPWiFiDefaults {
         }
         if channel != 0 && !(1...196).contains(Int(channel)) { return "Wi-Fi 信道无效（\(channel)）" }
         return nil
+    }
+
+    /// SSID 中的西里尔/希腊字符描述，无则 nil。
+    static func lookalikeDescription(_ text: String) -> String? {
+        var found: [String] = []
+        for (index, scalar) in text.unicodeScalars.enumerated() {
+            let value = scalar.value
+            if (0x0400...0x04FF).contains(value) || (0x0370...0x03FF).contains(value) {
+                found.append(String(format: "第%d个字符「%@」(U+%04X)", index + 1, String(scalar), value))
+            }
+        }
+        return found.isEmpty ? nil : found.joined(separator: "、")
     }
 
     static func save(ssid: String, password: String, channel: UInt8) {
