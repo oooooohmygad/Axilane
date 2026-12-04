@@ -52,6 +52,9 @@ struct MainTabView: View {
     @State private var pageTransitioning = false
     @State private var pageTransitionHold: Task<Void, Never>?
     @State private var pageTransitionArmAt: TimeInterval = 0
+    /// 上一个页面叠在新页上面慢慢隐去（Motexa 那种淡出，不是硬切）。
+    @State private var fadingTab: MainTab?
+    @State private var fadeOut: Double = 0
 
     private var tabs: [MainTab] { MainTab.allCases }
 
@@ -72,7 +75,7 @@ struct MainTabView: View {
                 .animation(nil, value: appearance.resolvedScheme)
 
                 if !detailActive {
-                    LiquidTabBar(tab: tab, onSelect: selectTab, onScrub: scrubTab)
+                    LiquidTabBar(tab: tab, onSelect: selectTab)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -86,7 +89,7 @@ struct MainTabView: View {
         .sensoryFeedback(.selection, trigger: tab)
         .onAppear(perform: applyStatusBar)
         .onChange(of: tab) { _, newTab in
-            holdPageTransitionFreeze(nanoseconds: 280_000_000)
+            holdPageTransitionFreeze(nanoseconds: 520_000_000)
             applyStatusBar()
             if newTab == .settings {
                 settingsUnloadTask?.cancel()
@@ -110,7 +113,7 @@ struct MainTabView: View {
     }
 
     /// 切 Tab 时短冻视频/3D，避免和液态胶囊抢合成。
-    private func holdPageTransitionFreeze(nanoseconds: UInt64 = 550_000_000) {
+    private func holdPageTransitionFreeze(nanoseconds: UInt64 = 520_000_000) {
         pageTransitioning = true
         let now = ProcessInfo.processInfo.systemUptime
         guard now - pageTransitionArmAt >= 0.25 else { return }
@@ -123,28 +126,26 @@ struct MainTabView: View {
         }
     }
 
-    /// 页面立刻换层；液态玻璃胶囊用弹簧形变。
+    /// 底栏胶囊用弹簧；页面新层先就位，旧层叠在上面缓出。
     private func selectTab(_ item: MainTab) {
         guard item != tab else { return }
+        fadingTab = tab
+        fadeOut = 1
         withAnimation(Motion.liquidTab) { tab = item }
-    }
-
-    /// 手指在底栏上滑过时胶囊跟着走，松手落在当前格。
-    private func scrubTab(_ item: MainTab) {
-        guard item != tab else { return }
-        withAnimation(Motion.liquidTab) { tab = item }
+        withAnimation(.easeOut(duration: 0.48)) { fadeOut = 0 }
     }
 
     @ViewBuilder
     private func page(_ item: MainTab, width: CGFloat) -> some View {
-        let shown = item == tab
+        let current = item == tab
+        let leaving = item == fadingTab
         pageContent(item)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .frame(width: width)
             .background(Theme.groupedBackground)
-            .opacity(shown ? 1 : 0)
-            .animation(nil, value: tab)
-            .allowsHitTesting(shown)
+            .opacity(current ? 1 : (leaving ? fadeOut : 0))
+            .zIndex(leaving ? 2 : (current ? 1 : 0))
+            .allowsHitTesting(current)
     }
 
     @ViewBuilder
@@ -178,7 +179,6 @@ struct DeviceDetailActiveKey: PreferenceKey {
 private struct LiquidTabBar: View {
     let tab: MainTab
     let onSelect: (MainTab) -> Void
-    var onScrub: ((MainTab) -> Void)? = nil
     @Namespace private var tabGlass
     @State private var barWidth: CGFloat = 1
 
@@ -245,10 +245,11 @@ private struct LiquidTabBar: View {
         .simultaneousGesture(
             DragGesture(minimumDistance: 8, coordinateSpace: .local)
                 .onChanged { value in
-                    (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
+                    dragX = value.location.x
                 }
                 .onEnded { value in
-                    (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
+                    onSelect(tab(at: value.location.x, width: barWidth))
+                    withAnimation(Motion.liquidTab) { dragX = nil }
                 }
         )
     }

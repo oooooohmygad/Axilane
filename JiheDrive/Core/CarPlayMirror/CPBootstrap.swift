@@ -232,34 +232,25 @@ final class CPBootstrap {
                 }
             }
             if controlConnected || requested { return }
-            // 同机 CarPlay：iPhone 已在当前 Wi-Fi 上。
-            // 1) 用本机 LAN IP、不带入网——家里路由也能出画；再带 SSID/密码会让
-            //    iOS 重连（尤其写死 5G 信道 36），en0 掉线，7000 永远等不到。
-            // 2) 若干秒后若还没控制连接，再补「带入网但不写信道」，仪表热点才需要。
+            // 家里 Wi-Fi 实测：连发 0x4301（先不入网再入网再 127.0.0.1）会把
+            // iOS 正在进行的回连冲掉。只发一次「本机 IP + 当前网 SSID」，
+            // 8 秒后用同一地址再发一次，绝不改成环回地址。
             let lan = configuration.address
-            try requestSession(configuration, address: lan, includeWiFi: false)
+            try requestSession(configuration, address: lan, includeWiFi: true)
             if !requested {
-                let retries: [(TimeInterval, String, Bool)] = [
-                    (2.0, lan, false),
-                    (4.5, lan, true),
-                    (8.0, "127.0.0.1", false),
-                ]
-                for item in retries {
-                    schedule(after: item.0) { [weak self] in
-                        guard let self, self.active, !self.controlConnected else { return }
-                        do {
-                            let live = self.configuration ?? CPInfo.Configuration.default(deviceID: "")
-                            let target = item.1.isEmpty ? live.address : item.1
-                            try self.requestSession(live, address: target, includeWiFi: item.2)
-                        } catch {
-                            self.stage("跳过该次 StartSession：\(error.localizedDescription)")
-                        }
+                schedule(after: 8) { [weak self] in
+                    guard let self, self.active, !self.controlConnected else { return }
+                    do {
+                        let live = self.configuration ?? CPInfo.Configuration.default(deviceID: "")
+                        try self.requestSession(live, address: live.address, includeWiFi: true)
+                    } catch {
+                        self.stage("跳过该次 StartSession：\(error.localizedDescription)")
                     }
                 }
             }
             requested = true
             stage(.sessionRequested)
-            stage("已请求在 \(lan.isEmpty ? "本机" : lan):\(configuration.port) 启动 CarPlay（当前 Wi-Fi，不强制入网）")
+            stage("已请求在 \(lan.isEmpty ? "本机" : lan):\(configuration.port) 启动 CarPlay")
         default:
             stage(String(format: "未处理的配件消息 0x%04X", message.id))
         }
@@ -273,21 +264,21 @@ final class CPBootstrap {
             throw CPError.malformed("本机地址为空，暂不发 CarPlay 会话（等 Wi-Fi 地址恢复）")
         }
         var wifiInfo: CPIAP2.WiFiInfo?
-        if includeWiFi {
-            guard let wifi = CPWiFiDefaults.validated() else {
-                throw CPError.malformed(CPWiFiDefaults.validationError() ?? "Wi-Fi 预设无效")
-            }
+        if includeWiFi, let wifi = CPWiFiDefaults.validated() {
             if wifi.password.isEmpty {
-                stage("未保存当前网密码，StartSession 不带入网（避免把家里 Wi-Fi 当成开放网络）")
+                stage("未保存「\(wifi.ssid)」密码：StartSession 只带地址，请在 CarPlay 页填写当前家里 Wi-Fi 密码")
             } else {
-                wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: wifi.channel)
+                // 信道 0：不让 iOS 切 5G/2.4G，沿用手机已经连上的那张网
+                wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: 0)
             }
         }
-        stage("StartSession \(target):\(configuration.port)\(includeWiFi ? "（带入网）" : "（不入网）")")
+        let tag = wifiInfo == nil ? "不入网" : "当前网 \(wifiInfo!.ssid)"
+        stage("StartSession \(target):\(configuration.port)（\(tag)）")
         try send(CPIAP2.carPlayStartSession(address: target,
                                             port: configuration.port,
                                             deviceID: configuration.deviceID,
-                                            wifi: wifiInfo))
+                                            wifi: wifiInfo,
+                                            serviceName: configuration.name))
     }
 }
 

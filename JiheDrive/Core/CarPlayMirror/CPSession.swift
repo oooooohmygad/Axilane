@@ -272,14 +272,21 @@ final class CPReceiver {
                     guard let self, let connection else { return }
                     switch update {
                     case .ready:
-                        self.log("iPhone 已建立 CarPlay 控制连接")
+                        self.log("iPhone 已建立 CarPlay 控制连接\(state.peerAddress.isEmpty ? "" : "（\(state.peerAddress)）")")
                         DispatchQueue.main.async { [weak self] in self?.onControlConnected?() }
                         self.receive(connection, id: id, state: state)
-                    case .failed, .cancelled:
+                    case .waiting(let error):
+                        self.log("控制连接等待中：\(error.localizedDescription)")
+                    case .failed(let error):
+                        self.log("控制连接失败：\(error.localizedDescription)")
                         state.media?.stop()
                         self.sessions.removeValue(forKey: id)
                         self.connections.removeValue(forKey: id)
-                        // 出过画面的会话断控制连接 = CarPlay 会话被结束（锁屏收回最典型）
+                        self.reportSessionEnd(generation: generation)
+                    case .cancelled:
+                        state.media?.stop()
+                        self.sessions.removeValue(forKey: id)
+                        self.connections.removeValue(forKey: id)
                         self.reportSessionEnd(generation: generation)
                     default:
                         break
@@ -450,21 +457,42 @@ final class CPReceiver {
     }
 
     /// 独立发布 Bonjour，不绑 NWListener——授权失败也不会关掉 7000。
-    /// 只发 _tds-carkit._tcp（多发的 _airplay._tcp 曾在
-    /// 本地网络未授权时干扰监听，且 iPhone 回连发现并不依赖它）。
+    /// 家里 Wi-Fi 上 iPhone 回连会找 `_airplay._tcp`（deviceid 与 StartSession 一致）。
     private func publishDiscovery(port: UInt16) {
         discoveryServices.forEach { $0.stop() }
         discoveryServices.removeAll()
 
+        let name = configuration.name
+        let deviceID = configuration.deviceID
         let tds = NetService(domain: "local.", type: "_tds-carkit._tcp",
-                             name: configuration.name, port: Int32(port))
+                             name: name, port: Int32(port))
         tds.setTXTRecord(NetService.data(fromTXTRecord: [
             "app": Data("TDSCarKit".utf8),
-            "deviceid": Data(configuration.deviceID.utf8),
+            "deviceid": Data(deviceID.utf8),
         ]))
         tds.publish()
         discoveryServices.append(tds)
-        log("正在通过 _tds-carkit._tcp 发布 \(configuration.name)")
+
+        var airplayTXT: [String: Data] = [
+            "deviceid": Data(deviceID.utf8),
+            "features": Data("0x5A7FFFF7,0x1E".utf8),
+            "flags": Data("0x4".utf8),
+            "model": Data("JiheDrive1,1".utf8),
+            "srcvers": Data("509.11".utf8),
+            "protovers": Data("1.1".utf8),
+            "vv": Data("2".utf8),
+            "acl": Data("0".utf8),
+            "pi": Data(CPAirPlayIdentity.identifier.utf8),
+        ]
+        if let pk = CPAirPlayIdentity.publicKeyHex {
+            airplayTXT["pk"] = Data(pk.utf8)
+        }
+        let airplay = NetService(domain: "local.", type: "_airplay._tcp",
+                                 name: name, port: Int32(port))
+        airplay.setTXTRecord(NetService.data(fromTXTRecord: airplayTXT))
+        airplay.publish()
+        discoveryServices.append(airplay)
+        log("正在通过 _airplay._tcp / _tds-carkit._tcp 发布 \(name) @ \(port)")
     }
 
     private func fail(_ message: String) {

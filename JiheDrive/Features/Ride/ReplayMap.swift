@@ -834,7 +834,7 @@ final class ReplayCursorView: MKAnnotationView {
     static let reuseID = "replay-cursor"
     private static let dotSize: CGFloat = 14
     private static let model3DSize = CGSize(width: 176, height: 128)
-    /// GLB 默认车头朝右；再加 180° 后车头对准行驶方向（上次 -90° 会前后反）
+    /// GLB 车模默认朝向偏移：setYaw 走 -90° 车头前后反，+90° 才对准轨迹（b62 实测）
     private static let modelYawBias: CLLocationDirection = 90
 
     private let bubble = UILabel()
@@ -1025,8 +1025,9 @@ final class ReplayCursorView: MKAnnotationView {
 
     private func pointGLB(heading: CLLocationDirection, mapHeading: CLLocationDirection, lock: Bool) {
         let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + Self.modelYawBias
-        let radians = wrapped * .pi / 180
-        web?.transform = CGAffineTransform(rotationAngle: radians)
+        // 车模在 model-viewer 里做 3D 姿态旋转（JS 内插值）；
+        // 不能旋转 WebView 本身：透视画面整体 2D 转会侧躺，且带 transform 设 frame 会来回改 bounds
+        web?.setYaw(wrapped)
     }
 }
 
