@@ -52,9 +52,6 @@ struct MainTabView: View {
     @State private var pageTransitioning = false
     @State private var pageTransitionHold: Task<Void, Never>?
     @State private var pageTransitionArmAt: TimeInterval = 0
-    /// 上一个页面叠在新页上面慢慢隐去（Motexa 那种淡出，不是硬切）。
-    @State private var fadingTab: MainTab?
-    @State private var fadeOut: Double = 0
 
     private var tabs: [MainTab] { MainTab.allCases }
 
@@ -89,7 +86,6 @@ struct MainTabView: View {
         .sensoryFeedback(.selection, trigger: tab)
         .onAppear(perform: applyStatusBar)
         .onChange(of: tab) { _, newTab in
-            holdPageTransitionFreeze(nanoseconds: 300_000_000)
             applyStatusBar()
             if newTab == .settings {
                 settingsUnloadTask?.cancel()
@@ -126,25 +122,20 @@ struct MainTabView: View {
         }
     }
 
-    /// 底栏胶囊用弹簧；页面新层直接就位，旧层叠在上层短淡出——只有一层在做 opacity 动画，合成便宜不卡。
+    /// 底栏胶囊用弹簧；页面硬切（用户要求：无过渡动画）。
     private func selectTab(_ item: MainTab) {
         guard item != tab else { return }
-        fadingTab = tab
-        fadeOut = 1
         tab = item
-        withAnimation(.easeOut(duration: 0.28)) { fadeOut = 0 }
     }
 
     @ViewBuilder
     private func page(_ item: MainTab, width: CGFloat) -> some View {
         let current = item == tab
-        let leaving = item == fadingTab
         pageContent(item)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .frame(width: width)
             .background(Theme.groupedBackground)
-            .opacity(current ? 1 : (leaving ? fadeOut : 0))
-            .zIndex(leaving ? 2 : (current ? 1 : 0))
+            .opacity(current ? 1 : 0)
             .allowsHitTesting(current)
     }
 

@@ -505,14 +505,8 @@ struct MirrorView: View {
             VStack(alignment: .leading, spacing: 14) {
                 HStack(alignment: .center, spacing: 12) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 14, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [phaseColor.opacity(0.35), phaseColor.opacity(0.1)],
-                                    startPoint: .topLeading,
-                                    endPoint: .bottomTrailing
-                                )
-                            )
+                        RoundedRectangle(cornerRadius: 4, style: .continuous)
+                            .fill(phaseColor.opacity(0.14))
                         Image(systemName: "car.fill")
                             .font(.system(size: 22, weight: .semibold))
                             .foregroundStyle(phaseColor)
