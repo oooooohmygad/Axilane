@@ -63,11 +63,11 @@ struct ReplayMap: UIViewRepresentable {
 
     final class Coordinator: NSObject, MKMapViewDelegate {
         static let palette: [UIColor] = [
-            UIColor(red: 0.23, green: 0.51, blue: 0.96, alpha: 1),
-            UIColor(red: 0.02, green: 0.71, blue: 0.83, alpha: 1),
-            UIColor(red: 0.13, green: 0.77, blue: 0.37, alpha: 1),
-            UIColor(red: 0.96, green: 0.65, blue: 0.14, alpha: 1),
-            UIColor(red: 0.90, green: 0.28, blue: 0.30, alpha: 1)
+            UIColor(red: 0.12, green: 0.48, blue: 1.00, alpha: 1),
+            UIColor(red: 0.00, green: 0.78, blue: 0.88, alpha: 1),
+            UIColor(red: 0.10, green: 0.86, blue: 0.38, alpha: 1),
+            UIColor(red: 1.00, green: 0.72, blue: 0.08, alpha: 1),
+            UIColor(red: 1.00, green: 0.28, blue: 0.28, alpha: 1)
         ]
 
         private var allPoints: [CLLocationCoordinate2D] = []
@@ -123,7 +123,7 @@ struct ReplayMap: UIViewRepresentable {
                 maxSpeed: maxSpeed
             )
             routeOverlay = overlay
-            map.addOverlay(overlay, level: .aboveRoads)
+            map.addOverlay(overlay, level: .aboveLabels)
 
             let start = MKPointAnnotation()
             start.coordinate = points[0]
@@ -148,12 +148,15 @@ struct ReplayMap: UIViewRepresentable {
 
         private func fit(map: MKMapView, points: [CLLocationCoordinate2D]) {
             guard !didFit, points.count > 1 else { return }
-            didFit = true
+            // makeUIView 时地图还没有尺寸，这时 fit 会落到世界默认视野，轨迹像没画
+            guard map.bounds.width > 40, map.bounds.height > 40 else { return }
             var rect = MKMapRect.null
             for coordinate in points {
                 let point = MKMapPoint(coordinate)
                 rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
             }
+            guard !rect.isNull, rect.size.width + rect.size.height > 0 else { return }
+            didFit = true
             map.setVisibleMapRect(
                 rect,
                 edgePadding: edgePadding,
@@ -166,6 +169,9 @@ struct ReplayMap: UIViewRepresentable {
             map.isZoomEnabled = true
             map.isScrollEnabled = true
             applyStyle(map: map, cinematic: cinematic)
+            if !follow, !didFit {
+                fit(map: map, points: allPoints)
+            }
             guard allPoints.count > 1 else {
                 refreshCursor(on: map)
                 return
@@ -208,7 +214,7 @@ struct ReplayMap: UIViewRepresentable {
             refreshCursor(on: map)
             if !didZoomFollow {
                 didZoomFollow = true
-                lerpUntil = now + (cinematic ? 0.72 : 0.16)
+                lerpUntil = now + (cinematic ? 0.28 : 0.12)
                 if cinematicEnabled {
                     let shot = chaseShot(at: pose, speed: marker?.speed ?? 0, snap: true)
                     map.setCamera(shot, animated: true)
@@ -235,7 +241,9 @@ struct ReplayMap: UIViewRepresentable {
                 MapAppearance.applyCinematic(to: map)
             } else {
                 MapAppearance.apply(to: map)
-                didFit = false
+            }
+            didFit = false
+            if !followEnabled {
                 fit(map: map, points: allPoints)
             }
             refreshCursor(on: map)
@@ -289,7 +297,7 @@ struct ReplayMap: UIViewRepresentable {
         }
 
         private func course(at progress: Double, from current: CLLocationCoordinate2D) -> CLLocationDirection {
-            let look = min(1, progress + 0.014)
+            let look = min(1, progress + 0.04)
             let ahead = ReplayClock.interpolate(
                 points: modelPoints,
                 speeds: speeds,
@@ -398,7 +406,7 @@ struct ReplayMap: UIViewRepresentable {
             let frame = lastTickTime > 0 ? min(0.1, now - lastTickTime) : (link.duration > 0 ? link.duration : 1.0 / 60.0)
             lastTickTime = now
             if cinematicEnabled {
-                let k = min(1, 1 - exp(-frame / 0.28))
+                let k = min(1, 1 - exp(-frame / 0.10))
                 _ = blendHeading(to: lastCourse, k: k)
                 let camera = chaseShot(at: target, speed: marker?.speed ?? 0, snap: false, blend: k)
                 CATransaction.begin()
@@ -489,6 +497,11 @@ struct ReplayMap: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, didAdd views: [MKAnnotationView]) {
+            for view in views {
+                if let cursor = view as? ReplayCursorView {
+                    applyCursor(cursor, speed: marker?.speed ?? 0, heading: marker?.heading ?? 0, map: mapView)
+                }
+            }
             for (index, view) in views.enumerated() {
                 guard !(view.annotation is ReplayCursorAnnotation) else { continue }
                 let end = view.frame
@@ -601,44 +614,51 @@ final class ReplayTrackOverlay: NSObject, MKOverlay {
             let point = MKMapPoint(item)
             rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
         }
-        self.boundingMapRect = rect.insetBy(dx: -80, dy: -80)
+        let pad = max(rect.size.width, rect.size.height) * 0.12 + 8000
+        self.boundingMapRect = rect.insetBy(dx: -pad, dy: -pad)
         self.coordinate = coordinates.first ?? CLLocationCoordinate2D()
         super.init()
     }
 }
 
-// draw(_:zoomScale:) 只在 MKOverlayPathRenderer 上可覆写，MKOverlayRenderer 没有这个方法
-final class ReplayTrackRenderer: MKOverlayPathRenderer {
+final class ReplayTrackRenderer: MKOverlayRenderer {
+    override func canDraw(_ mapRect: MKMapRect, zoomScale: MKZoomScale) -> Bool {
+        overlay.boundingMapRect.intersects(mapRect)
+    }
+
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
         guard let route = overlay as? ReplayTrackOverlay else { return }
         let coords = route.coordinates
         guard coords.count > 1 else { return }
-        let ctx = context
 
-        let unit = MKRoadWidthAtZoomScale(zoomScale)
-        let core = max(3.4, min(8.0, unit * 0.20))
-        let casing = core + max(2.2, unit * 0.09)
+        // 线宽按地图点换算：直接写 4~8 在全览/俯仰里会细到看不见
+        let scale = max(zoomScale, 0.00001)
+        let road = MKRoadWidthAtZoomScale(scale)
+        let core = max(road * 1.85, 7.0 / scale)
+        let casing = core + max(road * 0.7, 4.0 / scale)
         let points = coords.map { point(for: MKMapPoint($0)) }
 
         func connected(_ index: Int) -> Bool {
             index >= 0 && index < coords.count - 1 && !route.breaks.contains(index + 1)
         }
 
-        ctx.setLineCap(.round)
-        ctx.setLineJoin(.round)
-        ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.94).cgColor)
-        ctx.setLineWidth(casing)
-        ctx.beginPath()
+        context.setShouldAntialias(true)
+        context.setAllowsAntialiasing(true)
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
+        context.setStrokeColor(UIColor.white.withAlphaComponent(0.96).cgColor)
+        context.setLineWidth(casing)
+        context.beginPath()
         var penDown = false
         for i in 0..<points.count {
             if i == 0 || !connected(i - 1) {
-                ctx.move(to: points[i])
+                context.move(to: points[i])
                 penDown = true
                 continue
             }
-            if penDown { ctx.addLine(to: points[i]) }
+            if penDown { context.addLine(to: points[i]) }
         }
-        ctx.strokePath()
+        context.strokePath()
 
         var i = 0
         while i < coords.count - 1 {
@@ -652,14 +672,14 @@ final class ReplayTrackRenderer: MKOverlayPathRenderer {
                   toneIndex(speed(at: end, route: route), maxSpeed: route.maxSpeed) == tone {
                 end += 1
             }
-            ctx.setStrokeColor(ReplayMap.Coordinator.palette[tone].cgColor)
-            ctx.setLineWidth(core)
-            ctx.beginPath()
-            ctx.move(to: points[i])
+            context.setStrokeColor(ReplayMap.Coordinator.palette[tone].cgColor)
+            context.setLineWidth(core)
+            context.beginPath()
+            context.move(to: points[i])
             for k in (i + 1)...end {
-                ctx.addLine(to: points[k])
+                context.addLine(to: points[k])
             }
-            ctx.strokePath()
+            context.strokePath()
             i = end
         }
     }
@@ -767,20 +787,20 @@ final class ReplayCursorView: MKAnnotationView {
 
         if live3D {
             bounds = CGRect(origin: .zero, size: Self.model3DSize)
-            if let modelScene {
-                attachScene(modelScene)
-                sceneView.isHidden = false
-                sceneView.frame = bounds
-                web?.isHidden = true
-                sceneView.isPlaying = true
-                pointScene(heading: heading, mapHeading: mapHeading)
-            } else if let glbFile {
+            if let glbFile {
                 sceneView.isHidden = true
                 sceneView.isPlaying = false
                 attachGLB(glbFile)
                 web?.isHidden = false
                 web?.frame = bounds
                 pointGLB(heading: heading, mapHeading: mapHeading)
+            } else if let modelScene {
+                attachScene(modelScene)
+                sceneView.isHidden = false
+                sceneView.frame = bounds
+                web?.isHidden = true
+                sceneView.isPlaying = true
+                pointScene(heading: heading, mapHeading: mapHeading)
             }
             bubble.frame = CGRect(
                 x: (Self.model3DSize.width - width) / 2,
@@ -835,7 +855,7 @@ final class ReplayCursorView: MKAnnotationView {
         var delta = screen - from
         while delta > 180 { delta -= 360 }
         while delta < -180 { delta += 360 }
-        let next = from + delta * (shownHeading == nil ? 1 : 0.28)
+        let next = from + delta * (shownHeading == nil ? 1 : 0.82)
         var wrapped = next
         while wrapped < 0 { wrapped += 360 }
         while wrapped >= 360 { wrapped -= 360 }

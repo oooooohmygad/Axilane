@@ -25,8 +25,8 @@ struct RideReplayView: View {
     init(vehicle: Vehicle, track: RideTrack) {
         self.vehicle = vehicle
         self.tracks = [track]
-        _prefer3D = State(initialValue: vehicle.model3DURL != nil)
         _replayGLB = State(initialValue: Self.cachedGLB(for: vehicle))
+        _prefer3D = State(initialValue: vehicle.model3DURL != nil || Self.cachedGLB(for: vehicle) != nil)
         self.track = track
         clock = ReplayClock.make(track)
         coordinates = track.points.map { $0.mapCoordinate }
@@ -39,8 +39,8 @@ struct RideReplayView: View {
     init(vehicle: Vehicle, tracks: [RideTrack]) {
         self.vehicle = vehicle
         self.tracks = tracks
-        _prefer3D = State(initialValue: vehicle.model3DURL != nil)
         _replayGLB = State(initialValue: Self.cachedGLB(for: vehicle))
+        _prefer3D = State(initialValue: vehicle.model3DURL != nil || Self.cachedGLB(for: vehicle) != nil)
         let merged = RideTrack.merged(tracks)
         track = merged
         clock = ReplayClock.make(merged)
@@ -52,7 +52,7 @@ struct RideReplayView: View {
     }
 
     private static func cachedGLB(for vehicle: Vehicle) -> URL? {
-        guard vehicle.isGLBModel else { return nil }
+        if let file = HeroAssetCache.glb(for: vehicle.vinNo) { return file }
         return GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL)
     }
 
@@ -194,31 +194,31 @@ struct RideReplayView: View {
         }
     }
 
-    private var cinematic: Bool { prefer3D }
+    /// 追车俯仰只在播放时开；进页先平面全览，避免一切 3D 地形就把全览冲掉。
+    private var cinematic: Bool { prefer3D && playing }
     private var mapOnDark: Bool { colorScheme == .dark }
 
     private func loadReplayAssets() async {
         let vin = vehicle.vinNo
-        if replayScene == nil, let hit = ReplayMapModel.cached(vin: vin) {
-            replayScene = hit
-        }
-        if replayScene == nil, let cached = VehicleModelLoader.cachedScene(vin: vin) {
-            replayScene = ReplayMapModel.prepared(from: cached, vin: vin)
-        }
         if replayGLB == nil {
-            replayGLB = GLBModelStore.cached(vin: vin, remote: vehicle.model3DURL)
+            replayGLB = Self.cachedGLB(for: vehicle)
         }
-        if replayGLB == nil, vehicle.isGLBModel, let remote = vehicle.model3DURL {
+        if replayGLB == nil, let remote = vehicle.model3DURL, vehicle.isGLBModel {
             replayGLB = try? await GLBModelStore.localFile(for: remote, vin: vin)
         }
         if let file = replayGLB {
             HeroAssetCache.rememberGLB(file, vin: vin)
             ReplayMapGLBPool.prewarm(file: file)
+            return
         }
-        if replayScene == nil, let file = replayGLB, let scene = ReplayMapModel.scene(from: file, vin: vin) {
-            replayScene = scene
+        if replayScene == nil, let hit = ReplayMapModel.cached(vin: vin) {
+            replayScene = hit
+            return
         }
-        if replayGLB != nil { return }
+        if replayScene == nil, let cached = VehicleModelLoader.cachedScene(vin: vin) {
+            replayScene = ReplayMapModel.prepared(from: cached, vin: vin)
+            return
+        }
         guard replayScene == nil, let remote = vehicle.model3DURL, !vehicle.isGLBModel else { return }
         var local = ResourceCache.existingFile(for: remote, folder: "models")
         if local == nil {

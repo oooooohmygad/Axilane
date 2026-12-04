@@ -62,6 +62,7 @@ struct ModelViewerWebView: UIViewRepresentable {
 
         if !isolated, let pooled = ModelViewerPool.view(for: reuseKey) {
             pooled.removeFromSuperview()
+            Self.clearWebChrome(pooled)
             bind(pooled, context: context)
             if !ModelViewerPool.isStale(reuseKey),
                pooled.url != nil, ModelViewerPool.file(for: reuseKey) == glbFile {
@@ -81,10 +82,8 @@ struct ModelViewerWebView: UIViewRepresentable {
         configuration.setURLSchemeHandler(context.coordinator.scheme, forURLScheme: ModelSchemeHandler.scheme)
 
         let view = ModelWebView(frame: .zero, configuration: configuration)
-        view.isOpaque = false
-        view.backgroundColor = .clear
+        Self.clearWebChrome(view)
         view.clipsToBounds = false
-        view.scrollView.backgroundColor = .clear
         view.scrollView.clipsToBounds = false
         view.scrollView.isScrollEnabled = false
         view.scrollView.bounces = false
@@ -101,6 +100,7 @@ struct ModelViewerWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {
+        Self.clearWebChrome(view)
         view.isUserInteractionEnabled = interactive
         context.coordinator.reuseKey = reuseKey
         context.coordinator.onDrag = onDrag
@@ -153,7 +153,18 @@ struct ModelViewerWebView: UIViewRepresentable {
         ModelViewerPool.store(uiView, for: coordinator.reuseKey, file: coordinator.currentFile)
     }
 
+    /// WebKit 默认白底会盖住主题舞台；每次挂上/复用都清掉。
+    static func clearWebChrome(_ view: WKWebView) {
+        view.isOpaque = false
+        view.backgroundColor = .clear
+        view.underPageBackgroundColor = .clear
+        view.scrollView.isOpaque = false
+        view.scrollView.backgroundColor = .clear
+        view.scrollView.indicatorStyle = .white
+    }
+
     private func bind(_ view: WKWebView, context: Context) {
+        Self.clearWebChrome(view)
         view.configuration.userContentController.removeScriptMessageHandler(forName: "orbit")
         view.configuration.userContentController.add(context.coordinator, name: "orbit")
         view.navigationDelegate = context.coordinator
@@ -489,13 +500,16 @@ enum ModelViewerAsset {
         {"imports": {"three": "./three.module.min.js"}}
         </script>
         <style>
-          html, body {
+          :root { color-scheme: none; background: transparent; }
+          html, body, #viewer {
             margin: 0; padding: 0; width: 100%; height: 100%;
-            background: transparent; overflow: hidden;
+            background: transparent !important; overflow: hidden;
             touch-action: none;
           }
-          #viewer { width: 100%; height: 100%; }
-          #viewer canvas { display: block; touch-action: none; }
+          #viewer canvas {
+            display: block; touch-action: none;
+            background: transparent !important;
+          }
         </style>
         </head>
         <body>
@@ -512,8 +526,10 @@ enum ModelViewerAsset {
         const scene = new THREE.Scene();
         scene.background = null; // 透明，露出 SwiftUI 渐变舞台
 
-        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, premultipliedAlpha: true });
         renderer.setClearColor(0x000000, 0);
+        renderer.setClearAlpha(0);
+        renderer.domElement.style.background = 'transparent';
         renderer.toneMapping = THREE.ACESFilmicToneMapping;
         renderer.toneMappingExposure = 1.05;
         renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -1017,7 +1033,7 @@ enum ModelViewerAsset {
               apply(currentYaw);
               return;
             }
-            currentYaw = wrap(currentYaw + d * 0.22);
+            currentYaw = wrap(currentYaw + d * (Math.abs(d) > 25 ? 0.7 : 0.55));
             apply(currentYaw);
             raf = requestAnimationFrame(tick);
           };
@@ -1146,6 +1162,7 @@ extension ModelViewerWebView {
         configuration.userContentController.add(coordinator, name: "orbit")
         configuration.setURLSchemeHandler(coordinator.scheme, forURLScheme: ModelSchemeHandler.scheme)
         let view = ModelWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
+        clearWebChrome(view)
         coordinator.load(into: view, glbFile: glbFile, interactive: true, autoRotate: false)
         ModelViewerPool.store(view, for: key, file: glbFile)
     }

@@ -72,7 +72,7 @@ struct MainTabView: View {
                 .animation(nil, value: appearance.resolvedScheme)
 
                 if !detailActive {
-                    LiquidTabBar(tab: tab, onSelect: selectTab)
+                    LiquidTabBar(tab: tab, onSelect: selectTab, onScrub: scrubTab)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -129,6 +129,12 @@ struct MainTabView: View {
         withAnimation(Motion.liquidTab) { tab = item }
     }
 
+    /// 手指在底栏上滑过时胶囊跟着走，松手落在当前格。
+    private func scrubTab(_ item: MainTab) {
+        guard item != tab else { return }
+        withAnimation(Motion.liquidTab) { tab = item }
+    }
+
     @ViewBuilder
     private func page(_ item: MainTab, width: CGFloat) -> some View {
         let shown = item == tab
@@ -172,7 +178,9 @@ struct DeviceDetailActiveKey: PreferenceKey {
 private struct LiquidTabBar: View {
     let tab: MainTab
     let onSelect: (MainTab) -> Void
+    var onScrub: ((MainTab) -> Void)? = nil
     @Namespace private var pill
+    @State private var barWidth: CGFloat = 1
 
     var body: some View {
         // compiler(>=6.2) ≈ Xcode 26+：glassEffect 等 iOS 26 符号只存在于新 SDK，
@@ -197,28 +205,53 @@ private struct LiquidTabBar: View {
     @available(iOS 26.0, *)
     private var nativeBody: some View {
         GlassEffectContainer(spacing: 10) {
-            HStack(spacing: 0) {
-                ForEach(MainTab.allCases) { item in
-                    itemButton(item)
-                }
-            }
-            .padding(5)
-            .glassEffect(.regular, in: Capsule())
-            .frame(maxWidth: 340)
-            .padding(.horizontal, 16)
-            .padding(.bottom, 8)
+            tabRow
+                .padding(5)
+                .glassEffect(.regular, in: Capsule())
+                .frame(maxWidth: 340)
+                .padding(.horizontal, 16)
+                .padding(.bottom, 8)
         }
         .animation(Motion.liquidTab, value: tab)
     }
     #endif
 
-    /// iOS 17–25：纯自绘玻璃（渐变高光 + 边缘描边模拟，无系统 glassEffect 可用）
-    private var legacyBody: some View {
+    private var tabRow: some View {
         HStack(spacing: 0) {
             ForEach(MainTab.allCases) { item in
                 itemButton(item)
             }
         }
+        .background {
+            GeometryReader { geo in
+                Color.clear
+                    .onAppear { barWidth = geo.size.width }
+                    .onChange(of: geo.size.width) { _, width in barWidth = width }
+            }
+        }
+        .contentShape(Capsule())
+        .simultaneousGesture(
+            DragGesture(minimumDistance: 8, coordinateSpace: .local)
+                .onChanged { value in
+                    (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
+                }
+                .onEnded { value in
+                    (onScrub ?? onSelect)(tab(at: value.location.x, width: barWidth))
+                }
+        )
+    }
+
+    private func tab(at x: CGFloat, width: CGFloat) -> MainTab {
+        let all = MainTab.allCases
+        let n = all.count
+        let i = min(max(Int((x / max(width, 1)) * CGFloat(n)), 0), n - 1)
+        return all[i]
+    }
+
+    /// iOS 17–25：纯自绘玻璃（渐变高光 + 边缘描边模拟，无系统 glassEffect 可用）
+
+    private var legacyBody: some View {
+        tabRow
         .padding(5)
         .background { glassBase }
         .overlay { rimLight }

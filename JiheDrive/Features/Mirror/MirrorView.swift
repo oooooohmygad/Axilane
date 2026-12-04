@@ -542,20 +542,7 @@ struct MirrorView: View {
                                      failed: startupProgress.failed,
                                      accent: phaseColor)
 
-                    if let checkFailure {
-                        // 自检硬性失败：红色软底行内联原因，改完条件直接再点启动
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "xmark.octagon.fill")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.red)
-                            Text(checkFailure)
-                                .font(Theme.footnote)
-                                .foregroundStyle(Theme.red)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(10)
-                        .background(Theme.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    } else if controller.phase.isRunning {
+                    if controller.phase.isRunning, checkFailure == nil {
                         HStack(alignment: .top, spacing: 8) {
                             Image(systemName: "info.circle")
                                 .font(.system(size: 13, weight: .semibold))
@@ -574,11 +561,23 @@ struct MirrorView: View {
                         .foregroundStyle(Theme.tertiary)
                 }
 
-                if showStartupHint {
+                if let issue = issueText {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "exclamationmark.triangle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.orange)
+                        Text(issue)
+                            .font(Theme.footnote)
+                            .foregroundStyle(Theme.label)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .background(Theme.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                } else if showStartupHint {
                     HStack(alignment: .top, spacing: 8) {
                         Image(systemName: "info.circle")
                             .foregroundStyle(Theme.orange)
-                        Text("已发 0x4301 但仍无控制连接时：核对 Wi-Fi 名/密码是否与当前网络完全一致，并确认本地网络已授权。")
+                        Text("手机还没回连。请确认已加入仪表热点、Wi-Fi 名称密码一致，并允许本 App 使用本地网络。")
                             .font(Theme.caption)
                             .foregroundStyle(Theme.secondary)
                             .fixedSize(horizontal: false, vertical: true)
@@ -592,7 +591,7 @@ struct MirrorView: View {
                     Button {
                         controller.retryBootstrap()
                     } label: {
-                        Label("重试本机 CarPlay 引导", systemImage: "arrow.clockwise")
+                        Label("重试本机 CarPlay", systemImage: "arrow.clockwise")
                             .font(.system(size: 14, weight: .semibold))
                             .foregroundStyle(Theme.brand)
                             .frame(maxWidth: .infinity)
@@ -601,6 +600,8 @@ struct MirrorView: View {
                     }
                     .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
                 }
+
+                dashboardCastRow
 
                 startButton
             }
@@ -641,7 +642,7 @@ struct MirrorView: View {
         case .stopped:
             return "已停止，可再次启动"
         case .failed:
-            return "启动失败，修正后重试"
+            return "异常已停止，修正后可再启动"
         case .idle, .identityMissing:
             return "点启动后先自检，再唤起本机画面"
         default:
@@ -652,6 +653,7 @@ struct MirrorView: View {
     private var previewPlaceholderTitle: String {
         if controller.phase.isRunning { return "正在连接，画面就绪后显示在这里" }
         if case .stopped = controller.phase { return "投屏已停止" }
+        if case .failed = controller.phase { return "异常已停止，可再启动" }
         return "启动后画面显示在这里"
     }
 
@@ -707,7 +709,7 @@ struct MirrorView: View {
         }
         let ssid = store.resolvedSSID
         if !ssid.isEmpty {
-            return "将使用 Wi-Fi「\(ssid)」发起会话。本机先出画面，投到仪表在设置里打开。"
+            return "将使用 Wi-Fi「\(ssid)」发起会话。本机先出画面；投到仪表用下方开关。"
         }
         return "请先连上 Wi-Fi/仪表热点，并点右上角「Wi-Fi 预设」填写名称与密码，否则 iPhone 无法回连控制端口。"
     }
@@ -748,6 +750,52 @@ struct MirrorView: View {
         default:
             break
         }
+    }
+
+    /// 首页直接开关仪表投屏，不必再进设置。
+    private var dashboardCastRow: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Toggle("投到极核仪表", isOn: $store.castToZeeho)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.label)
+                .tint(Theme.brand)
+                .onChange(of: store.castToZeeho) { _, value in
+                    store.commitCastToZeeho()
+                    controller.setCastToZeeho(value)
+                }
+            HStack(spacing: 8) {
+                Text(store.castToZeeho
+                     ? (controller.zeehoStatus == "未启用" ? "启动后连仪表网关" : controller.zeehoStatus)
+                     : "只在本机看 CarPlay")
+                    .font(.system(size: 12, weight: .medium))
+                    .foregroundStyle(Theme.tertiary)
+                Spacer(minLength: 0)
+                if store.castToZeeho, controller.phase.isRunning,
+                   controller.zeehoStatus.contains("失败") || controller.zeehoStatus.contains("已停止") {
+                    Button {
+                        controller.retryDashboardLink()
+                    } label: {
+                        Text("重试投屏")
+                            .font(Theme.caption.weight(.semibold))
+                            .foregroundStyle(Theme.brand)
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
+                }
+            }
+        }
+        .padding(.top, 2)
+    }
+
+    private var issueText: String? {
+        if let checkFailure { return CPUserFacing.explain(checkFailure) }
+        if let message = controller.phase.userMessage, !message.isEmpty { return message }
+        if store.castToZeeho {
+            let status = controller.zeehoStatus
+            if status.contains("失败") || status.contains("已停止") || status.hasPrefix("Wi-Fi") {
+                return CPUserFacing.explain(status)
+            }
+        }
+        return nil
     }
 
     // MARK: - 启动按钮
@@ -796,7 +844,7 @@ struct MirrorView: View {
             let hardFailures = results.filter { !$0.passed && !$0.warning }
             if !hardFailures.isEmpty {
                 checkFailure = hardFailures
-                    .map { "\($0.name)：\($0.detail)" }
+                    .map { "\($0.name)：\(CPUserFacing.explain($0.detail))" }
                     .joined(separator: "\n")
                 // Wi-Fi 预检不过 → 自动唤起设置让用户去连热点/回填
                 if !automatic, hardFailures.contains(where: { $0.name.contains("Wi-Fi") }) {
@@ -806,7 +854,7 @@ struct MirrorView: View {
             }
             let localIP = CPMirrorDiagnostics.localIPv4() ?? ""
             guard !localIP.isEmpty else {
-                checkFailure = "未获取到 Wi-Fi IP：请先在系统设置连接热点，再重新点启动。"
+                checkFailure = CPUserFacing.noLocalIP
                 return
             }
             controller.start(dashboardIP: store.dashboardIP, localIP: localIP,

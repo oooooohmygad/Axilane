@@ -44,20 +44,31 @@ final class CPMirrorController: ObservableObject {
         var label: String {
             switch self {
             case .idle: return "未启动"
-            case .identityMissing(let hint): return "缺少配件身份：\(hint)"
-            case .starting: return "正在启动本机 CarPlay…"
+            case .identityMissing: return "缺少配件身份"
+            case .starting: return "正在启动…"
             case .transportReady: return "配件端点已就绪"
-            case .linkConnected: return "iAP2 链路已连接"
-            case .authenticated: return "配件认证已通过"
-            case .identified: return "配件识别已通过"
-            case .sessionRequested: return "已请求 CarPlay 会话"
-            case .waitingControl: return "等待 CarPlay 控制连接…"
-            case .controlConnected: return "CarPlay 控制连接已建立"
-            case .localStreaming: return "CarPlay 已连接 · 本地可操作"
-            case .streaming: return "CarPlay + 极核仪表投屏中"
-            case .liveFallback(let reason): return "接收端运行中：\(reason)"
-            case .stopped(let reason): return reason.map { "已停止：\($0)" } ?? "已停止"
-            case .failed(let reason): return "失败：\(reason)"
+            case .linkConnected: return "链路已连接"
+            case .authenticated: return "认证已通过"
+            case .identified: return "识别已通过"
+            case .sessionRequested: return "已请求会话"
+            case .waitingControl: return "等待手机回连…"
+            case .controlConnected: return "控制连接已建立"
+            case .localStreaming: return "本机已出画"
+            case .streaming: return "本机 + 仪表投屏中"
+            case .liveFallback: return "连接中断，可重试"
+            case .stopped: return "已停止"
+            case .failed: return "已停止（异常）"
+            }
+        }
+
+        var userMessage: String? {
+            switch self {
+            case .identityMissing(let hint), .failed(let hint), .liveFallback(let hint):
+                return CPUserFacing.explain(hint)
+            case .stopped(let hint):
+                return hint
+            default:
+                return nil
             }
         }
 
@@ -281,8 +292,9 @@ final class CPMirrorController: ObservableObject {
         do {
             identity = try CPAccessoryIdentity.load()
         } catch {
-            setPhase(.identityMissing(error.localizedDescription))
             appendLog("缺少配件身份：\(error.localizedDescription)")
+            rollbackPartialStart()
+            setPhase(.identityMissing(CPUserFacing.explain(error.localizedDescription)))
             return
         }
 
@@ -375,8 +387,8 @@ final class CPMirrorController: ObservableObject {
                 self.appendLog("本地接收端告警（不中断引导）：\(reason)")
                 return
             }
-            self.setPhase(.failed(reason))
             self.appendLog("本地接收端失败：\(reason)")
+            self.stop(reason: reason, failed: true)
         }
         receiver.onListening = { [weak self] port in
             guard let self, self.startToken == token, self.receiver === receiver else { return }
@@ -405,7 +417,8 @@ final class CPMirrorController: ObservableObject {
         }
     }
 
-    func stop() {
+    /// 用户点停止：reason 为空。异常收尾：failed=true 时首页显示红色原因，并拆掉仪表投屏和本机 CarPlay。
+    func stop(reason: String? = nil, failed: Bool = false) {
         startToken = UUID()
         UIApplication.shared.isIdleTimerDisabled = false
         CPKeepAlive.shared.stop()
@@ -457,10 +470,23 @@ final class CPMirrorController: ObservableObject {
         zeehoSpecText = "极核 6.2 寸 1024×480 · H.264"
         // 停止投屏即解除 BMS 轮询保活（设备页回到自己的 onAppear/onDisappear 管理）
         Task { @MainActor in BMSStore.shared.setCastKeepAlive(false) }
-        if phase.isRunning {
-            setPhase(.stopped(nil))
+        let explained = reason.map(CPUserFacing.explain)
+        if phase.isRunning || failed {
+            setPhase(failed ? .failed(explained ?? "已停止") : .stopped(explained))
         }
-        appendLog("投屏已停止")
+        appendLog(explained.map { "已停止：\($0)" } ?? "投屏已停止")
+    }
+
+    /// start() 在发会话前失败：收掉已激活的保活，避免身份缺失后音频会话还挂着。
+    private func rollbackPartialStart() {
+        UIApplication.shared.isIdleTimerDisabled = false
+        CPKeepAlive.shared.stop()
+        firstFrameWatchTask?.cancel()
+        firstFrameWatchTask = nil
+        memoryWatchTask?.cancel()
+        memoryWatchTask = nil
+        previewServer.stop()
+        Task { @MainActor in BMSStore.shared.setCastKeepAlive(false) }
     }
 
     /// 引导失败后重试（不重启接收端，画面/触控不中断）。重试也带上 IP 盯守。
@@ -482,10 +508,14 @@ final class CPMirrorController: ObservableObject {
     }
 
     /// 会话被结束（锁屏被系统收回、路由变化、系统抢占）：自动重连最多 2 次，出画即清零。
-    /// 界面切到「接收端运行中」而不是假装还在投屏——本机接收端一直监听，收到 iOS 的新会话即恢复。
+    /// 两次仍无画面：停止仪表投屏和本机 CarPlay，避免界面还显示「投屏中」。
     private func handleSessionEnded() {
-        guard phase.isRunning, !sessionEndHandled, sessionRestarts < 2,
-              let configuration = currentConfiguration, let identity = currentIdentity else { return }
+        guard phase.isRunning, !sessionEndHandled else { return }
+        guard sessionRestarts < 2,
+              let configuration = currentConfiguration, let identity = currentIdentity else {
+            stop(reason: "CarPlay 会话被系统中断，自动重连未恢复", failed: true)
+            return
+        }
         sessionEndHandled = true
         sessionRestarts += 1
         localVideoReceived = false
@@ -501,6 +531,13 @@ final class CPMirrorController: ObservableObject {
             self.startBootstrap(with: configuration, identity: identity, token: token)
             self.startAddressWatch(initialAddress: configuration.address,
                                    configuration: configuration, identity: identity, token: token)
+            if attempt >= 2 {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 18) { [weak self] in
+                    guard let self, self.startToken == token, self.phase.isRunning,
+                          !self.localVideoReceived else { return }
+                    self.stop(reason: "CarPlay 会话被系统中断，自动重连未恢复", failed: true)
+                }
+            }
         }
     }
 
@@ -779,7 +816,17 @@ final class CPMirrorController: ObservableObject {
 
     /// 排一次退避重连（链路失败回调与 feeder 退出都走这里，计数防重复）。
     private func scheduleDashboardReconnect() {
-        guard phase.isRunning, castToZeeho, dashboardReconnects < 3 else { return }
+        guard phase.isRunning, castToZeeho else { return }
+        guard dashboardReconnects < 3 else {
+            zeehoStatus = "投屏已停止"
+            feederTask?.cancel()
+            feederTask = nil
+            zeehoLink?.stop()
+            zeehoLink = nil
+            dashboardActive = false
+            appendLog("仪表投屏自动重连已用尽，已停止仪表输出；本机 CarPlay 继续")
+            return
+        }
         // Wi-Fi 掉线/切网：本机已不在仪表网段 → 立即停止重试。
         // 不检查的话每轮都要干等公告通道 5 秒超时，三轮拖半分钟。
         guard dashboardNetworkAlive() else {
@@ -1063,7 +1110,7 @@ final class CPMirrorController: ObservableObject {
                 return
             }
             self.appendLog("后台没有保活资格（静音音频未激活且无画中画），系统会挂起 App，已停止 CarPlay")
-            self.stop()
+            self.stop(reason: "后台没有保活资格，系统会挂起 App", failed: true)
         }
         backgroundHoldWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)
