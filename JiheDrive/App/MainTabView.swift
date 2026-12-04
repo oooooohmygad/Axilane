@@ -89,7 +89,7 @@ struct MainTabView: View {
         .sensoryFeedback(.selection, trigger: tab)
         .onAppear(perform: applyStatusBar)
         .onChange(of: tab) { _, newTab in
-            holdPageTransitionFreeze(nanoseconds: 520_000_000)
+            holdPageTransitionFreeze(nanoseconds: 300_000_000)
             applyStatusBar()
             if newTab == .settings {
                 settingsUnloadTask?.cancel()
@@ -113,7 +113,7 @@ struct MainTabView: View {
     }
 
     /// 切 Tab 时短冻视频/3D，避免和液态胶囊抢合成。
-    private func holdPageTransitionFreeze(nanoseconds: UInt64 = 520_000_000) {
+    private func holdPageTransitionFreeze(nanoseconds: UInt64 = 300_000_000) {
         pageTransitioning = true
         let now = ProcessInfo.processInfo.systemUptime
         guard now - pageTransitionArmAt >= 0.25 else { return }
@@ -126,13 +126,13 @@ struct MainTabView: View {
         }
     }
 
-    /// 底栏胶囊用弹簧；页面新层先就位，旧层叠在上面缓出。
+    /// 底栏胶囊用弹簧；页面新层直接就位，旧层叠在上层短淡出——只有一层在做 opacity 动画，合成便宜不卡。
     private func selectTab(_ item: MainTab) {
         guard item != tab else { return }
         fadingTab = tab
         fadeOut = 1
-        withAnimation(Motion.liquidTab) { tab = item }
-        withAnimation(.easeOut(duration: 0.48)) { fadeOut = 0 }
+        tab = item
+        withAnimation(.easeOut(duration: 0.28)) { fadeOut = 0 }
     }
 
     @ViewBuilder
