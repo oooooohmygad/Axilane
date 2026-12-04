@@ -356,7 +356,7 @@ final class CPMirrorController: ObservableObject {
                 self.setPhase(.localStreaming)
                 // 兜底：引导已死/晚连/重连场景下 .controlConnected 可能不会再来，
                 // 出画时仪表链路还没跑就由这里拉起（startDashboardLink 幂等，不会重复启动）
-                if self.castToZeeho, self.zeehoLink != nil { self.startDashboardLink() }
+                if self.castToZeeho { self.startDashboardLink() }
             }
         }
         // CarPlay 主屏「车辆按钮」点按 → 打开 App 内车辆信息页
@@ -670,7 +670,8 @@ final class CPMirrorController: ObservableObject {
             case .sessionRequested: self.setPhase(.waitingControl)
             case .controlConnected:
                 self.setPhase(.controlConnected)
-                if self.castToZeeho { self.startDashboardLink() }
+                // 等本机收到 CarPlay 画面再连仪表。控制一通就开 10922 协商时还没有帧，
+                // 仪表会在 10 秒后断链，同时抢握手窗口，表现为本地也不出画。
             case .finished(let message), .failed(let message):
                 // 关键：引导失败不等于本地接收失败——接收端继续监听，预览保持可用。
                 self.appendLog("本机引导未成功：\(message)（本地接收端仍在运行）")
@@ -724,6 +725,7 @@ final class CPMirrorController: ObservableObject {
 
     private func startDashboardLink() {
         guard castToZeeho else { return }
+        guard localVideoReceived else { return }
         guard let link = zeehoLink else { return }
         guard !dashboardActive else { return }
         dashboardActive = true

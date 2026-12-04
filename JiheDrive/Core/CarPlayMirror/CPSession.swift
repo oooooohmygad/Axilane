@@ -404,6 +404,7 @@ final class CPReceiver {
             return CPRTSPResponse(body: try verify.handle(request.body), contentType: "application/pairing+tlv8")
         case ("GET", "/info"), ("POST", "/info"):
             let info = CPInfo.build(configuration)
+            log("GET /info 画面 \(configuration.width)×\(configuration.height)@\(CPInfo.sanitizedFPS(configuration.maxFPS))")
             return CPRTSPResponse(
                 body: try PropertyListSerialization.data(fromPropertyList: info, format: .binary, options: 0),
                 contentType: "application/x-apple-binary-plist")
@@ -435,7 +436,8 @@ final class CPReceiver {
             }
             return CPRTSPResponse()
         case ("TEARDOWN", _):
-            // 按流拆除：只停被指定的流，其余流保持。
+            // 按流拆除：只停被指定的流。空 TEARDOWN 不再拆掉整段媒体，
+            // 否则事件通道被掐后 iPhone 不会再发 type 110，本地和仪表都没画面。
             if try state.media?.teardown(request.body) == true { state.media = nil }
             return CPRTSPResponse()
         default:
@@ -516,20 +518,27 @@ final class CPMediaSession {
         }
         var response: [String: Any] = [:]
         if let streams = values["streams"] as? [[String: Any]] {
+            let types = streams.compactMap { stream -> Int? in
+                (stream["type"] as? NSNumber)?.intValue ?? stream["type"] as? Int
+            }
+            log("SETUP 媒体流类型：\(types.isEmpty ? "空" : types.map(String.init).joined(separator: ","))")
             var replies: [[String: Any]] = []
             for stream in streams {
-                guard let type = stream["type"] as? NSNumber else { throw CPError.malformed("媒体流类型") }
+                let type = (stream["type"] as? NSNumber)?.intValue ?? stream["type"] as? Int
+                guard let type else { throw CPError.malformed("媒体流类型") }
+                let connectionID = (stream["streamConnectionID"] as? NSNumber)?.uint64Value
+                    ?? (stream["streamConnectionID"] as? Int).map(UInt64.init)
+                    ?? stream["streamConnectionID"] as? UInt64
                 // 音频流（100/101/102）不支持：音频留在 iPhone 本机
-                guard type.intValue == 110,
-                      let connectionID = stream["streamConnectionID"] as? NSNumber else {
-                    log("跳过媒体流类型 \(type.intValue)（音频留在手机）")
+                guard type == 110, let connectionID else {
+                    log("跳过媒体流类型 \(type)（音频留在手机）")
                     continue
                 }
                 guard eventListener != nil else { throw CPError.malformed("初始 SETUP 前请求了屏幕流") }
                 video?.stop()
                 video = nil
                 videoListener?.stop()
-                screen = CPScreenStream(secret: secret, connectionID: connectionID.uint64Value)
+                screen = CPScreenStream(secret: secret, connectionID: connectionID)
                 videoPackets = 0
                 videoBytes = 0
                 let listener = try CPMediaTCPListener(queue: queue, peerAddress: peerAddress)
@@ -740,14 +749,25 @@ final class CPMediaSession {
         }
     }
 
-    /// 按流拆除：body 带 streams 时只停指定流（返回 false，会话保留）；否则整会话停止（返回 true）。
+    /// 按流拆除：body 带 streams 时只停指定流（返回 false，会话保留）。
+    /// 空 body / 无 streams：只停视频，保留事件+时钟——iPhone 常在 RECORD 后发一次
+    /// 空 TEARDOWN 再 SETUP type 110；整会话 stop 会让后续视频永远发不出来。
     func teardown(_ body: Data) throws -> Bool {
         guard !body.isEmpty,
               let values = try PropertyListSerialization.propertyList(from: body, format: nil) as? [String: Any],
               let streams = values["streams"] as? [[String: Any]] else {
-            stop()
-            return true
+            log("TEARDOWN 未指定流，仅停视频、保留事件通道")
+            video?.stop()
+            video = nil
+            videoListener?.stop()
+            videoListener = nil
+            screen = nil
+            return false
         }
+        let types = streams.compactMap { stream -> Int? in
+            (stream["type"] as? NSNumber)?.intValue ?? stream["type"] as? Int
+        }
+        log("TEARDOWN 流类型：\(types.map(String.init).joined(separator: ","))")
         for stream in streams {
             guard let type = stream["type"] as? NSNumber else { continue }
             if type.intValue == 110 {

@@ -48,12 +48,22 @@ enum CPDisplayConfig {
     }
 
     /// 分辨率档位面积 + 比例 → 实际声明宽高：
-    /// 高 = min(1080, 1920/比例, √(面积/比例))，下限 320；宽高取偶（H.264 4:2:0 要求）。
+    /// 高 = min(1080, 1920/比例, √(面积/比例))，下限 320。
+    /// 宽高必须是 16 的倍数：CarPlay 走 H.264 宏块编码，非 16 对齐时 iPhone
+    /// 会 SETUP 后立刻 TEARDOWN、永远不发 type 110 视频流（本地预览与仪表都会黑屏）。
     static func displaySize(pixelBudget: Int, ratio: Double) -> (width: Int, height: Int) {
         let aspect = min(max(ratio, 320.0 / 1080.0), 1920.0 / 320.0)
         let height = max(320, min(1080.0, 1920.0 / aspect, (Double(pixelBudget) / aspect).squareRoot()))
-        return (min(1920, max(320, Int(height * aspect / 2) * 2)),
-                min(1080, max(320, Int(height / 2) * 2)))
+        let evenW = min(1920, max(320, Int(height * aspect / 2) * 2))
+        let evenH = min(1080, max(320, Int(height / 2) * 2))
+        return (align16(evenW, minimum: 320, maximum: 1920),
+                align16(evenH, minimum: 320, maximum: 1080))
+    }
+
+    private static func align16(_ value: Int, minimum: Int, maximum: Int) -> Int {
+        let snapped = (value / 16) * 16
+        if snapped >= minimum { return min(maximum, snapped) }
+        return min(maximum, ((minimum + 15) / 16) * 16)
     }
 
     enum FPS: Int, CaseIterable, Identifiable {
@@ -128,9 +138,21 @@ enum CPDisplayConfig {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: fpsKey) }
     }
 
-    /// 实际声明给 iOS 的宽高：分辨率档位面积预算 × 所选画面比例
-    static var width: Int { displaySize(pixelBudget: resolution.pixelBudget, ratio: aspect.ratio).width }
-    static var height: Int { displaySize(pixelBudget: resolution.pixelBudget, ratio: aspect.ratio).height }
+    /// 实际声明给 iOS 的宽高。
+    /// 「仪表 32:15」钉死极核同款尺寸：以前本机能出画就是 1024×480；
+    /// 用 720P 预算去乘 32:15 会算出 1402×656，iPhone 握手后立刻 TEARDOWN、本机预览全黑。
+    static var width: Int { declaredSize.width }
+    static var height: Int { declaredSize.height }
+
+    private static var declaredSize: (width: Int, height: Int) {
+        if aspect == .dash3215 {
+            switch resolution {
+            case .p480, .p720: return (1024, 480)
+            case .p1080, .p1440: return (1536, 720)
+            }
+        }
+        return displaySize(pixelBudget: resolution.pixelBudget, ratio: aspect.ratio)
+    }
     /// 帧率规整（CarPlay 要求 30–60 步进 5，四舍五入）
     static var sanitizedFPS: Int {
         let clamped = min(60, max(30, fps.rawValue))
