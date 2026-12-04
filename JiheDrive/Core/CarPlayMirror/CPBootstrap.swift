@@ -232,17 +232,17 @@ final class CPBootstrap {
                 }
             }
             if controlConnected || requested { return }
-            // 家里 Wi-Fi 实测：连发 0x4301（先不入网再入网再 127.0.0.1）会把
-            // iOS 正在进行的回连冲掉。只发一次「本机 IP + 当前网 SSID」，
+            // 实测对照（12-04）：0x4301 带 Wi-Fi 预设（SSID 对错都试过）iPhone 永不回连；
+            // 不带预设只发地址+端口，23ms 即建立控制连接（mirror-2026-12-02.log 16:24 实锤）。
             // 8 秒后用同一地址再发一次，绝不改成环回地址。
             let lan = configuration.address
-            try requestSession(configuration, address: lan, includeWiFi: true)
+            try requestSession(configuration, address: lan)
             if !requested {
                 schedule(after: 8) { [weak self] in
                     guard let self, self.active, !self.controlConnected else { return }
                     do {
                         let live = self.configuration ?? CPInfo.Configuration.default(deviceID: "")
-                        try self.requestSession(live, address: live.address, includeWiFi: true)
+                        try self.requestSession(live, address: live.address)
                     } catch {
                         self.stage("跳过该次 StartSession：\(error.localizedDescription)")
                     }
@@ -257,31 +257,16 @@ final class CPBootstrap {
     }
 
     private func requestSession(_ configuration: CPInfo.Configuration,
-                                address: String,
-                                includeWiFi: Bool) throws {
+                                address: String) throws {
         let target = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else {
             throw CPError.malformed("本机地址为空，暂不发 CarPlay 会话（等 Wi-Fi 地址恢复）")
         }
-        var wifiInfo: CPIAP2.WiFiInfo?
-        if includeWiFi {
-            if let wifi = CPWiFiDefaults.validated() {
-                if wifi.password.isEmpty {
-                    stage("未保存「\(wifi.ssid)」密码：StartSession 只带地址，请在 CarPlay 页填写当前家里 Wi-Fi 密码")
-                } else {
-                    // 信道 0：不让 iOS 切 5G/2.4G，沿用手机已经连上的那张网
-                    wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: 0)
-                }
-            } else if let reason = CPWiFiDefaults.validationError() {
-                stage("Wi-Fi 预设未生效：\(reason)")
-            }
-        }
-        let tag = wifiInfo == nil ? "不入网" : "当前网 \(wifiInfo!.ssid)"
-        stage("StartSession \(target):\(configuration.port)（\(tag)）")
+        stage("StartSession \(target):\(configuration.port)（不入网）")
         try send(CPIAP2.carPlayStartSession(address: target,
                                             port: configuration.port,
                                             deviceID: configuration.deviceID,
-                                            wifi: wifiInfo,
+                                            wifi: nil,
                                             serviceName: configuration.name))
     }
 }
