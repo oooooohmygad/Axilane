@@ -106,9 +106,36 @@ enum CommunityTask {
         var summary: String
     }
 
-    /// 今日任务帖定位结果
+    /// 今日任务帖定位结果。
+    /// 点赞/分享用 postId；删帖用 articleId（mineArticleInfo 列表项里两者是不同字段，
+    /// 拿 postId 去删会「找不到文章」——参考小程序 articleIdOf 实锤）。
     struct TaskPost {
+        let postId: String
         let articleId: String
+    }
+
+    /// 点赞/分享的 ID：postId 优先（参考 postIdOf）
+    private static func postID(_ item: [String: Any]) -> String? {
+        for key in ["postId", "postid", "uuid", "tuuid", "id", "articleId", "articleID"] {
+            let text = "\(item[key] ?? "")".trimmingCharacters(in: .whitespaces)
+            if !text.isEmpty, text != "<null>" { return text }
+        }
+        return nil
+    }
+
+    /// 删帖的 ID：articleId 优先（参考 articleIdOf 的顺序），缺失回落 postId
+    private static func deleteID(_ item: [String: Any]) -> String? {
+        for key in ["articleId", "articleID", "tuuid", "uuid", "postId", "postid", "id"] {
+            let text = "\(item[key] ?? "")".trimmingCharacters(in: .whitespaces)
+            if !text.isEmpty, text != "<null>" { return text }
+        }
+        return nil
+    }
+
+    /// 从一条列表项/发帖响应提取任务帖（postId + articleId 成对）
+    private static func taskPost(from item: [String: Any]) -> TaskPost? {
+        guard let postId = postID(item) else { return nil }
+        return TaskPost(postId: postId, articleId: deleteID(item) ?? postId)
     }
 
     static func run(userId: String) async -> Result {
@@ -133,14 +160,10 @@ enum CommunityTask {
                 }
                 let create = try await ZeehoClient.shared.post(
                     "\(base)/commonArticle",
-                    body: [
-                        "postcontent": postContent,
-                        "topicid": "",
-                        "postSubInfo": ["topicList": []],
-                    ]
+                    body: ["postcontent": postContent]
                 )
                 let createCode = ZeehoClient.codeString(create["code"])
-                let createMsg = "\(create["message"] ?? create["msg"] ?? "")"
+                let createMsg = "\(create["msg"] ?? create["message"] ?? "")"
                 let createOK = createCode == "10000"
                 let createAlready = createMsg.contains("重复")
                     || createMsg.contains("上限")
@@ -159,8 +182,13 @@ enum CommunityTask {
                     // 发帖失败：不落闸门，下次刷新重试
                     return Result(success: false, summary: steps.joined(separator: " | "))
                 }
-                // 新帖进「我的文章」列表有索引延迟：500ms/1s/2s 三次重查
-                task = await waitForTaskPost(userId: userId)
+                // 发帖响应 data 里就带帖子 ID（参考小程序 postIdOf(create.data) 实锤），
+                // 「我的文章」列表有索引延迟，只在响应拿不到 ID 时才轮询列表
+                if let data = create["data"] as? [String: Any], let created = taskPost(from: data) {
+                    task = created
+                } else {
+                    task = await waitForTaskPost(userId: userId)
+                }
             }
 
             guard let post = task else {
@@ -170,11 +198,11 @@ enum CommunityTask {
             }
 
             try await Task.sleep(nanoseconds: 300_000_000)
-            let liked = await likePost(post.articleId)
+            let liked = await likePost(post.postId)
             steps.append(liked ? "点赞:OK" : "点赞:FAIL")
 
             try await Task.sleep(nanoseconds: 300_000_000)
-            let shared = await sharePost(post.articleId)
+            let shared = await sharePost(post.postId)
             steps.append(shared ? "分享:OK" : "分享:FAIL")
 
             try await Task.sleep(nanoseconds: 300_000_000)
@@ -206,7 +234,7 @@ enum CommunityTask {
             guard dayKey(when) == todayKey() else { continue }
             let text = "\(item["postcontent"] ?? item["content"] ?? item["postContent"] ?? "")"
             guard text.contains(postContent) else { continue }
-            if let id = postID(item) { return TaskPost(articleId: id) }
+            return taskPost(from: item)
         }
         return nil
     }
@@ -246,8 +274,8 @@ enum CommunityTask {
             guard text.contains(postContent) else { continue }
             let when = "\(item["createDate"] ?? item["createTime"] ?? item["updateDate"] ?? "")"
             guard dayKey(when) != todayKey() else { continue }  // 今天的已在主链处理
-            guard let id = postID(item) else { continue }
-            if await deletePost(id) {
+            guard let post = taskPost(from: item) else { continue }
+            if await deletePost(post.articleId) {
                 removed += 1
                 try? await Task.sleep(nanoseconds: 300_000_000)
             }
@@ -279,36 +307,26 @@ enum CommunityTask {
         return false
     }
 
-    /// 分享计数 PUT 无 body，再打积分接口。
-    private static func sharePost(_ articleId: String) async -> Bool {
+    /// 分享计数 PUT 带 `{}` body（参考小程序实锤，空 body 服务端会拒），再打积分接口。
+    private static func sharePost(_ postId: String) async -> Bool {
         let already = ["已分享", "重复", "上限"]
-        let share = try? await ZeehoClient.shared.put("\(base)/article/share/\(articleId)")
+        let share = try? await ZeehoClient.shared.put("\(base)/article/share/\(postId)", body: [:])
         let shareOK = share.map { accepted($0, already: already) } ?? false
         let bonus = try? await ZeehoClient.shared.get("\(mine)/integral/adjustByShare")
         let bonusOK = bonus.map { accepted($0, already: already + ["分享"]) } ?? false
         return shareOK || bonusOK
     }
 
-    /// 官方删帖 query 是 postType=1。0 失败再试 1。
+    /// 删帖：postType=0 才是普通帖子；=1 是活动帖，网关判 30121 permit error（参考小程序实锤）
     private static func deletePost(_ articleId: String) async -> Bool {
         let already = ["已删", "不存在", "找不到"]
-        for postType in ["1", "0"] {
-            if let res = try? await ZeehoClient.shared.delete(
-                "\(base)/commonArticle/deleteArticle",
-                query: ["articleId": articleId, "postType": postType]
-            ), accepted(res, already: already) {
-                return true
-            }
+        if let res = try? await ZeehoClient.shared.delete(
+            "\(base)/commonArticle/deleteArticle",
+            query: ["articleId": articleId, "postType": "0"]
+        ), accepted(res, already: already) {
+            return true
         }
         return false
-    }
-
-    private static func postID(_ item: [String: Any]) -> String? {
-        for key in ["postId", "postid", "uuid", "tuuid", "id", "articleId", "articleID"] {
-            let text = "\(item[key] ?? "")".trimmingCharacters(in: .whitespaces)
-            if !text.isEmpty, text != "<null>" { return text }
-        }
-        return nil
     }
 
     private static func articleList(_ data: Any?) -> [[String: Any]] {
@@ -341,10 +359,10 @@ enum CommunityTask {
             if name.contains("发帖") || name.contains("帖子") || name.contains("发布") { post = true }
             else if name.contains("点赞") { like = true }
             else if name.contains("分享") { share = true }
-            if quotaFull(remarks) { return true }
         }
-        // 今天已经拿过发帖分，就视为做过，绝不再 create
-        return post || (like && share)
+        // 三类都齐才算完成（参考小程序同款判定）：post || (like && share) 会把
+        // 「发帖成功但分享失败」误判成完成，分享分没领到就落闸
+        return post && like && share
     }
 
     /// remarks 形如「每日上限1次  (1/1)」表示今日额度已用完
