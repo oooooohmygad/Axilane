@@ -6,6 +6,8 @@ final class KeychainStore {
 
     enum Key: String {
         case token = "zeeho_token"
+        case refreshToken = "zeeho_refresh_token"
+        case tokenExpiresAt = "zeeho_token_expires_at"
         case userId = "zeeho_user_id"
         case selectedVin = "widget_selected_vin"
         case widgetSnap = "widget_snap_json"

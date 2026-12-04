@@ -43,18 +43,18 @@ enum CPInfo {
         /// iPhone 会在 CarPlay 主屏渲染该按钮，点按时发 requestUI 命令。
         var oemIconPNG: Data?
         /// 车辆按钮下方显示的文字。
-        var oemIconLabel: String = "极核智行"
-        /// 多尺寸图标（CarPlay 会挑合适的）；优先于单张 oemIconPNG
-        var oemIconSet: [Data] = []
+        var oemIconLabel: String = "Ride智行"
 
         static func `default`(deviceID: String) -> Configuration {
-            // 画面参数来自设置（CPDisplayConfig）：默认与极核 6.2 寸仪表一致；
+            // 画面参数来自设置（CPDisplayConfig）：默认 720P 档 × 仪表 32:15 比例（投极核满屏）；
             // 物理宽度决定 CarPlay 主屏图标大小（mm 越大图标越小）
-            Configuration(name: "极核智行", deviceID: deviceID,
+            Configuration(name: "Ride智行", deviceID: deviceID,
                           width: CPDisplayConfig.width, height: CPDisplayConfig.height,
                           maxFPS: CPDisplayConfig.sanitizedFPS,
                           widthPhysicalMM: CPDisplayConfig.widthPhysicalMM)
         }
+        /// 多尺寸图标（CarPlay 会挑合适的）；优先于单张 oemIconPNG
+        var oemIconSet: [Data] = []
     }
 
     static func build(_ config: Configuration) -> [String: Any] {
@@ -74,8 +74,7 @@ enum CPInfo {
             "features": displayFeatureHighFidelityTouch | displayFeatureKnobs,
             "primaryInputDevice": 1,
             // 外观：0 = 自动跟随手机；白天/夜间由会话就绪后发 setNightMode 命令切换
-            "uiAppearanceMode": 0, "uiAppearanceSetting": 0,
-            "mapAppearanceMode": 0, "mapAppearanceSetting": 0,
+            // （注意：字典字面量 key 重复会触发 Swift 运行时崩溃，此前构建 203 即因此闪退）
             "uiAppearanceMode": 0, "uiAppearanceSetting": 0,
             "mapAppearanceMode": 0, "mapAppearanceSetting": 0,
             "viewAreas": [view], "initialViewArea": 0,
@@ -83,23 +82,25 @@ enum CPInfo {
         let resource: [String: Any] = ["resourceID": 1, "transferType": 1, "transferPriority": 100,
                                        "takeConstraint": 100, "borrowConstraint": 100,
                                        "unborrowConstraint": 100]
+        // speechMode 0 = 当前没在说话，但配件能跟 Siri 共存。
+        // 写成 -1（不适用）时，iPhone 呼叫 Siri 会直接拆掉 CarPlay 会话。
         let modes: [String: Any] = ["resources": [resource], "appStates": [
-            ["appStateID": 2, "state": false], ["appStateID": 1, "speechMode": -1],
+            ["appStateID": 2, "state": false], ["appStateID": 1, "speechMode": 0],
             ["appStateID": 3, "state": false],
         ]]
         let hidDevices = [
-            hidDevice(HID.touch, name: "极核智行触控屏",
+            hidDevice(HID.touch, name: "Ride智行触控屏",
                       descriptor: touchDescriptor(width: config.width, height: config.height)),
-            hidDevice(HID.knob, name: "极核智行旋钮", descriptor: knobDescriptor),
-            hidDevice(HID.media, name: "极核智行多媒体键", descriptor: mediaDescriptor),
-            hidDevice(HID.telephony, name: "极核智行电话键", descriptor: telephonyDescriptor),
+            hidDevice(HID.knob, name: "Ride智行旋钮", descriptor: knobDescriptor),
+            hidDevice(HID.media, name: "Ride智行多媒体键", descriptor: mediaDescriptor),
+            hidDevice(HID.telephony, name: "Ride智行电话键", descriptor: telephonyDescriptor),
         ]
         var info: [String: Any] = [
             "sourceVersion": "509.11",
             "features": NSNumber(value: features(audio: false)),
             "statusFlags": 4,
             "model": "JiheDrive1,1",
-            "manufacturer": "极核智行",
+            "manufacturer": "Ride智行",
             "deviceID": config.deviceID,
             "bluetoothIDs": [config.deviceID],
             "name": config.name,
@@ -139,7 +140,9 @@ enum CPInfo {
         return entries
     }
 
-    /// 从 PNG 找 IHDR 读边长（兼容 CgBI 插在签名后的情况）；只接受 1–192 正方形。
+    /// 从 PNG 数据块里扫描 IHDR 读边长（兼容 CgBI 块插在签名后的情况，
+    /// UIImage.pngData() 的产物即是——固定偏移解析会把 CgBI 当 IHDR 读错尺寸，
+    /// 导致 oemIcons 永远为空、CarPlay 主屏不显示图标和名称）；只接受 1–192 正方形。
     static func vehicleButtonSize(in png: Data) -> Int? {
         let bytes = [UInt8](png)
         guard bytes.count >= 24, bytes[0] == 0x89, bytes[1] == 0x50 else { return nil }
@@ -193,16 +196,8 @@ enum CPInfo {
         return report
     }
 
-    /// [select | home<<1 | back<<2, x, y, wheel]。
-    static func knobReport(select: Bool = false, home: Bool = false,
-                           back: Bool = false, wheel: Int8 = 0) -> Data {
-        Data([(select ? 1 : 0) | (home ? 2 : 0) | (back ? 4 : 0), 0, 0,
-              UInt8(bitPattern: wheel)])
-    }
-
-    enum MediaKey: UInt8 {
-        case play = 1, pause = 2, playPause = 3, next = 4, previous = 5
-    }
+    // 旋钮/媒体键的 HID 报告构造已随「按键控制 CarPlay」功能整体删除；
+    // /info 的 HID 设备声明保留（会话协商按既有能力位工作，勿改动）。
 
     // MARK: HID 描述符
 

@@ -75,6 +75,7 @@ struct ReplayMap: UIViewRepresentable {
         private var maxSpeed: Double = 40
         private var lineColors: [ObjectIdentifier: UIColor] = [:]
         private var lineWidths: [ObjectIdentifier: CGFloat] = [:]
+        private var routeOverlay: ReplayTrackOverlay?
         private var marker: ReplayCursorAnnotation?
         private var didFit = false
         private var didZoomFollow = false
@@ -95,6 +96,8 @@ struct ReplayMap: UIViewRepresentable {
         private var lastProgressStamp: CFTimeInterval = 0
         private var cinematicEnabled = false
         private var displayHeading: CLLocationDirection = 0
+        private var displayDistance: CLLocationDistance = 580
+        private var displayPitch: CGFloat = 56
         private var lastCourse: CLLocationDirection = 0
         /// 上一帧 onTick 时刻：平滑系数按真实帧间隔算，掉帧时不再放大滞后
         private var lastTickTime: CFTimeInterval = 0
@@ -113,22 +116,14 @@ struct ReplayMap: UIViewRepresentable {
 
             maxSpeed = max(self.speeds.max() ?? 0, 1)
 
-            // 按断点拆链：每段骑行独立做速度着色分段，段与段之间不连线
-            let chainStarts = ([0] + breaks.filter { $0 > 0 && $0 < points.count }).sorted()
-            for (i, chainStart) in chainStarts.enumerated() {
-                let chainEnd = (i + 1 < chainStarts.count) ? chainStarts[i + 1] : points.count
-                var index = chainStart
-                while index < chainEnd - 1 {
-                    let tone = toneIndex(speed(at: index))
-                    var end = index + 1
-                    while end < chainEnd - 1, toneIndex(speed(at: end)) == tone {
-                        end += 1
-                    }
-                    let slice = Array(points[index...end])
-                    addLine(map, slice, color: Self.palette[tone], width: 5)
-                    index = end
-                }
-            }
+            let overlay = ReplayTrackOverlay(
+                coordinates: points,
+                speeds: self.speeds,
+                breaks: Set(breaks.filter { $0 > 0 && $0 < points.count }),
+                maxSpeed: maxSpeed
+            )
+            routeOverlay = overlay
+            map.addOverlay(overlay, level: .aboveRoads)
 
             let start = MKPointAnnotation()
             start.coordinate = points[0]
@@ -151,34 +146,6 @@ struct ReplayMap: UIViewRepresentable {
             fit(map: map, points: points)
         }
 
-        private func addLine(
-            _ map: MKMapView,
-            _ coordinates: [CLLocationCoordinate2D],
-            color: UIColor,
-            width: CGFloat
-        ) {
-            guard coordinates.count > 1 else { return }
-            let line = MKPolyline(coordinates: coordinates, count: coordinates.count)
-            lineColors[ObjectIdentifier(line)] = color
-            lineWidths[ObjectIdentifier(line)] = width
-            map.addOverlay(line, level: .aboveRoads)
-        }
-
-        private func speed(at index: Int) -> Double {
-            guard index >= 0, index < speeds.count else { return 0 }
-            let next = min(index + 1, speeds.count - 1)
-            return max(speeds[index], speeds[next])
-        }
-
-        private func toneIndex(_ value: Double) -> Int {
-            let ratio = min(max(value / maxSpeed, 0), 1)
-            if ratio < 0.22 { return 0 }
-            if ratio < 0.42 { return 1 }
-            if ratio < 0.62 { return 2 }
-            if ratio < 0.82 { return 3 }
-            return 4
-        }
-
         private func fit(map: MKMapView, points: [CLLocationCoordinate2D]) {
             guard !didFit, points.count > 1 else { return }
             didFit = true
@@ -199,14 +166,15 @@ struct ReplayMap: UIViewRepresentable {
             map.isZoomEnabled = true
             map.isScrollEnabled = true
             applyStyle(map: map, cinematic: cinematic)
-            refreshCursor(on: map)
-            guard allPoints.count > 1 else { return }
+            guard allPoints.count > 1 else {
+                refreshCursor(on: map)
+                return
+            }
 
             let now = CACurrentMediaTime()
             if lastProgressStamp > 0 {
                 let dt = now - lastProgressStamp
                 let delta = progress - self.progress
-                // 只接受正常播放的小幅前进：循环重开/拖动的大跳不外推，避免光标猛甩一下
                 if dt > 0.002, dt < 0.25, delta >= 0, delta < 0.05 {
                     progressVelocity = delta / dt
                 }
@@ -216,12 +184,12 @@ struct ReplayMap: UIViewRepresentable {
             self.progress = progress
             lastProgressStamp = now
 
-            let pose = applyPose(progress: progress, on: map)
-
             if !follow {
                 followEnabled = false
                 progressVelocity = 0
                 stopLink()
+                _ = applyPose(progress: progress, on: map)
+                refreshCursor(on: map)
                 if progress < 0.02, didZoomFollow {
                     didZoomFollow = false
                     didFit = false
@@ -232,18 +200,27 @@ struct ReplayMap: UIViewRepresentable {
 
             followEnabled = true
             startLink()
+            // 跟车时钟已经在画光标/相机：SwiftUI 60Hz 再 applyPose 会和预测位置互抢，轨迹线跟着抖
+            if displayLink != nil, didZoomFollow {
+                return
+            }
+            let pose = applyPose(progress: progress, on: map)
+            refreshCursor(on: map)
             if !didZoomFollow {
                 didZoomFollow = true
-                lerpUntil = now + (cinematic ? 0.55 : 0.16)
-                let heading = cinematicEnabled ? displayHeading : 0
-                let camera = MKMapCamera(
-                    lookingAtCenter: pose,
-                    // 距离拉远：太近瓦片每帧重绘卡顿，也太压迫；电影 950 / 平面 1800
-                    fromDistance: cinematicEnabled ? 950 : 1800,
-                    pitch: cinematicEnabled ? 58 : 0,
-                    heading: heading
-                )
-                map.setCamera(camera, animated: true)
+                lerpUntil = now + (cinematic ? 0.72 : 0.16)
+                if cinematicEnabled {
+                    let shot = chaseShot(at: pose, speed: marker?.speed ?? 0, snap: true)
+                    map.setCamera(shot, animated: true)
+                } else {
+                    let camera = MKMapCamera(
+                        lookingAtCenter: pose,
+                        fromDistance: 1800,
+                        pitch: 0,
+                        heading: 0
+                    )
+                    map.setCamera(camera, animated: true)
+                }
             }
         }
 
@@ -253,6 +230,8 @@ struct ReplayMap: UIViewRepresentable {
             didZoomFollow = false
             if cinematic {
                 displayHeading = lastCourse
+                displayDistance = 580
+                displayPitch = 56
                 MapAppearance.applyCinematic(to: map)
             } else {
                 MapAppearance.apply(to: map)
@@ -338,6 +317,49 @@ struct ReplayMap: UIViewRepresentable {
             return (deg + 360).truncatingRemainder(dividingBy: 360)
         }
 
+        /// 后上方追车：镜头看向车前方路面，车落在画面偏下，距离/俯仰随车速拉开。
+        private func chaseShot(
+            at vehicle: CLLocationCoordinate2D,
+            speed: Double,
+            snap: Bool,
+            blend: Double = 1
+        ) -> MKMapCamera {
+            let capped = min(max(speed, 0), 72)
+            let t = capped / 72
+            let wantDistance = 460 + 240 * t
+            let wantPitch = 60 - 10 * t
+            if snap {
+                displayDistance = wantDistance
+                displayPitch = wantPitch
+            } else {
+                displayDistance += (wantDistance - displayDistance) * blend
+                displayPitch += (wantPitch - displayPitch) * blend
+            }
+            let lookAhead = 22 + 48 * t
+            let focus = shift(vehicle, heading: displayHeading, meters: lookAhead)
+            return MKMapCamera(
+                lookingAtCenter: focus,
+                fromDistance: displayDistance,
+                pitch: displayPitch,
+                heading: displayHeading
+            )
+        }
+
+        private func shift(
+            _ origin: CLLocationCoordinate2D,
+            heading: CLLocationDirection,
+            meters: CLLocationDistance
+        ) -> CLLocationCoordinate2D {
+            let rad = heading * .pi / 180
+            let dLat = meters * cos(rad) / 111_320
+            let cosLat = max(0.2, cos(origin.latitude * .pi / 180))
+            let dLon = meters * sin(rad) / (111_320 * cosLat)
+            return CLLocationCoordinate2D(
+                latitude: origin.latitude + dLat,
+                longitude: origin.longitude + dLon
+            )
+        }
+
         private func blendHeading(to next: CLLocationDirection, k: Double) -> CLLocationDirection {
             var delta = next - displayHeading
             while delta > 180 { delta -= 360 }
@@ -376,13 +398,9 @@ struct ReplayMap: UIViewRepresentable {
             let frame = lastTickTime > 0 ? min(0.1, now - lastTickTime) : (link.duration > 0 ? link.duration : 1.0 / 60.0)
             lastTickTime = now
             if cinematicEnabled {
-                let heading = blendHeading(to: lastCourse, k: min(1, 1 - exp(-frame / 0.18)))
-                let camera = MKMapCamera(
-                    lookingAtCenter: target,
-                    fromDistance: 950,
-                    pitch: 58,
-                    heading: heading
-                )
+                let k = min(1, 1 - exp(-frame / 0.28))
+                _ = blendHeading(to: lastCourse, k: k)
+                let camera = chaseShot(at: target, speed: marker?.speed ?? 0, snap: false, blend: k)
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 map.camera = camera
@@ -432,6 +450,9 @@ struct ReplayMap: UIViewRepresentable {
         }
 
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            if overlay is ReplayTrackOverlay {
+                return ReplayTrackRenderer(overlay: overlay)
+            }
             guard let line = overlay as? MKPolyline else {
                 return MKOverlayRenderer(overlay: overlay)
             }
@@ -560,6 +581,103 @@ struct ReplayMap: UIViewRepresentable {
     }
 }
 
+// MARK: - 整条轨迹一张 overlay：追车时不再每段 polyline 各自重投影而跳动
+
+final class ReplayTrackOverlay: NSObject, MKOverlay {
+    let coordinates: [CLLocationCoordinate2D]
+    let speeds: [Double]
+    let breaks: Set<Int>
+    let maxSpeed: Double
+    let boundingMapRect: MKMapRect
+    let coordinate: CLLocationCoordinate2D
+
+    init(coordinates: [CLLocationCoordinate2D], speeds: [Double], breaks: Set<Int>, maxSpeed: Double) {
+        self.coordinates = coordinates
+        self.speeds = speeds
+        self.breaks = breaks
+        self.maxSpeed = max(maxSpeed, 1)
+        var rect = MKMapRect.null
+        for item in coordinates {
+            let point = MKMapPoint(item)
+            rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
+        }
+        self.boundingMapRect = rect.insetBy(dx: -80, dy: -80)
+        self.coordinate = coordinates.first ?? CLLocationCoordinate2D()
+        super.init()
+    }
+}
+
+final class ReplayTrackRenderer: MKOverlayRenderer {
+    override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale) {
+        guard let route = overlay as? ReplayTrackOverlay else { return }
+        let coords = route.coordinates
+        guard coords.count > 1, let ctx = UIGraphicsGetCurrentContext() else { return }
+
+        let unit = MKRoadWidthAtZoomScale(zoomScale)
+        let core = max(3.4, min(8.0, unit * 0.20))
+        let casing = core + max(2.2, unit * 0.09)
+        let points = coords.map { point(for: MKMapPoint($0)) }
+
+        func connected(_ index: Int) -> Bool {
+            index >= 0 && index < coords.count - 1 && !route.breaks.contains(index + 1)
+        }
+
+        ctx.setLineCap(.round)
+        ctx.setLineJoin(.round)
+        ctx.setStrokeColor(UIColor.white.withAlphaComponent(0.94).cgColor)
+        ctx.setLineWidth(casing)
+        ctx.beginPath()
+        var penDown = false
+        for i in 0..<points.count {
+            if i == 0 || !connected(i - 1) {
+                ctx.move(to: points[i])
+                penDown = true
+                continue
+            }
+            if penDown { ctx.addLine(to: points[i]) }
+        }
+        ctx.strokePath()
+
+        var i = 0
+        while i < coords.count - 1 {
+            guard connected(i) else {
+                i += 1
+                continue
+            }
+            let tone = toneIndex(speed(at: i, route: route), maxSpeed: route.maxSpeed)
+            var end = i + 1
+            while end < coords.count - 1, connected(end),
+                  toneIndex(speed(at: end, route: route), maxSpeed: route.maxSpeed) == tone {
+                end += 1
+            }
+            ctx.setStrokeColor(ReplayMap.Coordinator.palette[tone].cgColor)
+            ctx.setLineWidth(core)
+            ctx.beginPath()
+            ctx.move(to: points[i])
+            for k in (i + 1)...end {
+                ctx.addLine(to: points[k])
+            }
+            ctx.strokePath()
+            i = end
+        }
+    }
+
+    private func speed(at index: Int, route: ReplayTrackOverlay) -> Double {
+        guard index >= 0, index < route.speeds.count else { return 0 }
+        let next = min(index + 1, route.speeds.count - 1)
+        return max(route.speeds[index], route.speeds[next])
+    }
+
+    private func toneIndex(_ value: Double, maxSpeed: Double) -> Int {
+        let ratio = min(max(value / maxSpeed, 0), 1)
+        if ratio < 0.22 { return 0 }
+        if ratio < 0.42 { return 1 }
+        if ratio < 0.62 { return 2 }
+        if ratio < 0.82 { return 3 }
+        return 4
+    }
+}
+
 // MARK: - 回放光标：速度气泡，0 显示「静止」
 
 final class ReplayCursorAnnotation: MKPointAnnotation {
@@ -570,7 +688,7 @@ final class ReplayCursorAnnotation: MKPointAnnotation {
 final class ReplayCursorView: MKAnnotationView {
     static let reuseID = "replay-cursor"
     private static let dotSize: CGFloat = 14
-    private static let model3DSize = CGSize(width: 132, height: 96)
+    private static let model3DSize = CGSize(width: 176, height: 128)
     /// GLB 默认车头朝右；再加 180° 后车头对准行驶方向（上次 -90° 会前后反）
     private static let modelYawBias: CLLocationDirection = 90
 
@@ -608,7 +726,7 @@ final class ReplayCursorView: MKAnnotationView {
         sceneView.isOpaque = false
         sceneView.layer.isOpaque = false
         sceneView.autoenablesDefaultLighting = false
-        sceneView.antialiasingMode = .multisampling2X
+        sceneView.antialiasingMode = .multisampling4X
         sceneView.allowsCameraControl = false
         sceneView.isUserInteractionEnabled = false
         sceneView.rendersContinuously = true
@@ -668,7 +786,7 @@ final class ReplayCursorView: MKAnnotationView {
                 width: width,
                 height: 20
             )
-            centerOffset = CGPoint(x: 0, y: -22)
+            centerOffset = CGPoint(x: 0, y: -18)
         } else {
             // 2D 回放统一用圆点：官方车图每帧旋转重绘，低端机上太卡
             shownHeading = nil
@@ -696,13 +814,14 @@ final class ReplayCursorView: MKAnnotationView {
     }
 
     private func attachGLB(_ file: URL) {
-        if web == nil {
-            let view = ReplayMapGLBView.make()
-            view.isHidden = true
-            insertSubview(view, belowSubview: bubble)
-            web = view
+        if web?.loadedFile == file, web?.superview === self {
+            return
         }
-        web?.loadGLB(file)
+        web?.removeFromSuperview()
+        let view = ReplayMapGLBPool.borrow(file)
+        view.isHidden = false
+        insertSubview(view, belowSubview: bubble)
+        web = view
     }
 
     private func screenHeading(heading: CLLocationDirection, mapHeading: CLLocationDirection) -> CLLocationDirection {
@@ -714,7 +833,7 @@ final class ReplayCursorView: MKAnnotationView {
         var delta = screen - from
         while delta > 180 { delta -= 360 }
         while delta < -180 { delta += 360 }
-        let next = from + delta * (shownHeading == nil ? 1 : 0.45)
+        let next = from + delta * (shownHeading == nil ? 1 : 0.28)
         var wrapped = next
         while wrapped < 0 { wrapped += 360 }
         while wrapped >= 360 { wrapped -= 360 }
@@ -734,19 +853,52 @@ final class ReplayCursorView: MKAnnotationView {
     }
 }
 
+/// 回放地图 GLB：按文件常驻，进回放不再重新 parse；换车（换文件）才重建。
+enum ReplayMapGLBPool {
+    private static var views: [String: ReplayMapGLBView] = [:]
+    private static var order: [String] = []
+
+    static func borrow(_ file: URL) -> ReplayMapGLBView {
+        let key = file.path
+        if let existing = views[key] {
+            existing.removeFromSuperview()
+            if existing.loadedFile != file {
+                existing.loadGLB(file)
+            }
+            return existing
+        }
+        let view = ReplayMapGLBView.make()
+        view.loadGLB(file)
+        views[key] = view
+        order.removeAll { $0 == key }
+        order.append(key)
+        while order.count > 2, let old = order.first {
+            order.removeFirst()
+            views.removeValue(forKey: old)
+        }
+        return view
+    }
+
+    static func prewarm(file: URL) {
+        _ = borrow(file)
+    }
+}
+
 /// 地图标注里的 GLB 立体车：独立 scheme，不和车辆页 model-viewer 抢缓存。
-final class ReplayMapGLBView: WKWebView {
+final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
     private static let mapScheme = "jhmap3d"
 
     private let schemeHandler: ModelSchemeHandler
-    private var loadedFile: URL?
+    private(set) var loadedFile: URL?
     private var lastYaw = Double.nan
 
     static func make() -> ReplayMapGLBView {
         let handler = ModelSchemeHandler.shared
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(handler, forURLScheme: mapScheme)
-        return ReplayMapGLBView(handler: handler, configuration: config)
+        let view = ReplayMapGLBView(handler: handler, configuration: config)
+        view.navigationDelegate = view
+        return view
     }
 
     private init(handler: ModelSchemeHandler, configuration: WKWebViewConfiguration) {
@@ -781,8 +933,7 @@ final class ReplayMapGLBView: WKWebView {
     }
 
     func setYaw(_ degrees: Double) {
-        // WKWebView 桥很贵：转向变化 >2° 才发（不设频率上限——限速会让转弯时车模转向一格一格的）
-        guard abs(degrees - lastYaw) > 2 || lastYaw.isNaN else { return }
+        guard abs(degrees - lastYaw) > 0.6 || lastYaw.isNaN else { return }
         lastYaw = degrees
         evaluateJavaScript("window.jhSetYaw && window.jhSetYaw(\(degrees))", completionHandler: nil)
     }

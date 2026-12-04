@@ -55,16 +55,36 @@ final class SigninStore: ObservableObject {
         applyWidgetSnap(snap)
     }
 
-    func refresh(allowAutoRun: Bool = true) async {
+    func refresh(allowAutoRun: Bool = true, force: Bool = false) async {
         guard ZeehoClient.shared.isLoggedIn else {
             info = nil
             totalSignCount = nil
             signedTodayByCount = nil
+            communityDone = false
             return
         }
         loading = true
         error = nil
         defer { loading = false }
+
+        let uid = ZeehoClient.shared.userId
+        let cached = SigninDayCache.load()
+        let cacheIsToday = cached?.date == CommunityTask.todayKey()
+
+        if !force, cacheIsToday, let cached, cached.signed {
+            applyCache(cached)
+            communityDone = cached.communityDone || CommunityTask.isDoneToday(userId: uid)
+            if communityDone, let uid, !uid.isEmpty {
+                CommunityTask.markDone(userId: uid)
+            }
+            await runAutoTasksIfNeeded(allowed: allowAutoRun)
+            return
+        }
+
+        if cacheIsToday, let cached {
+            applyCache(cached)
+            communityDone = cached.communityDone || CommunityTask.isDoneToday(userId: uid)
+        }
 
         var parsed: SigninInfo?
         do {
@@ -81,9 +101,13 @@ final class SigninStore: ObservableObject {
             self.error = error.localizedDescription
         }
 
-        info = parsed
-        if let uid = ZeehoClient.shared.userId, !uid.isEmpty {
-            communityDone = await CommunityTask.resolveDone(userId: uid)
+        info = parsed ?? info
+        if let uid, !uid.isEmpty {
+            if CommunityTask.isDoneToday(userId: uid) {
+                communityDone = true
+            } else if !communityDone {
+                communityDone = await CommunityTask.resolveDone(userId: uid)
+            }
         } else {
             communityDone = false
         }
@@ -101,8 +125,39 @@ final class SigninStore: ObservableObject {
             // count 失败不挡主面板
         }
 
-        // 自动模式：补签 + 社区任务自动执行（手动路径内部会传 false，避免套娃）
+        persistToday()
         await runAutoTasksIfNeeded(allowed: allowAutoRun)
+    }
+
+    private func applyCache(_ cached: SigninDayCache) {
+        signedTodayByCount = cached.signed
+        communityDone = cached.communityDone
+        if cached.totalSignCount > 0 { totalSignCount = cached.totalSignCount }
+        info = SigninInfo(
+            days: cached.totalSignCount,
+            continueDays: cached.continueDays,
+            lastTime: cached.lastTime,
+            scoreList: cached.scoreList
+        )
+    }
+
+    private func persistToday() {
+        SigninDayCache.save(
+            SigninDayCache(
+                date: CommunityTask.todayKey(),
+                signed: signedToday,
+                communityDone: communityDone,
+                continueDays: info?.continueDays ?? 0,
+                totalSignCount: totalSignCount ?? info?.days ?? 0,
+                lastTime: info?.lastTime,
+                todayScore: info?.todayRuleScore ?? 0,
+                scoreList: info?.scoreList ?? []
+            )
+        )
+        if signedToday { WidgetSnapshot.markSignedToday() }
+        if communityDone, let uid = ZeehoClient.shared.userId, !uid.isEmpty {
+            CommunityTask.markDone(userId: uid)
+        }
     }
 
     /// 自动模式总入口：今日未签自动补签，社区未做自动执行。
@@ -153,7 +208,20 @@ final class SigninStore: ObservableObject {
                 error = ZeehoClient.errorText(res) ?? "签到失败"
                 return
             }
-            await refresh(allowAutoRun: false)
+            signedTodayByCount = true
+            if var current = info {
+                current.lastTime = CommunityTask.todayKey()
+                if current.continueDays <= 0 { current.continueDays = 1 }
+                info = current
+            } else {
+                info = SigninInfo(
+                    days: (totalSignCount ?? 0) + 1,
+                    continueDays: 1,
+                    lastTime: CommunityTask.todayKey(),
+                    scoreList: []
+                )
+            }
+            persistToday()
             await loadPrizes()
         } catch {
             self.error = error.localizedDescription
@@ -168,16 +236,46 @@ final class SigninStore: ObservableObject {
         }
         communityRunning = true
         defer { communityRunning = false }
-        // 手动点「社区」也先查积分，已完成只同步状态
-        if await CommunityTask.resolveDone(userId: uid) {
+        if CommunityTask.isDoneToday(userId: uid) {
             communityDone = true
+            persistToday()
             return
         }
         let result = await CommunityTask.run(userId: uid)
         communityDone = result.success || CommunityTask.isDoneToday(userId: uid)
+        persistToday()
         if !result.success {
             error = result.summary
         }
-        await refresh(allowAutoRun: false)
+    }
+}
+
+/// 今日签到/社区状态本地闸。当天已签过就不再打 info/count。
+struct SigninDayCache: Codable {
+    var date: String
+    var signed: Bool
+    var communityDone: Bool
+    var continueDays: Int
+    var totalSignCount: Int
+    var lastTime: String?
+    var todayScore: Int
+    var scoreList: [SigninScoreRule]
+
+    private static let key = "signin.day.cache"
+
+    static func load() -> SigninDayCache? {
+        let defaults = UserDefaults.standard
+        let data = defaults.data(forKey: key)
+            ?? UserDefaults(suiteName: WidgetSnapshot.suiteName)?.data(forKey: key)
+        guard let data else { return nil }
+        return try? JSONDecoder().decode(SigninDayCache.self, from: data)
+    }
+
+    static func save(_ cache: SigninDayCache) {
+        guard let data = try? JSONEncoder().encode(cache) else { return }
+        UserDefaults.standard.set(data, forKey: key)
+        let group = UserDefaults(suiteName: WidgetSnapshot.suiteName)
+        group?.set(data, forKey: key)
+        if cache.signed { WidgetSnapshot.markSignedToday() }
     }
 }

@@ -13,7 +13,7 @@ final class CPReceiver {
     private var configuration: CPInfo.Configuration = .default(deviceID: "")
     private var identity: CPAccessoryIdentity?
     private var generation = UUID()
-    /// 发现服务（与 `_airplay._tcp` 一起构成 CarWithin 同款发现层）
+    /// 发现服务（与 `_airplay._tcp` 一起构成发现层）
     /// 注意：不要挂在 NWListener.service 上——Bonjour 授权失败会把整个 TCP 监听一起 failed。
     private var discoveryServices: [NetService] = []
     /// TCP 已就绪后，后续的 Bonjour/权限错误只记日志，不再杀掉接收端。
@@ -32,6 +32,9 @@ final class CPReceiver {
     var onLog: ((String) -> Void)?
     var onListening: ((UInt16) -> Void)?
     var onControlConnected: (() -> Void)?
+    /// 控制连接断开且本会话已经出过画面：CarPlay 侧会话被结束（锁屏被系统收回、
+    /// 路由变化、仪表/系统抢占等）。上层据此自动重连，不留「界面显示投屏中、实际已断」的僵尸态。
+    var onSessionEnded: (() -> Void)?
     /// CarPlay 主屏「车辆按钮」被点按（iPhone 发来 requestUI）。
     var onCarUIRequested: (() -> Void)?
     var onFailure: ((String) -> Void)?
@@ -41,6 +44,13 @@ final class CPReceiver {
     private var localInFlight = 0
     private var localSkipping = false
     private let maximumLocalInFlight = 12
+
+    /// 本机预览解码开关 + 会话出画标记（两者都被视频解析线程与接收队列同时访问，
+    /// 统一用这把锁保护）。锁屏/后台关掉预览，后台不再跑解码与显示层渲染。
+    private let localVideoLock = NSLock()
+    private var localVideoOn = true
+    private var deliveredVideo = false
+    private var reportedSessionEnd = false
 
     private final class SessionState {
         var parser = CPRTSPParser()
@@ -64,6 +74,11 @@ final class CPReceiver {
         queue.async { [weak self] in
             guard let self else { return }
             self.stopOnQueue()
+            self.localVideoLock.withLock {
+                self.deliveredVideo = false
+                self.reportedSessionEnd = false
+                self.localVideoOn = true
+            }
             self.listen(port: configuration.port, identity: identity)
         }
     }
@@ -74,26 +89,46 @@ final class CPReceiver {
         queue.async { [weak self] in self?.stopOnQueue() }
     }
 
-    // MARK: - 预览触控/按键转发（到活跃媒体会话）
+    /// 锁屏/后台暂停本机预览解码：转码器（仪表投屏 / 网页预览 / 画中画推帧）不受影响。
+    /// 后台不跑解码与显示层渲染，少一条「被系统判为前台式工作」的罪状。
+    func setLocalVideoEnabled(_ enabled: Bool) {
+        localVideoLock.withLock {
+            localVideoOn = enabled
+            if !enabled { localSkipping = false }
+        }
+        if !enabled {
+            queue.async { [weak self] in self?.localInFlight = 0 }
+        }
+    }
+
+    private var isLocalVideoEnabled: Bool { localVideoLock.withLock { localVideoOn } }
+
+    private func markDeliveredVideo() {
+        localVideoLock.withLock { deliveredVideo = true }
+    }
+
+    private var hasDeliveredVideo: Bool { localVideoLock.withLock { deliveredVideo } }
+
+    /// 控制连接断开且本会话出过画面 → 上抛一次「会话已结束」。
+    /// 主动 stop() 会换 generation，旧连接的回调在这里被挡掉，不会误报。
+    private func reportSessionEnd(generation: UUID) {
+        guard self.generation == generation, hasDeliveredVideo else { return }
+        let first: Bool = localVideoLock.withLock {
+            guard !reportedSessionEnd else { return false }
+            reportedSessionEnd = true
+            return true
+        }
+        guard first else { return }
+        log("CarPlay 会话已结束（控制连接断开）")
+        DispatchQueue.main.async { [weak self] in self?.onSessionEnded?() }
+    }
+
+    // MARK: - 预览触控转发（到活跃媒体会话）
 
     func touches(_ contacts: [CPInfo.TouchContact]) {
         queue.async { [weak self] in
             guard let media = self?.sessions.values.first(where: { $0.media != nil })?.media else { return }
             media.touch(contacts)
-        }
-    }
-
-    func pressKnob(select: Bool = false, home: Bool = false, back: Bool = false) {
-        queue.async { [weak self] in
-            guard let media = self?.sessions.values.first(where: { $0.media != nil })?.media else { return }
-            media.pressKnob(select: select, home: home, back: back)
-        }
-    }
-
-    func requestSiri() {
-        queue.async { [weak self] in
-            guard let media = self?.sessions.values.first(where: { $0.media != nil })?.media else { return }
-            media.requestSiri()
         }
     }
 
@@ -241,6 +276,8 @@ final class CPReceiver {
                         state.media?.stop()
                         self.sessions.removeValue(forKey: id)
                         self.connections.removeValue(forKey: id)
+                        // 出过画面的会话断控制连接 = CarPlay 会话被结束（锁屏收回最典型）
+                        self.reportSessionEnd(generation: generation)
                     default:
                         break
                     }
@@ -318,8 +355,14 @@ final class CPReceiver {
                     guard let self else { return }
                     let keyframe = CPAnnexB.containsRandomAccess(data)
                     if keyframe { self.clearKeyframeWanting() }
+                    self.markDeliveredVideo()
                     // 全量帧：转码器 / 极核仪表链路依赖连续解码，不能跳帧
                     self.onVideo?(data, codec)
+                    // 锁屏/后台关掉本机预览：解码与显示层渲染全停，仪表链路照常
+                    guard self.isLocalVideoEnabled else {
+                        self.localSkipping = false
+                        return
+                    }
                     // 本机预览走背压：积压时丢弃到下一个关键帧，防止越拖越卡
                     if self.localSkipping {
                         guard keyframe, self.localInFlight < self.maximumLocalInFlight / 2 else { return }
@@ -385,6 +428,10 @@ final class CPReceiver {
                         DispatchQueue.main.async { [weak self] in self?.onCarUIRequested?() }
                     }
                 }
+                // 呼叫 Siri / 借走音频：必须回 modesChanged，否则 iPhone 会拆掉整个会话。
+                if type == "changeModes" {
+                    state.media?.acceptModeChange(command["params"] as? [String: Any])
+                }
             }
             return CPRTSPResponse()
         case ("TEARDOWN", _):
@@ -398,7 +445,7 @@ final class CPReceiver {
     }
 
     /// 独立发布 Bonjour，不绑 NWListener——授权失败也不会关掉 7000。
-    /// 只发 _tds-carkit._tcp（对齐可用参考实现；多发的 _airplay._tcp 曾在
+    /// 只发 _tds-carkit._tcp（多发的 _airplay._tcp 曾在
     /// 本地网络未授权时干扰监听，且 iPhone 回连发现并不依赖它）。
     private func publishDiscovery(port: UInt16) {
         discoveryServices.forEach { $0.stop() }
@@ -446,6 +493,8 @@ final class CPMediaSession {
     private var videoPackets = 0
     private var videoBytes = 0
     private var pendingNightMode: Bool?
+    /// 上一轮 changeModes 里 Siri 是否在说话/识别。结束时补关键帧，避免画面停在借走前。
+    private var siriActive = false
 
     var onLog: ((String) -> Void)?
     var onVideo: ((Data, CPVideoCodec) -> Void)?
@@ -566,6 +615,9 @@ final class CPMediaSession {
                     }
                     continue
                 }
+                if request.method == "POST", request.target == "/command" {
+                    self.noteIncomingCommand(request.body)
+                }
                 try connection.send(cipher.encrypt(CPRTSPResponse().encoded(for: request)))
             }
         }
@@ -579,6 +631,54 @@ final class CPMediaSession {
     }
 
     var hasEventChannel: Bool { event != nil && eventCipher != nil }
+
+    /// 控制通道或事件通道收到 changeModes：回 modesChanged，会话继续。
+    func acceptModeChange(_ params: [String: Any]?) {
+        queue.async { [weak self] in
+            self?.applyModeChange(params)
+        }
+    }
+
+    private func noteIncomingCommand(_ body: Data) {
+        guard let command = try? PropertyListSerialization.propertyList(from: body, format: nil) as? [String: Any],
+              let type = command["type"] as? String else { return }
+        log("事件命令：\(type)")
+        guard type == "changeModes" else { return }
+        applyModeChange(command["params"] as? [String: Any])
+    }
+
+    /// speechMode：1 说话、2 识别。回显 iPhone 要的状态，不拆视频。
+    private func applyModeChange(_ params: [String: Any]?) {
+        let speech = Self.speechMode(in: params)
+        let speaking = speech == 1 || speech == 2
+        var echoed: [String: Any] = [:]
+        if let states = params?["appStates"] { echoed["appStates"] = states }
+        if let resources = params?["resources"] { echoed["resources"] = resources }
+        if echoed.isEmpty {
+            echoed["appStates"] = [["appStateID": 1, "speechMode": speech ?? 0]]
+        }
+        _ = sendCommand(["type": "modesChanged", "params": echoed], label: "模式确认")
+        if speaking, !siriActive {
+            siriActive = true
+            log("Siri 占用中，投屏会话保持")
+        } else if !speaking, siriActive {
+            siriActive = false
+            log("Siri 已结束，请求关键帧恢复画面")
+            _ = requestKeyFrame()
+        }
+    }
+
+    private static func speechMode(in params: [String: Any]?) -> Int? {
+        guard let states = params?["appStates"] as? [[String: Any]] else { return nil }
+        for state in states {
+            let rawID = state["appStateID"]
+            let id = (rawID as? NSNumber)?.intValue ?? rawID as? Int
+            guard id == 1 else { continue }
+            let rawMode = state["speechMode"]
+            return (rawMode as? NSNumber)?.intValue ?? rawMode as? Int
+        }
+        return nil
+    }
 
     /// 事件通道就绪前的夜间模式先暂存，就绪后立即下发。
     func setNightMode(_ night: Bool) {
@@ -617,28 +717,8 @@ final class CPMediaSession {
         sendHID(CPInfo.HID.touch, CPInfo.touchReport(contacts), label: "触控")
     }
 
-    /// 瞬时按键：按下报告后紧跟全抬起报告。
-    func pressHID(_ uuid: String, _ report: Data, label: String) {
-        guard sendHID(uuid, report, label: label) else {
-            log("按键未发送：事件通道尚未连接")
-            return
-        }
-        _ = sendHID(uuid, Data(repeating: 0, count: 4), label: label)
-    }
-
-    /// 旋钮类按键：select / home / back。
-    func pressKnob(select: Bool = false, home: Bool = false, back: Bool = false) {
-        pressHID(CPInfo.HID.knob, CPInfo.knobReport(select: select, home: home, back: back), label: "按键")
-    }
-
-    /// 请求 Siri（按下/抬起两个动作）。
-    func requestSiri() {
-        guard sendCommand(["type": "requestSiri", "params": ["siriAction": 2]], label: "Siri") else {
-            log("Siri 未发送：事件通道尚未连接")
-            return
-        }
-        _ = sendCommand(["type": "requestSiri", "params": ["siriAction": 3]], label: "Siri")
-    }
+    /// 媒体键/旋钮按键转发已删除：音量键与车把按键控制 CarPlay 的通道整体下线，
+    /// HID 只保留触控回传。
 
     private func sendHID(_ uuid: String, _ report: Data, label: String) -> Bool {
         sendCommand(["type": "hidSendReport", "uuid": uuid, "hidReport": report], label: label)

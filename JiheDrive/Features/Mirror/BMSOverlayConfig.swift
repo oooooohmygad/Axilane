@@ -1,7 +1,7 @@
 import Foundation
 import SwiftUI
 
-/// CarPlay 预览 / 投屏 BMS 叠画配置：开关 · 四角位置 · 尺寸 · 字段。
+/// CarPlay 预览 / 投屏 BMS 叠画配置（开关 · 四角 · 尺寸 · 字段）。
 enum BMSOverlayConfig {
 
     enum Position: String, CaseIterable, Identifiable {
@@ -54,55 +54,18 @@ enum BMSOverlayConfig {
             case .large: return "放大"
             }
         }
-        /// 叠画卡片相对预览宽度的比例（给双格指标留宽，仍避免电量巨字）
+        /// 叠画卡片相对画布宽度的比例（2026-12-02 放大一档：字号上调后不再挤）
         var widthRatio: CGFloat {
             switch self {
-            case .compact: return 0.28
-            case .regular: return 0.34
-            case .large: return 0.42
-            }
-        }
-        /// ImageRenderer 逻辑宽度
-        var renderWidth: CGFloat {
-            switch self {
-            case .compact: return 168
-            case .regular: return 200
-            case .large: return 236
-            }
-        }
-        var padding: CGFloat {
-            switch self {
-            case .compact: return 8
-            case .regular: return 10
-            case .large: return 12
-            }
-        }
-        var titleSize: CGFloat {
-            switch self {
-            case .compact: return 10
-            case .regular: return 11
-            case .large: return 12
-            }
-        }
-        /// 电量数字：刻意小于旧版，和状态/指标同视觉层级
-        var valueSize: CGFloat {
-            switch self {
-            case .compact: return 15
-            case .regular: return 17
-            case .large: return 19
-            }
-        }
-        var metricSize: CGFloat {
-            switch self {
-            case .compact: return 10
-            case .regular: return 11
-            case .large: return 12
+            case .compact: return 0.20
+            case .regular: return 0.24
+            case .large: return 0.31
             }
         }
     }
 
     enum Field: String, CaseIterable, Identifiable {
-        case soc, voltage, current, power, cells, temperature
+        case soc, voltage, current, power, diff, cells, temperature
 
         var id: String { rawValue }
         var title: String {
@@ -111,6 +74,7 @@ enum BMSOverlayConfig {
             case .voltage: return "总压"
             case .current: return "电流"
             case .power: return "功率"
+            case .diff: return "压差"
             case .cells: return "单体"
             case .temperature: return "温度"
             }
@@ -121,6 +85,7 @@ enum BMSOverlayConfig {
             case .voltage: return "bolt.fill"
             case .current: return "wave.3.right"
             case .power: return "flame.fill"
+            case .diff: return "arrow.up.and.down"
             case .cells: return "square.grid.3x3.fill"
             case .temperature: return "thermometer.medium"
             }
@@ -131,6 +96,18 @@ enum BMSOverlayConfig {
     private static let positionKey = "mirror.bmsOverlay.position"
     private static let sizeKey = "mirror.bmsOverlay.size"
     private static let fieldsKey = "mirror.bmsOverlay.fields"
+    private static let diffMigratedKey = "mirror.bmsOverlay.diffMigrated"
+    private static let opacityKey = "mirror.bmsOverlay.opacity"
+
+    // MARK: 叠画卡片背景透明度（0.15…0.95，越大越实）
+
+    static var overlayOpacity: Double {
+        get {
+            let stored = UserDefaults.standard.double(forKey: opacityKey)
+            return stored > 0 ? min(0.95, max(0.15, stored)) : 0.55
+        }
+        set { UserDefaults.standard.set(min(0.95, max(0.15, newValue)), forKey: opacityKey) }
+    }
 
     static var enabled: Bool {
         get {
@@ -142,7 +119,45 @@ enum BMSOverlayConfig {
 
     static var position: Position {
         get { Position(rawValue: UserDefaults.standard.string(forKey: positionKey) ?? "") ?? .topLeading }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: positionKey) }
+        set {
+            UserDefaults.standard.set(newValue.rawValue, forKey: positionKey)
+            // 角预设与手动拖拽互斥：选角 = 清除手动位置
+            customPoint = nil
+        }
+    }
+
+    private static let customPointKey = "mirror.bmsOverlay.customPoint"
+
+    /// 手动拖拽位置（画布比例，卡片中心）；nil 时用四角预设。
+    /// 预览层拖动卡片即写入；选回四角预设会清除。
+    static var customPoint: CGPoint? {
+        get {
+            guard let raw = UserDefaults.standard.string(forKey: customPointKey) else { return nil }
+            let parts = raw.split(separator: ",").compactMap { Double($0) }
+            guard parts.count == 2 else { return nil }
+            return CGPoint(x: parts[0], y: parts[1])
+        }
+        set {
+            if let newValue {
+                UserDefaults.standard.set("\(newValue.x),\(newValue.y)", forKey: customPointKey)
+            } else {
+                UserDefaults.standard.removeObject(forKey: customPointKey)
+            }
+        }
+    }
+
+    /// 叠画中心点（画布比例）：优先手动拖拽位置，否则四角预设的近似中心
+    static func overlayCenter(in canvas: CGSize) -> CGPoint {
+        if let point = customPoint { return point }
+        let x: CGFloat
+        let y: CGFloat
+        switch position {
+        case .topLeading: x = 0.14; y = 0.10
+        case .topTrailing: x = 0.86; y = 0.10
+        case .bottomLeading: x = 0.14; y = 0.90
+        case .bottomTrailing: x = 0.86; y = 0.90
+        }
+        return CGPoint(x: x, y: y)
     }
 
     static var size: Size {
@@ -155,7 +170,15 @@ enum BMSOverlayConfig {
             guard let raw = UserDefaults.standard.array(forKey: fieldsKey) as? [String], !raw.isEmpty else {
                 return [.soc, .voltage, .current, .power]
             }
-            return Set(raw.compactMap(Field.init(rawValue:)))
+            var result = Set(raw.compactMap(Field.init(rawValue:)))
+            // 一次性迁移：压差字段上线后自动并入已有配置（老用户不用手动勾选）
+            if !raw.contains(Field.diff.rawValue),
+               !UserDefaults.standard.bool(forKey: diffMigratedKey) {
+                result.insert(.diff)
+                UserDefaults.standard.set(true, forKey: diffMigratedKey)
+                UserDefaults.standard.set(result.map(\.rawValue).sorted(), forKey: fieldsKey)
+            }
+            return result
         }
         set {
             UserDefaults.standard.set(newValue.map(\.rawValue).sorted(), forKey: fieldsKey)

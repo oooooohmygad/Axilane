@@ -1,5 +1,117 @@
 import Foundation
 import CoreBluetooth
+import UIKit
+
+/// 单条待下发写入（可分片）：串行队列的队列项
+private final class PendingWrite {
+    let data: Data
+    let characteristic: CBCharacteristic
+    let type: CBCharacteristicWriteType
+    let continuation: CheckedContinuation<Void, Error>
+    var offset = 0
+    var timeout: DispatchWorkItem?
+    var finished = false
+
+    init(data: Data, characteristic: CBCharacteristic,
+         type: CBCharacteristicWriteType, continuation: CheckedContinuation<Void, Error>) {
+        self.data = data
+        self.characteristic = characteristic
+        self.type = type
+        self.continuation = continuation
+    }
+}
+
+/// 扫描发现列表（已识别设备 / 未识别广播）的落库器：独立 ObservableObject，
+/// 只有扫描 sheet 观察它。此前两个数组直接挂在 manager 上，每条 RSSI 广播
+/// 都要「原地改 + 排序」两次发布，而 manager 的观察者一大片（常驻设备页、
+/// 所有详情页）——马路边一开扫描就是每秒 10-30 次整页重算，翻页时尤其卡。
+/// 现在 didDiscover 只改私有工作副本，0.5 秒合并一拍、单次赋值发布；
+/// 首台设备立即落库，扫描页第一行不用等，记忆设备自动重连也不延迟。
+/// 未识别广播按 RSSI 截尾 30 台：人流密集区 15 秒能攒上百台，全量发布没有意义。
+/// 仅在主线程调用（CoreBluetooth 回调在 main queue，与 manager 同纪律）。
+final class BLEDiscoveryStore: ObservableObject {
+    @Published private(set) var devices: [BLEDevice] = []
+    @Published private(set) var unrecognized: [UnrecognizedDevice] = []
+
+    /// 「其他蓝牙设备」区上限（按 RSSI 截尾）
+    private static let unrecognizedCap = 30
+    /// RSSI/改名合并落库窗口：信号格 2Hz 刷新绰绰有余
+    private static let flushInterval: TimeInterval = 0.5
+
+    private var workDevices: [UUID: BLEDevice] = [:]
+    private var workUnrecognized: [UUID: UnrecognizedDevice] = [:]
+    private var flushScheduled = false
+
+    /// 开始新扫描：清空两层列表与工作副本
+    func reset() {
+        workDevices = [:]
+        workUnrecognized = [:]
+        flushScheduled = false
+        devices = []
+        unrecognized = []
+    }
+
+    /// 记录/更新一台已识别设备；返回 true 表示本次是首次发现
+    @discardableResult
+    func register(_ device: BLEDevice) -> Bool {
+        let isNew = workDevices[device.id] == nil
+        if var old = workDevices[device.id] {
+            old.rssi = device.rssi
+            if old.name.isEmpty, !device.name.isEmpty { old.name = device.name }
+            workDevices[device.id] = old
+        } else {
+            workDevices[device.id] = device
+        }
+        if isNew, devices.isEmpty {
+            flush()
+        } else {
+            scheduleFlush()
+        }
+        return isNew
+    }
+
+    /// 记录/更新一台白名单外广播；返回 true 表示首次见到（只对它落日志）
+    @discardableResult
+    func registerUnrecognized(id: UUID, name: String, rssi: Int) -> Bool {
+        if var old = workUnrecognized[id] {
+            old.rssi = rssi
+            if old.name.isEmpty { old.name = name }
+            workUnrecognized[id] = old
+            scheduleFlush()
+            return false
+        }
+        workUnrecognized[id] = UnrecognizedDevice(id: id, name: name, rssi: rssi)
+        scheduleFlush()
+        return true
+    }
+
+    /// 手动改归类（低频用户操作，直接落库）
+    func setKind(_ kind: DeviceKind, for id: UUID) {
+        guard var device = workDevices[id] else { return }
+        device.kind = kind
+        workDevices[id] = device
+        flush()
+    }
+
+    private func scheduleFlush() {
+        guard !flushScheduled else { return }
+        flushScheduled = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + Self.flushInterval) { [weak self] in
+            self?.flush()
+        }
+    }
+
+    /// 单次赋值 = 单次发布；两层列表已在落库时排好序
+    private func flush() {
+        flushScheduled = false
+        devices = workDevices.values.sorted { $0.rssi > $1.rssi }
+        unrecognized = Array(
+            workUnrecognized.values
+                .sorted { $0.rssi > $1.rssi }
+                .prefix(Self.unrecognizedCap)
+        )
+    }
+}
 
 /// 设备页统一蓝牙中心：扫描、连接、服务发现、特征读写、通知分发、断线重连。
 /// 每类设备（DeviceKind）可同时各连一台；同类再连会替换旧的。
@@ -26,10 +138,12 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         var pendingServices = 0
         var connectContinuation: CheckedContinuation<Void, Error>?
         var notifyContinuation: CheckedContinuation<Void, Error>?
-        var writeContinuation: CheckedContinuation<Void, Error>?
+        // 写入串行队列：上一条未完成前排队下发。旧实现直接覆盖 writeContinuation，
+        // 被覆盖的续体只能等 3s 超时，期间后续指令排队被拒——「时而调节不了」的根因
+        var writeQueue: [PendingWrite] = []
+        var currentWrite: PendingWrite?
         var connectTimeout: DispatchWorkItem?
         var notifyTimeout: DispatchWorkItem?
-        var writeTimeout: DispatchWorkItem?
         var autoReconnect = false
         var reconnectTask: Task<Void, Never>?
 
@@ -41,7 +155,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     @Published private(set) var powerState: CBManagerState = .unknown
     @Published private(set) var isScanning = false
-    @Published private(set) var discovered: [BLEDevice] = []
+    /// 扫描发现列表走独立小对象（见 BLEDiscoveryStore）：RSSI 风暴只重算扫描 sheet，
+    /// 不再连累本 manager 的所有观察者（设备页/详情页）
+    let discovery = BLEDiscoveryStore()
     /// 每类已连接设备（同时多类）
     @Published private(set) var connectedDevices: [DeviceKind: BLEDevice] = [:]
     /// 每类连接状态
@@ -65,6 +181,8 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     /// 自动连接防重入：一次开机只尝试一次存档
     private var autoConnectAttempted = false
     private var scanKinds: Set<DeviceKind> = Set(DeviceKind.primaryKinds)
+    /// 收包诊断日志限速：每 kind 最近一次落日志时间
+    private var lastRXLogAt: [DeviceKind: Date] = [:]
 
     override init() {
         super.init()
@@ -115,6 +233,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     }
 
     func log(_ text: String) {
+        // 调试模式关闭时不产生任何日志（内存/磁盘都不写），零格式化开销
         guard DebugModeStore.isLoggingEnabled else { return }
         let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         let line = "\(stamp) \(text)"
@@ -133,6 +252,19 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         } else {
             DispatchQueue.main.async(execute: body)
         }
+    }
+
+    /// 错误提示：一律走主线程发布。
+    ///
+    /// 反例就是 2026-11-30 14:57:58 那次 0x8BADF00D 闪退的根因：
+    /// `connect` / `connectCore` 是**非隔离 async 函数**，从 `@MainActor` 的 Task 里
+    /// `await` 调用时并不会留在主线程——它们会切到协作线程池执行。于是这里对
+    /// `@Published lastError` 的写就在后台线程触发了 `objectWillChange`；
+    /// SwiftUI 在该后台线程冲 AttributeGraph 时需要主线程（syncMainIfReferences），
+    /// 而主线程此刻正好在 didDisconnectPeripheral → failConnect 里抢同一把 Combine 锁
+    /// → 双向死锁，10 秒 scene-update watchdog 直接 SIGKILL（表现：投屏中突然卡住然后闪退）。
+    private func setLastError(_ message: String?) {
+        mutatePublished { self.lastError = message }
     }
 
     func registerDataHandler(_ key: String, kind: DeviceKind, handler: @escaping (Data) -> Void) {
@@ -157,8 +289,16 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         dataHandlers.removeValue(forKey: key)
     }
 
+    /// publishState 合并：BLE 回调密集时（记忆设备搜不到重连/断连风暴）
+    /// 每次调用都各发 3 次 objectWillChange 会让主线程在 Combine 锁上排队
+    /// 直至 watchdog SIGKILL（表现为卡骨架屏后闪退）。这里按主线程一拍合并：
+    /// 快照存 pending，已在主线程排队的更新直接覆盖，一次 drain 只发一次。
+    private let publishStateLock = NSLock()
+    private var publishStatePending = false
+    private var pendingConnectedDevices: [DeviceKind: BLEDevice] = [:]
+    private var pendingConnectionStates: [DeviceKind: ConnectionState] = [:]
+
     private func publishState() {
-        // 先在当前线程快照会话，再回主线程写 @Published，避免后台 Task 与主线程抢 Combine 锁
         var devices: [DeviceKind: BLEDevice] = [:]
         var states: [DeviceKind: ConnectionState] = [:]
         for (kind, session) in sessionByKind {
@@ -167,10 +307,24 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                 devices[kind] = session.device
             }
         }
-        mutatePublished {
+        publishStateLock.lock()
+        pendingConnectedDevices = devices
+        pendingConnectionStates = states
+        let shouldSchedule = !publishStatePending
+        publishStatePending = true
+        publishStateLock.unlock()
+        guard shouldSchedule else { return }
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.publishStateLock.lock()
+            let devices = self.pendingConnectedDevices
+            let states = self.pendingConnectionStates
+            self.publishStatePending = false
+            self.publishStateLock.unlock()
+            // @Published setter 自带 objectWillChange；不再手动叠加 send
+            // （手动 send 曾把每次发布放大成 3 次，锁竞争是卡死根因）
             self.connectedDevices = devices
             self.connectionStates = states
-            self.objectWillChange.send()
         }
     }
 
@@ -178,35 +332,70 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     private static let archiveKey = "device.last.connections"
 
+    /// 不落记忆的类型（2026-12-02 用户指令）：速牛灯具 / 点睛仪表
+    /// 只连用，不记住、不回连，历史记忆在读写时顺手清掉
+    static let memoryExcludedKinds: Set<DeviceKind> = [.lamp, .dianjingMeter]
+
     private func saveConnectionArchive() {
-        // 合并写入：只更新「当前已连接」的种类，保留其它种类记忆。
-        // 旧逻辑整表覆盖，连上灯具/充电器时会把彦阳保护板档案冲掉。
+        // 合并而非重建：BMS 等设备掉线后，后续连任意一台设备都不能把它的记忆冲掉。
+        // 只有显式「忘记」/「清除缓存」/同类换机才清对应档案。
+        //
+        // 必须从 sessionByKind 落档，不能读 connectedDevices：
+        // publishState() 把 connectedDevices 更新排到下一拍主线程，
+        // finishDiscovery / 订阅成功里立刻 save 时 connectedDevices 往往还是旧快照，
+        // 刚连上的保护板（尤其彦阳）会「连过一次却记不住」。
         var all = UserDefaults.standard.dictionary(forKey: Self.archiveKey) as? [String: [String: String]] ?? [:]
-        var latest: [String: String]?
+        // 灯具/点睛不进记忆：历史上存过的也一并清掉
+        for kind in Self.memoryExcludedKinds { all.removeValue(forKey: kind.rawValue) }
+        var firstLegacy: (kind: DeviceKind, id: UUID, name: String, brand: String, lamp: String)?
         for (kind, session) in sessionByKind {
-            guard session.connectionState == .connected else { continue }
+            guard !Self.memoryExcludedKinds.contains(kind) else { continue }
+            switch session.connectionState {
+            case .connected, .discovering, .connecting: break
+            default: continue
+            }
             var device = session.device
-            // 连接瞬间补一次品牌识别，避免广播名晚到导致彦阳被存成空品牌
-            if kind == .bms, device.bmsBrand == nil, let detected = BMSBrand.detect(name: device.name) {
-                device.bmsBrand = detected
+            // 广播名偶尔晚到/为空（按 UUID 直连的回连路径尤其常见）：
+            // 空名落档会让设备卡的「上次连接」永远显示不出来，这里用 CB 缓存的系统名兜底
+            let resolvedName: String = {
+                let trimmed = device.name.trimmingCharacters(in: .whitespaces)
+                if !trimmed.isEmpty { return trimmed }
+                return cbPeripherals[device.id]?.name
+                    ?? session.peripheral.name
+                    ?? ""
+            }()
+            if device.name.trimmingCharacters(in: .whitespaces).isEmpty, !resolvedName.isEmpty {
+                device.name = resolvedName
+                if kind == .bms, device.bmsBrand == nil {
+                    device.bmsBrand = BMSBrand.detect(name: resolvedName)
+                }
                 session.device = device
             }
-            if kind == .bms, let brand = device.bmsBrand {
-                UserDefaults.standard.set(brand.rawValue, forKey: "device.bms.lastBrand")
-            }
-            let entry: [String: String] = [
+            let brand = device.bmsBrand?.rawValue
+                ?? (kind == .bms ? BMSBrand.detect(name: resolvedName)?.rawValue : nil)
+                ?? ""
+            let lamp = device.lampTransport?.rawValue ?? ""
+            all[kind.rawValue] = [
                 "id": device.id.uuidString,
-                "name": device.name,
+                "name": resolvedName,
                 "kind": device.kind.rawValue,
-                "brand": device.bmsBrand?.rawValue ?? "",
-                "lampTransport": device.lampTransport?.rawValue ?? "",
+                "brand": brand,
+                "lampTransport": lamp,
             ]
-            all[kind.rawValue] = entry
-            latest = entry
+            if firstLegacy == nil || kind == .bms {
+                firstLegacy = (kind, device.id, resolvedName, brand, lamp)
+            }
         }
         UserDefaults.standard.set(all, forKey: Self.archiveKey)
-        if let latest {
-            UserDefaults.standard.set(latest, forKey: "device.last.connection")
+        // 兼容旧单档案
+        if let first = firstLegacy {
+            UserDefaults.standard.set([
+                "id": first.id.uuidString,
+                "name": first.name,
+                "kind": first.kind.rawValue,
+                "brand": first.brand,
+                "lampTransport": first.lamp,
+            ], forKey: "device.last.connection")
         }
     }
 
@@ -215,13 +404,49 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             var all = UserDefaults.standard.dictionary(forKey: Self.archiveKey) as? [String: [String: String]] ?? [:]
             all.removeValue(forKey: kind.rawValue)
             UserDefaults.standard.set(all, forKey: Self.archiveKey)
-            if kind == .bms {
-                UserDefaults.standard.removeObject(forKey: "device.bms.lastBrand")
-            }
         } else {
             UserDefaults.standard.removeObject(forKey: Self.archiveKey)
             UserDefaults.standard.removeObject(forKey: "device.last.connection")
-            UserDefaults.standard.removeObject(forKey: "device.bms.lastBrand")
+        }
+    }
+
+    /// 自动回连总开关（设备设置页可关）
+    static var autoReconnectEnabled: Bool {
+        get { UserDefaults.standard.object(forKey: "device.autoReconnect.enabled") as? Bool ?? true }
+        set { UserDefaults.standard.set(newValue, forKey: "device.autoReconnect.enabled") }
+    }
+
+    /// 已保存的连接记忆（设备设置页用）：kind → (id, name)
+    /// 灯具/点睛不返回，且历史残留档案在此顺手清除
+    static func savedConnections() -> [DeviceKind: (id: UUID, name: String)] {
+        guard var all = UserDefaults.standard.dictionary(forKey: archiveKey) as? [String: [String: String]] else {
+            return [:]
+        }
+        var purged = false
+        for kind in memoryExcludedKinds where all.removeValue(forKey: kind.rawValue) != nil {
+            purged = true
+        }
+        if purged {
+            UserDefaults.standard.set(all, forKey: archiveKey)
+        }
+        var result: [DeviceKind: (id: UUID, name: String)] = [:]
+        for (key, entry) in all {
+            guard let kind = DeviceKind(rawValue: key),
+                  let idString = entry["id"], let id = UUID(uuidString: idString) else { continue }
+            result[kind] = (id, entry["name"] ?? "")
+        }
+        return result
+    }
+
+    /// 忘记某类的记忆（已连接则同时断开），下次启动不再自动回连该类
+    func removeSavedConnection(kind: DeviceKind) {
+        if let session = sessionByKind[kind] {
+            disconnectSession(session, keepArchive: false, announce: true)
+        } else {
+            clearConnectionArchive(kind: kind)
+            // 未连接路径原本不动任何 @Published，SwiftUI 不重绘——
+            // 表现为「点忘记没反应」，这里补一次状态发布让记忆列表立刻消失
+            publishState()
         }
     }
 
@@ -237,6 +462,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     /// 启动时回连上次各类设备
     func autoConnectSavedDevice() {
+        guard Self.autoReconnectEnabled else { return }   // 设备设置里关了自动回连
         ensureCentral()
         guard central?.state == .poweredOn, !autoConnectAttempted else { return }
         autoConnectAttempted = true
@@ -254,24 +480,50 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                   let id = UUID(uuidString: idString),
                   let kindRaw = archive["kind"],
                   let kind = DeviceKind(rawValue: kindRaw) else { continue }
+            // 灯具/点睛不回连（2026-12-02 用户指令），历史残留档案也不认
+            guard !Self.memoryExcludedKinds.contains(kind) else { continue }
+            guard kind.autoReconnectByDefault else {
+                log("\(kind.shortTitle) 默认不自动回连（记忆已保留）")
+                continue
+            }
             if isConnected(kind) { continue }
+            // 保护板与计量模块互斥：记忆里两个都存时只回连先到的一条，
+            // 不让后到的把先到的顶掉（connectCore 里的互斥只兜手动连接路径）
+            if kind == .bms, DeviceKind.meterKinds.contains(where: { isConnected($0) }) { continue }
+            if DeviceKind.meterKinds.contains(kind), isConnected(.bms) { continue }
             let name = archive["name"] ?? ""
+            // 旧档可能 brand 为空（落档竞态 bug）：按名字再识别一次，避免彦阳被当成蚂蚁
             let brand = archive["brand"].flatMap { BMSBrand(rawValue: $0) }
-                ?? BMSBrand.detect(name: name)
-                ?? (kind == .bms
-                    ? UserDefaults.standard.string(forKey: "device.bms.lastBrand").flatMap(BMSBrand.init(rawValue:))
-                    : nil)
+                ?? (kind == .bms ? BMSBrand.detect(name: name) : nil)
             let lampTransport = archive["lampTransport"].flatMap { LampTransport(rawValue: $0) }
                 ?? (kind == .lamp ? LampTransport.detect(name: name) : nil)
             let device = BLEDevice(id: id, name: name, rssi: 0, kind: kind, bmsBrand: brand, lampTransport: lampTransport)
             log("自动连接上次\(kind.shortTitle)：\(device.displayName)")
             Task { @MainActor [weak self] in
                 guard let self else { return }
-                do {
-                    try await self.connect(device)
-                    self.log("自动连接\(kind.shortTitle)成功")
-                } catch {
-                    self.log("自动连接\(kind.shortTitle)失败：\(error.localizedDescription)")
+                // 每次启动每台设备最多尝试 2 次；已退后台就不再试，
+                // 否则进程冻结期间计时停走，回前台后会突然补跑蓝牙连接
+                for attempt in 1...2 {
+                    guard UIApplication.shared.applicationState == .active else {
+                        self.log("App 已退后台，停止自动回连\(kind.shortTitle)")
+                        return
+                    }
+                    if attempt > 1 {
+                        // 上一轮超时刚 cancelPeripheralConnection，CB 栈还在收尾；
+                        // 立刻重连会在「取消中」的外设上再发 connect，主线程有卡死记录
+                        try? await Task.sleep(nanoseconds: 2_000_000_000)
+                        guard UIApplication.shared.applicationState == .active else {
+                            self.log("App 已退后台，停止自动回连\(kind.shortTitle)")
+                            return
+                        }
+                    }
+                    do {
+                        try await self.connect(device)
+                        self.log("自动连接\(kind.shortTitle)成功")
+                        return
+                    } catch {
+                        self.log("自动连接\(kind.shortTitle)失败 \(attempt)/2：\(error.localizedDescription)")
+                    }
                 }
             }
         }
@@ -279,16 +531,17 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     // MARK: - 扫描
 
-    func startScan(kinds: Set<DeviceKind>? = nil, timeout: TimeInterval = 10) {
+    func startScan(kinds: Set<DeviceKind>? = nil, timeout: TimeInterval = 15) {
         ensureCentral()
         guard central.state == .poweredOn else {
-            lastError = DeviceBLEError.bluetoothOff.localizedDescription
-            log("扫描失败：\(lastError ?? "")")
+            let reason = DeviceBLEError.bluetoothOff.localizedDescription
+            setLastError(reason)
+            log("扫描失败：\(reason)")
             return
         }
         stopScan()
-        discovered = []
-        lastError = nil
+        discovery.reset()
+        setLastError(nil)
         scanKinds = kinds ?? Set(DeviceKind.primaryKinds)
         isScanning = true
         central.scanForPeripherals(withServices: nil, options: nil)
@@ -297,7 +550,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         let work = DispatchWorkItem { [weak self] in
             guard let self, self.isScanning else { return }
             self.stopScan()
-            self.log("扫描结束 · 发现 \(self.discovered.count) 台")
+            self.log("扫描结束 · 发现 \(self.discovery.devices.count) 台")
         }
         scanTimeout = work
         DispatchQueue.main.asyncAfter(deadline: .now() + timeout, execute: work)
@@ -311,16 +564,19 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     }
 
     func setKind(_ kind: DeviceKind, for id: UUID) {
-        guard let index = discovered.firstIndex(where: { $0.id == id }) else { return }
-        discovered[index].kind = kind
+        discovery.setKind(kind, for: id)
     }
 
     // MARK: - 连接
 
+    /// @MainActor：非隔离 async 函数不会继承调用方的 actor，会跑在协作线程池上，
+    /// 函数体里的 @Published 写就成了「后台线程发布」（见 setLastError 注释的死锁链）。
+    @MainActor
     func connect(_ device: BLEDevice) async throws {
         try await connectCore(device, enableReconnect: true)
     }
 
+    @MainActor
     private func connectCore(_ device: BLEDevice, enableReconnect: Bool) async throws {
         ensureCentral()
         guard central.state == .poweredOn else { throw DeviceBLEError.bluetoothOff }
@@ -335,6 +591,21 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         if let existing = sessionByKind[device.kind], existing.device.id != device.id {
             disconnectSession(existing, keepArchive: false, announce: true)
         }
+        // 保护板与计量模块互斥（2026-12-04 用户指令）：两套电量计同时在线会各自报
+        // 一份容量/SOC，面板与叠画的数据源歧义。连任一方先断另一方。
+        if device.kind == .bms {
+            for meter in DeviceKind.meterKinds {
+                if let existing = sessionByKind[meter] {
+                    log("计量模块与保护板互斥：断开 \(existing.device.displayName)")
+                    disconnectSession(existing, keepArchive: true, announce: true)
+                }
+            }
+        } else if DeviceKind.meterKinds.contains(device.kind) {
+            if let existing = sessionByKind[.bms] {
+                log("计量模块与保护板互斥：断开 \(existing.device.displayName)")
+                disconnectSession(existing, keepArchive: true, announce: true)
+            }
+        }
 
         let cb = cbPeripherals[device.id]
             ?? central.retrievePeripherals(withIdentifiers: [device.id]).first
@@ -347,7 +618,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.connectionState = .connecting
         sessionsByID[device.id] = session
         sessionByKind[device.kind] = session
-        lastError = nil
+        setLastError(nil)
         publishState()
         log("连接 \(device.kind.shortTitle)：\(device.displayName)")
 
@@ -355,6 +626,10 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             guard let self, let session,
                   session.connectionState == .connecting || session.connectionState == .discovering else { return }
             self.failConnect(session, DeviceBLEError.timeout)
+            // 连接超时属于主动放弃本次尝试：先关重连标记再 cancel，
+            // 否则 didDisconnect 会把它送进 scheduleReconnect 的
+            // 2 次 × 1 秒重连循环（启动回连失败时表现为后台反复连蓝牙）
+            session.autoReconnect = false
             if session.peripheral.state != .disconnected {
                 self.central.cancelPeripheralConnection(session.peripheral)
             }
@@ -376,6 +651,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.connectTimeout = nil
     }
 
+    @MainActor
     func reconnect(_ kind: DeviceKind) async throws {
         guard let device = connectedDevices[kind] ?? sessionByKind[kind]?.device else {
             throw DeviceBLEError.notConnected
@@ -402,9 +678,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         }
         clearConnectionArchive()
         cbPeripherals.removeAll()
-        discovered = []
+        discovery.reset()
         logs = []
-        lastError = nil
+        setLastError(nil)
         autoConnectAttempted = false
         publishState()
         log("已清除全部蓝牙缓存并断开")
@@ -415,6 +691,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.reconnectTask?.cancel()
         session.reconnectTask = nil
         cancelPendingConnect(session)
+        failPendingWrites(session)
         let kind = session.device.kind
         if session.peripheral.state != .disconnected {
             central?.cancelPeripheralConnection(session.peripheral)
@@ -436,7 +713,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.connectTimeout = nil
         let continuation = session.connectContinuation
         session.connectContinuation = nil
-        lastError = error.localizedDescription
+        setLastError(error.localizedDescription)
         continuation?.resume(throwing: error)
     }
 
@@ -450,26 +727,15 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     private func finishDiscovery(_ session: Session) {
         let kind = session.device.kind
-        // 服务发现完成前再认一次品牌：自动回连/广播名晚到时避免彦阳走蚂蚁特征
-        if kind == .bms {
-            let liveName = session.peripheral.name ?? session.device.name
-            if !liveName.isEmpty, session.device.name != liveName {
-                session.device.name = liveName
-            }
-            if let detected = BMSBrand.detect(name: session.device.name) {
-                session.device.bmsBrand = detected
-            } else if session.device.bmsBrand == nil,
-                      let raw = UserDefaults.standard.string(forKey: "device.bms.lastBrand"),
-                      let remembered = BMSBrand(rawValue: raw) {
-                session.device.bmsBrand = remembered
-            }
-        }
         let preferredNotify: String
         switch kind {
         case .bms:
-            preferredNotify = (session.device.bmsBrand == .yanyang)
-                ? BMSBrand.yanyang.notifyID
-                : bmsChannel.notifyID
+            if let brand = session.device.bmsBrand {
+                // 各品牌固定通道优先；蚂蚁仍走用户可选通道
+                preferredNotify = brand == .ant ? bmsChannel.notifyID : brand.notifyID
+            } else {
+                preferredNotify = bmsChannel.notifyID
+            }
         case .shilanLight: preferredNotify = "FFF1"
         case .charger: preferredNotify = "FFE1"
         case .dianjingMeter: preferredNotify = "FF02"
@@ -480,6 +746,15 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             case .gatt2760: preferredNotify = "00002760-08C2-11E1-9073-0E8AC72E0002"
             default: preferredNotify = "FFE2"
             }
+        case .meterZX:
+            // zx 计量模块：动态发现，常见 FFE1 通知 / FFE2 写入，找不到走通用兜底
+            preferredNotify = "FFE1"
+        case .meterBlueBabe:
+            // 蓝宝计量模块：FFE0 服务 / FFE1 通知 / FFE2 写入
+            preferredNotify = "FFE1"
+        case .dashcam:
+            // 记录仪是 WiFi 设备，不会经蓝牙扫描连上；仅补穷举分支
+            preferredNotify = "FFE1"
         }
         guard let notify = session.characteristics[preferredNotify]
                 ?? session.characteristics.values.first(where: { $0.properties.contains(.notify) }) else {
@@ -488,6 +763,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             return
         }
         session.activeNotify = notify
+        // 连接记忆提前落档：只要服务发现完成（连接已成立）就记下设备名，
+        // 不再等订阅成功（订阅回调里那次保留为兜底）。
+        // 订阅超时/失败时之前完全不落档，是「连过一次却不记忆名称」的根因。
+        publishState()
+        saveConnectionArchive()
         session.notifyTimeout?.cancel()
         let timer = DispatchWorkItem { [weak self, weak session] in
             guard let self, let session else { return }
@@ -526,8 +806,8 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         let preferred: String
         switch session.device.kind {
         case .bms:
-            if session.device.bmsBrand == .yanyang {
-                preferred = BMSBrand.yanyang.writeID
+            if let brand = session.device.bmsBrand, brand != .ant {
+                preferred = brand.writeID
             } else {
                 preferred = bmsChannel.writeID
             }
@@ -540,6 +820,13 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             case .gatt2760: preferred = "00002760-08C2-11E1-9073-0E8AC72E0001"
             default: preferred = "FFE1"
             }
+        case .meterZX:
+            preferred = "FFE2"
+        case .meterBlueBabe:
+            preferred = "FFE2"
+        case .dashcam:
+            // 记录仪是 WiFi 设备，不会经蓝牙扫描连上；仅补穷举分支
+            preferred = "FFE1"
         }
         if let exact = session.characteristics[preferred] { return exact }
         if let notify = session.activeNotify, let chars = notify.service?.characteristics {
@@ -578,6 +865,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     // MARK: - BMS 通道
 
+    @MainActor
     func selectBMSChannel(_ channel: BMSChannel) async throws {
         guard let session = sessionByKind[.bms], session.peripheral.state == .connected else {
             throw DeviceBLEError.notConnected
@@ -614,45 +902,20 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         guard let characteristic = activeWriteCharacteristic(session) else {
             throw DeviceBLEError.characteristicMissing
         }
-        let p = session.peripheral
-        // 按特征真实能力选型：请求带应答但只有 writeWithoutResponse 时不能硬走 withResponse（会写失败/超时）
-        let canWithResponse = characteristic.properties.contains(.write)
-        let canWithoutResponse = characteristic.properties.contains(.writeWithoutResponse)
-        let useResponseFinal: Bool
-        if canWithResponse && canWithoutResponse {
-            useResponseFinal = useResponse
-        } else if canWithResponse {
-            useResponseFinal = true
-        } else {
-            useResponseFinal = false
-        }
+        let useResponseFinal = useResponse || !characteristic.properties.contains(.writeWithoutResponse)
         let type: CBCharacteristicWriteType = useResponseFinal ? .withResponse : .withoutResponse
-        let maxLength = max(20, min(512, p.maximumWriteValueLength(for: type) - 3))
-        var offset = 0
-
-        while offset < data.count {
-            let length = min(maxLength, data.count - offset)
-            let chunk = data.subdata(in: offset..<(offset + length))
-            if useResponseFinal {
-                try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
-                    session.writeContinuation = continuation
-                    let timer = DispatchWorkItem { [weak session] in
-                        guard let session else { return }
-                        let cont = session.writeContinuation
-                        session.writeContinuation = nil
-                        cont?.resume(throwing: DeviceBLEError.timeout)
-                    }
-                    session.writeTimeout = timer
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timer)
-                    p.writeValue(chunk, for: characteristic, type: type)
-                }
-            } else {
-                p.writeValue(chunk, for: characteristic, type: type)
-                try? await Task.sleep(nanoseconds: 20_000_000)
-            }
-            offset += length
-        }
         log("\(kind.shortTitle) 发送 \(data.count) 字节：\(data.map { String(format: "%02X", $0) }.joined())")
+        // 入队串行下发：任何时刻一条会话只有一个在途写入，didWriteValueFor 不会错配
+        try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
+            let item = PendingWrite(data: data, characteristic: characteristic,
+                                    type: type, continuation: continuation)
+            let enqueue = { [weak self] in
+                guard let self else { return }
+                session.writeQueue.append(item)
+                self.drainWriteQueue(session)
+            }
+            if Thread.isMainThread { enqueue() } else { DispatchQueue.main.async(execute: enqueue) }
+        }
     }
 
     /// 兼容旧调用：仅一台已连接时可省略 kind
@@ -664,15 +927,74 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         throw DeviceBLEError.notConnected
     }
 
-    private func finishWrite(_ session: Session, _ error: Error?) {
-        session.writeTimeout?.cancel()
-        session.writeTimeout = nil
-        let continuation = session.writeContinuation
-        session.writeContinuation = nil
+    // MARK: 写入队列驱动（主线程调用）
+
+    /// 队列空闲时取下一条开始下发；带应答的每一片等 didWriteValueFor 后再发下一片
+    private func drainWriteQueue(_ session: Session) {
+        guard session.currentWrite == nil, !session.writeQueue.isEmpty else { return }
+        let item = session.writeQueue.removeFirst()
+        session.currentWrite = item
+        writeNextChunk(session, item)
+    }
+
+    private func writeNextChunk(_ session: Session, _ item: PendingWrite) {
+        let maxLength = max(20, min(512, session.peripheral.maximumWriteValueLength(for: item.type) - 3))
+        let end = min(item.offset + maxLength, item.data.count)
+        let chunk = item.data.subdata(in: item.offset..<end)
+        item.offset = end
+        scheduleWriteTimeout(session, item)
+        session.peripheral.writeValue(chunk, for: item.characteristic, type: item.type)
+        if item.type == .withoutResponse {
+            // 无应答写没有回调，直接推进（分片由系统队列缓冲）
+            advanceWrite(session, item, error: nil)
+        }
+    }
+
+    private func scheduleWriteTimeout(_ session: Session, _ item: PendingWrite) {
+        item.timeout?.cancel()
+        let timer = DispatchWorkItem { [weak self, weak item] in
+            guard let self, let item else { return }
+            self.finishWrite(session, item, DeviceBLEError.timeout)
+        }
+        item.timeout = timer
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timer)
+    }
+
+    private func advanceWrite(_ session: Session, _ item: PendingWrite, error: Error?) {
         if let error {
-            continuation?.resume(throwing: error)
+            finishWrite(session, item, error)
+        } else if item.offset >= item.data.count {
+            finishWrite(session, item, nil)
         } else {
-            continuation?.resume()
+            writeNextChunk(session, item)
+        }
+    }
+
+    private func finishWrite(_ session: Session, _ item: PendingWrite, _ error: Error?) {
+        guard !item.finished else { return }
+        item.finished = true
+        item.timeout?.cancel()
+        item.timeout = nil
+        if session.currentWrite === item { session.currentWrite = nil }
+        if let error {
+            // 写失败也要落到共享日志（此前只有 UI status 能看到，排障盲区）
+            log("\(session.device.kind.shortTitle) 写入失败：\(error.localizedDescription)")
+            item.continuation.resume(throwing: error)
+        } else {
+            item.continuation.resume()
+        }
+        drainWriteQueue(session)
+    }
+
+    /// 断开时把在途/排队中的写入全部以失败收尾，避免挂到 3s 超时
+    private func failPendingWrites(_ session: Session) {
+        for item in session.writeQueue {
+            item.finished = true
+            item.continuation.resume(throwing: DeviceBLEError.notConnected)
+        }
+        session.writeQueue.removeAll()
+        if let item = session.currentWrite {
+            finishWrite(session, item, DeviceBLEError.notConnected)
         }
     }
 
@@ -684,8 +1006,12 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.reconnectTask?.cancel()
         session.reconnectTask = Task { @MainActor [weak self] in
             guard let self else { return }
-            for attempt in 1...5 {
-                try? await Task.sleep(nanoseconds: 1_000_000_000)
+            // 只自动重连 2 次；失败即停，不再后台反复试。
+            // 记忆不删：下次启动仍会回连，设备页点「上次连接」名称也能手动重连。
+            for attempt in 1...2 {
+                // 2s 间隔：上一轮超时刚 cancel，立刻重连会在「取消中」的外设上
+                // 再发 connect，有主线程卡死记录
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard !Task.isCancelled else { return }
                 guard self.connectionStates[device.kind] != .connected else { return }
                 do {
@@ -693,10 +1019,16 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                     self.log("\(device.kind.shortTitle) 自动重连成功")
                     return
                 } catch {
-                    self.log("\(device.kind.shortTitle) 自动重连 \(attempt)/5 失败")
+                    self.log("\(device.kind.shortTitle) 自动重连 \(attempt)/2 失败")
                 }
             }
-            self.log("\(device.kind.shortTitle) 自动重连已达上限")
+            // 次数用尽：关掉重连标记，防止后续 didDisconnect 再拉起循环
+            if let current = self.sessionByKind[device.kind] {
+                current.autoReconnect = false
+                current.reconnectTask?.cancel()
+                current.reconnectTask = nil
+            }
+            self.log("\(device.kind.shortTitle) 自动重连 2 次失败，已停止（记忆保留）")
         }
     }
 
@@ -711,7 +1043,7 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         powerState = central.state
         if central.state != .poweredOn {
-            lastError = DeviceBLEError.bluetoothOff.localizedDescription
+            setLastError(DeviceBLEError.bluetoothOff.localizedDescription)
             stopScan()
         }
     }
@@ -726,8 +1058,36 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
             ?? peripheral.name
             ?? ""
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]
-        guard let kind = DeviceKind.classify(name: name, serviceUUIDs: services) else { return }
-        guard scanKinds.contains(kind) else { return }
+        let mfrData: Data?
+        if let mfrTuple = advertisementData[CBAdvertisementDataManufacturerDataKey] as? (NSNumber, Data) {
+            mfrData = mfrTuple.1
+        } else {
+            mfrData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
+        }
+        // 白名单外设备静默丢弃会让人误以为「扫描不到/被信号挡了」：
+        // 有广播名且不是手机手表类杂设备的，落蓝牙日志 + 进「其他蓝牙设备」区展示。
+        // 设备改过名时，用户能在这里直接看到真实广播名。
+        guard let kind = DeviceKind.classify(name: name, serviceUUIDs: services, manufacturerData: mfrData) else {
+            let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+            if !trimmed.isEmpty {
+                let lower = trimmed.lowercased()
+                let junk = ["iphone", "ipad", "macbook", "imac", "airpod", "android", "galaxy",
+                            "xiaomi", "redmi", "honor", "huawei", "oppo", "vivo", "oneplus",
+                            "realme", "pixel", "sm-g", "sm-a", "watch", "buds", "band",
+                            "手环", "手机", "耳机", "平板", "电视", "音箱"]
+                if !junk.contains(where: { lower.contains($0) }) {
+                    // 首次见到才落日志；后续 RSSI 更新合并进下一拍落库，不再逐条发布
+                    if discovery.registerUnrecognized(id: peripheral.identifier, name: trimmed, rssi: RSSI.intValue) {
+                        log("广播未识别（已过滤）：\(trimmed)（\(RSSI.intValue) dBm）")
+                    }
+                }
+            }
+            return
+        }
+        guard scanKinds.contains(kind) else {
+            log("\(kind.shortTitle) 不在当前筛选范围，已隐藏：\(name)")
+            return
+        }
 
         cbPeripherals[peripheral.identifier] = peripheral
         let device = BLEDevice(
@@ -735,24 +1095,11 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
             name: name,
             rssi: RSSI.intValue,
             kind: kind,
-            bmsBrand: kind == .bms ? BMSBrand.detect(name: name) : nil,
+            bmsBrand: kind == .bms ? BMSBrand.detect(name: name, manufacturerData: mfrData, serviceUUIDs: services) : nil,
             lampTransport: kind == .lamp ? LampTransport.detect(name: name) : nil
         )
-        if let index = discovered.firstIndex(where: { $0.id == device.id }) {
-            var old = discovered[index]
-            old.rssi = device.rssi
-            if old.name.isEmpty, !device.name.isEmpty { old.name = device.name }
-            // 广播名晚到时补品牌 / 通道，避免彦阳被当成蚂蚁连上
-            if old.bmsBrand == nil, let brand = device.bmsBrand { old.bmsBrand = brand }
-            if old.lampTransport == nil, let transport = device.lampTransport { old.lampTransport = transport }
-            if old.kind == .bms, old.bmsBrand == nil, let detected = BMSBrand.detect(name: old.name) {
-                old.bmsBrand = detected
-            }
-            discovered[index] = old
-            discovered.sort { $0.rssi > $1.rssi }
-        } else {
-            discovered.append(device)
-            discovered.sort { $0.rssi > $1.rssi }
+        // 落库走 discovery（工作副本合并 0.5s 一拍、单次赋值发布）；首次发现才落日志
+        if discovery.register(device) {
             log("发现 \(device.kind.shortTitle)：\(device.displayName)（\(device.rssi) dBm）")
         }
     }
@@ -790,6 +1137,8 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         if wasConnected {
             log("\(session.device.kind.shortTitle) 断开\(error.map { "：\($0.localizedDescription)" } ?? "")")
         }
+        // scheduleReconnect 内部看 session.autoReconnect：连接超时主动放弃时
+        // 已把该标记关掉（见 connectCore 的超时 WorkItem），不会进重连循环
         scheduleReconnect(session)
     }
 }
@@ -843,11 +1192,13 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         let continuation = session.notifyContinuation
         session.notifyContinuation = nil
         if let error {
-            lastError = error.localizedDescription
+            setLastError(error.localizedDescription)
             if session.connectContinuation != nil { failConnect(session, error) }
             continuation?.resume(throwing: error)
             return
         }
+        // 订阅结果显式落日志：ACK 写入但收不到通知时，先看这行
+        log("\(session.device.kind.shortTitle) 订阅\(characteristic.isNotifying ? "成功" : "已关闭") \(Self.shortUUIDKey(characteristic.uuid))")
         if characteristic.isNotifying, session.connectContinuation != nil {
             session.connectionState = .connected
             let cont = session.connectContinuation
@@ -872,6 +1223,13 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         guard let data = characteristic.value else { return }
         guard let session = session(for: peripheral) else { return }
         let kind = session.device.kind
+        // 收包诊断（每 kind 限 1 条/秒，防刷屏）：设备 ACK 写入却不回数据时，
+        // 这行能区分「根本没通知」vs「通知到了但被解析层忽略」
+        let now = Date()
+        if now.timeIntervalSince(lastRXLogAt[kind] ?? .distantPast) > 1 {
+            lastRXLogAt[kind] = now
+            log("\(kind.shortTitle) 收到 \(data.count) 字节：\(data.map { String(format: "%02X", $0) }.joined())")
+        }
         for entry in dataHandlers.values where entry.kind == kind {
             entry.handler(data)
         }
@@ -882,7 +1240,7 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         didWriteValueFor characteristic: CBCharacteristic,
         error: Error?
     ) {
-        guard let session = session(for: peripheral) else { return }
-        finishWrite(session, error)
+        guard let session = session(for: peripheral), let item = session.currentWrite else { return }
+        advanceWrite(session, item, error: error)
     }
 }

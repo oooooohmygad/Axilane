@@ -199,24 +199,32 @@ struct RideReplayView: View {
 
     private func loadReplayAssets() async {
         let vin = vehicle.vinNo
+        if replayScene == nil, let hit = ReplayMapModel.cached(vin: vin) {
+            replayScene = hit
+        }
         if replayScene == nil, let cached = VehicleModelLoader.cachedScene(vin: vin) {
-            replayScene = ReplayMapModel.prepared(from: cached)
+            replayScene = ReplayMapModel.prepared(from: cached, vin: vin)
         }
-        if replayGLB == nil, vehicle.isGLBModel {
-            if let file = GLBModelStore.cached(vin: vin, remote: vehicle.model3DURL) {
-                replayGLB = file
-                return
-            }
-            guard let remote = vehicle.model3DURL else { return }
+        if replayGLB == nil {
+            replayGLB = GLBModelStore.cached(vin: vin, remote: vehicle.model3DURL)
+        }
+        if replayGLB == nil, vehicle.isGLBModel, let remote = vehicle.model3DURL {
             replayGLB = try? await GLBModelStore.localFile(for: remote, vin: vin)
-            return
         }
+        if let file = replayGLB {
+            HeroAssetCache.rememberGLB(file, vin: vin)
+            ReplayMapGLBPool.prewarm(file: file)
+        }
+        if replayScene == nil, let file = replayGLB, let scene = ReplayMapModel.scene(from: file, vin: vin) {
+            replayScene = scene
+        }
+        if replayGLB != nil { return }
         guard replayScene == nil, let remote = vehicle.model3DURL, !vehicle.isGLBModel else { return }
         var local = ResourceCache.existingFile(for: remote, folder: "models")
         if local == nil {
             local = await ResourceCache.file(for: remote, folder: "models")
         }
-        if let local, let scene = ReplayMapModel.scene(from: local) {
+        if let local, let scene = ReplayMapModel.scene(from: local, vin: vin) {
             replayScene = scene
         }
     }

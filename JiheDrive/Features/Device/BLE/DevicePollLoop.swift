@@ -22,7 +22,7 @@ final class DevicePollLoop {
             while !Task.isCancelled {
                 guard let self, self.isRunning else { break }
                 await tick()
-                let seconds = max(0.5, interval())
+                let seconds = max(0.2, interval())
                 try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
             }
         }

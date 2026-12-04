@@ -134,6 +134,9 @@ struct ModelViewerWebView: UIViewRepresentable {
         if context.coordinator.active != active {
             context.coordinator.active = active
             applyActive(view, active: active)
+            // 暂停期间（切到其他 Tab）主题切换下发的灯光状态从未渲染过：
+            // 恢复前台时强制补发全部期望状态（灯光/坐垫/光束均幂等），杜绝深浅色切换后近光不灭
+            if active { context.coordinator.applyDesired(view, force: true) }
         }
     }
 
@@ -776,7 +779,7 @@ enum ModelViewerAsset {
           beamDir.y = -0.26 + t * 0.56; // 0% 下压收敛到约15°（不能太低）→ 100% 抬升越过水平线
           beamDir.normalize();
           if (beamGroup && beamOrigin && lightsState) {
-            applyBeam(); // 光锥、光池、眩光一起重摆
+            applyBeam(); // 光锥、眩光一起重摆
           }
           needsRender = true;
         };
@@ -945,10 +948,10 @@ enum ModelViewerAsset {
         """
     }
 
-    /// 轨迹回放地图上的立体车模：略俯视、带接地阴影，靠 orientation 跟着航向转。
+    /// 轨迹回放地图上的立体车模：后上方俯视、接地阴影，航向在 JS 里插值。
     static func mapHTML() -> String {
-        let orbit = "180deg 65deg 5.8m"
-        let target = "0m 0.38m 0m"
+        let orbit = "188deg 68deg 4.4m"
+        let target = "0m 0.28m 0.08m"
         return """
         <!DOCTYPE html>
         <html>
@@ -977,31 +980,64 @@ enum ModelViewerAsset {
           loading="eager"
           camera-orbit="\(orbit)"
           camera-target="\(target)"
-          field-of-view="26deg"
-          shadow-intensity="1.2"
-          shadow-softness="0.75"
-          exposure="1.05"
+          field-of-view="28deg"
+          shadow-intensity="1.55"
+          shadow-softness="0.82"
+          exposure="1.18"
           environment-image="neutral"
           orientation="0deg 0deg 0deg"
           reveal="auto"
           interaction-prompt="none"
           disable-pan
           disable-tap
-          interpolation-decay="50"
-          minimum-render-scale="0.5">
+          interpolation-decay="40"
+          minimum-render-scale="0.65">
         </model-viewer>
         <script>
           const viewer = document.getElementById('viewer');
+          let targetYaw = 0;
+          let currentYaw = 0;
+          let primed = false;
+          let raf = 0;
+          const wrap = (x) => { while (x < 0) x += 360; while (x >= 360) x -= 360; return x; };
+          const shortest = (from, to) => {
+            let d = to - from;
+            while (d > 180) d -= 360;
+            while (d < -180) d += 360;
+            return d;
+          };
+          const apply = (deg) => {
+            viewer.orientation = '0deg 0deg ' + wrap(deg).toFixed(2) + 'deg';
+          };
+          const tick = () => {
+            raf = 0;
+            const d = shortest(currentYaw, targetYaw);
+            if (Math.abs(d) < 0.12) {
+              currentYaw = targetYaw;
+              apply(currentYaw);
+              return;
+            }
+            currentYaw = wrap(currentYaw + d * 0.22);
+            apply(currentYaw);
+            raf = requestAnimationFrame(tick);
+          };
           viewer.addEventListener('load', () => {
             if (viewer.pause) viewer.pause();
+            apply(currentYaw);
           });
           window.jhSetYaw = (deg) => {
             if (!viewer) return;
             let x = Number(deg);
             if (!isFinite(x)) return;
-            while (x < 0) x += 360;
-            while (x >= 360) x -= 360;
-            viewer.orientation = '0deg 0deg ' + x + 'deg';
+            x = wrap(x);
+            targetYaw = x;
+            if (!primed) {
+              primed = true;
+              currentYaw = x;
+              apply(x);
+              return;
+            }
+            if (!raf) raf = requestAnimationFrame(tick);
           };
         </script>
         </body>
@@ -1090,6 +1126,14 @@ extension ModelViewerWebView {
     /// 后台预热 3D 弹层网页：提前创建 WKWebView 并加载车模（首帧渲染后即空闲），
     /// 打开弹层时直接从池里取现成页面——首次打开不再有 1~2 秒的解析等待。
     /// 注意必须 interactive:true：弹层复用此页面时不会重新 load，交互开关在 JS 里是模块级常量。
+    /// 同一 VIN 的首页 / 看车 / 回放共用磁盘文件和已解析 WebView，切车才换。
+    static func warmVehicle(vin: String, glbFile: URL) {
+        HeroAssetCache.rememberGLB(glbFile, vin: vin)
+        prewarm(reuseKey: "hero-\(vin)-flat2", glbFile: glbFile)
+        prewarm(reuseKey: "sheet3d-\(vin)", glbFile: glbFile)
+        ReplayMapGLBPool.prewarm(file: glbFile)
+    }
+
     static func prewarm(reuseKey key: String, glbFile: URL) {
         guard !key.isEmpty else { return }
         if let existing = ModelViewerPool.view(for: key),

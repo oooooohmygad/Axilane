@@ -2,8 +2,8 @@ import Foundation
 import Network
 
 /// 浏览器查看服务：把 CarPlay 画面以 MJPEG 形式提供给任意浏览器——
-/// 本机内嵌窗口、同一网络的 iPad / 电脑都能打开；触控与按键经 HTTP 回传 HID。
-/// 页面与流都走最简单的 HTTP（GET / 页面、GET /video.mjpg、POST /touch、POST /key）。
+/// 本机内嵌窗口、同一网络的 iPad / 电脑都能打开；触控经 HTTP 回传 HID。
+/// 页面与流都走最简单的 HTTP（GET / 页面、GET /video.mjpg、POST /touch）。
 final class CPBrowserServer {
 
     struct Viewer {
@@ -17,8 +17,6 @@ final class CPBrowserServer {
 
     /// 触控回传（归一化 0…1 坐标）。
     var onTouch: ((_ id: Int, _ x: Double, _ y: Double, _ down: Bool) -> Void)?
-    /// 按键回传："home" / "back" / "select" / "siri"。
-    var onKey: ((String) -> Void)?
     var onLog: ((String) -> Void)?
     /// 第一个观看者连上（true）/ 最后一个断开（false）——上层据此启停出帧。
     var onViewerCountChanged: ((Bool) -> Void)?
@@ -235,14 +233,6 @@ final class CPBrowserServer {
                 }
             }
             connection.send(content: Self.emptyResponse(), completion: .contentProcessed { _ in })
-        case ("POST", "/key"):
-            if let json = try? JSONSerialization.jsonObject(with: request.body) as? [String: Any],
-               let key = json["key"] as? String {
-                DispatchQueue.main.async { [weak self] in
-                    self?.onKey?(key)
-                }
-            }
-            connection.send(content: Self.emptyResponse(), completion: .contentProcessed { _ in })
         default:
             let body = Data("not found".utf8)
             connection.send(content: Self.httpResponse(status: "404 Not Found", contentType: "text/plain",
@@ -328,22 +318,16 @@ final class CPBrowserServer {
         httpResponse(status: "204 No Content", contentType: "text/plain", body: Data())
     }
 
-    /// 查看页：深色、画面全宽、底部按键条；pointer 事件转归一化坐标回传。
+    /// 查看页：深色、画面全宽；pointer 事件转归一化坐标回传（按键控制已下线）。
     private static func pageHTML() -> String {
         """
         <!doctype html><html><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
         <title>JiheDrive</title><style>
-        body{margin:0;background:#000;display:flex;flex-direction:column;height:100vh;font-family:-apple-system,sans-serif}
-        #v{flex:1;width:100%;object-fit:contain;background:#000;touch-action:none}
-        #bar{display:flex;gap:8px;padding:10px;background:#111}
-        button{flex:1;padding:12px 0;font-size:14px;border:0;border-radius:10px;background:#2a2a2e;color:#fff}
+        body{margin:0;background:#000;height:100vh;font-family:-apple-system,sans-serif}
+        #v{width:100%;height:100%;object-fit:contain;background:#000;touch-action:none}
         </style></head><body>
         <img id="v" src="/video.mjpg" draggable="false">
-        <div id="bar">
-        <button data-key="home">主页</button><button data-key="back">返回</button>
-        <button data-key="select">选择</button><button data-key="siri">Siri</button>
-        </div>
         <script>
         const v=document.getElementById('v');
         const send=p=>fetch('/touch',{method:'POST',body:JSON.stringify(p)});
@@ -352,7 +336,6 @@ final class CPBrowserServer {
         v.addEventListener('pointermove',e=>{if(e.buttons>0){send({...pos(e),down:true});}});
         v.addEventListener('pointerup',e=>send({...pos(e),down:false}));
         v.addEventListener('pointercancel',e=>send({id:e.pointerId,x:0,y:0,down:false}));
-        document.querySelectorAll('#bar button').forEach(b=>b.addEventListener('click',()=>fetch('/key',{method:'POST',body:JSON.stringify({key:b.dataset.key})})));
         </script></body></html>
         """
     }

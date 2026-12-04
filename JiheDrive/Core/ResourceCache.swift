@@ -106,12 +106,19 @@ enum ResourceCache {
     }
 }
 
-/// 按 VIN 记住已加载过的车图 / 3D，切回来不再重新下载；GLB 路径落盘，杀进程还在。
+/// 按 VIN 记住已加载过的车图 / 3D。GLB 钉在 Application Support，杀进程、清缓存都还在；切车才换文件。
 enum HeroAssetCache {
     private static var glbFiles: [String: URL] = [:]
     private static var photos: [String: UIImage] = [:]
     private static var snapshots: [String: UIImage] = [:]
     private static var didLoadIndex = false
+
+    static var modelsDirectory: URL {
+        let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("JiheDrive/models", isDirectory: true)
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        return dir
+    }
 
     static func glb(for vin: String) -> URL? {
         loadIndexIfNeeded()
@@ -121,6 +128,10 @@ enum HeroAssetCache {
             glbFiles[vin] = pinned
             return pinned
         }
+        for legacy in legacyGLBURLs(vin) where usable(legacy) {
+            rememberGLB(legacy, vin: vin)
+            if let file = glbFiles[vin], usable(file) { return file }
+        }
         return nil
     }
 
@@ -128,13 +139,15 @@ enum HeroAssetCache {
         loadIndexIfNeeded()
         guard usable(file) else { return }
         let pinned = vinGLBURL(vin)
-        if file.standardizedFileURL != pinned.standardizedFileURL, !usable(pinned) {
+        if file.standardizedFileURL != pinned.standardizedFileURL {
             try? FileManager.default.createDirectory(
                 at: pinned.deletingLastPathComponent(),
                 withIntermediateDirectories: true
             )
-            try? FileManager.default.removeItem(at: pinned)
-            try? FileManager.default.copyItem(at: file, to: pinned)
+            if !usable(pinned) {
+                try? FileManager.default.removeItem(at: pinned)
+                try? FileManager.default.copyItem(at: file, to: pinned)
+            }
         }
         glbFiles[vin] = usable(pinned) ? pinned : file
         saveIndex()
@@ -142,9 +155,16 @@ enum HeroAssetCache {
 
     private static func vinGLBURL(_ vin: String) -> URL {
         let safe = vin.replacingOccurrences(of: "/", with: "_")
-        return ResourceCache.directory
-            .appendingPathComponent("models", isDirectory: true)
-            .appendingPathComponent("vin-\(safe)-s2.glb")
+        return modelsDirectory.appendingPathComponent("vin-\(safe).glb")
+    }
+
+    private static func legacyGLBURLs(_ vin: String) -> [URL] {
+        let safe = vin.replacingOccurrences(of: "/", with: "_")
+        let cacheModels = ResourceCache.directory.appendingPathComponent("models", isDirectory: true)
+        return [
+            cacheModels.appendingPathComponent("vin-\(safe)-s2.glb"),
+            cacheModels.appendingPathComponent("vin-\(safe).glb")
+        ]
     }
 
     private static func usable(_ file: URL) -> Bool {
@@ -155,19 +175,24 @@ enum HeroAssetCache {
     }
 
     private static var indexURL: URL {
-        ResourceCache.directory.appendingPathComponent("hero-glb.json")
+        modelsDirectory.appendingPathComponent("hero-glb.json")
     }
 
     private static func loadIndexIfNeeded() {
         guard !didLoadIndex else { return }
         didLoadIndex = true
-        guard let data = try? Data(contentsOf: indexURL),
-              let map = try? JSONSerialization.jsonObject(with: data) as? [String: String] else {
-            return
-        }
-        for (vin, path) in map {
-            let url = URL(fileURLWithPath: path)
-            if usable(url) { glbFiles[vin] = url }
+        let legacyIndex = ResourceCache.directory.appendingPathComponent("hero-glb.json")
+        let sources = [indexURL, legacyIndex]
+        for url in sources {
+            guard let data = try? Data(contentsOf: url),
+                  let map = try? JSONSerialization.jsonObject(with: data) as? [String: String] else {
+                continue
+            }
+            for (vin, path) in map {
+                let file = URL(fileURLWithPath: path)
+                if usable(file) { glbFiles[vin] = file }
+            }
+            if !glbFiles.isEmpty { break }
         }
     }
 

@@ -12,7 +12,7 @@ struct LoginView: View {
     }
 
     @State private var mode: Mode = .phone
-    @State private var phone = ""
+    @State private var phone = UserDefaults.standard.string(forKey: "jihe.last.phone") ?? ""
     @State private var code = ""
     @State private var token = ""
     @State private var countdown = 0
@@ -156,7 +156,7 @@ struct LoginView: View {
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(Theme.brand)
             }
-            Text("极核智行")
+            Text("Ride智行")
                 .font(.system(size: 28, weight: .bold))
                 .foregroundStyle(Theme.label)
             Text("验证手机号，或粘贴 Token 进入")
@@ -294,6 +294,8 @@ struct LoginView: View {
                 switch mode {
                 case .phone:
                     try await model.login(phone: phone, code: code)
+                    // 登录成功才记住手机号，下次进登录页直接带出
+                    UserDefaults.standard.set(phone, forKey: "jihe.last.phone")
                 case .token:
                     try await model.loginWithToken(token)
                     token = ""

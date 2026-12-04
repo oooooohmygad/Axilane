@@ -6,16 +6,29 @@ import UIKit
 /// 把官方车模收成地图用的立体场景：贴地、略俯视、可按航向绕 Y 转。
 enum ReplayMapModel {
     private static var fileCache: [String: SCNScene] = [:]
+    private static var vinCache: [String: SCNScene] = [:]
 
-    static func prepared(from source: SCNScene) -> SCNScene {
-        makeMapScene(from: source)
+    static func cached(vin: String) -> SCNScene? {
+        vinCache[vin]
     }
 
-    static func scene(from file: URL) -> SCNScene? {
-        if let cached = fileCache[file.path] { return cached }
+    static func prepared(from source: SCNScene, vin: String? = nil) -> SCNScene {
+        if let vin, let hit = vinCache[vin] { return hit }
+        let scene = makeMapScene(from: source)
+        if let vin { vinCache[vin] = scene }
+        return scene
+    }
+
+    static func scene(from file: URL, vin: String? = nil) -> SCNScene? {
+        if let vin, let hit = vinCache[vin] { return hit }
+        if let cached = fileCache[file.path] {
+            if let vin { vinCache[vin] = cached }
+            return cached
+        }
         guard let loaded = load(file), hasMesh(loaded) else { return nil }
         let ready = makeMapScene(from: loaded)
         fileCache[file.path] = ready
+        if let vin { vinCache[vin] = ready }
         return ready
     }
 
@@ -50,7 +63,7 @@ enum ReplayMapModel {
         let scene = SCNScene()
         scene.background.contents = UIColor.clear
         scene.lightingEnvironment.contents = VehicleSceneBuilder.skyTexture()
-        scene.lightingEnvironment.intensity = 1.05
+        scene.lightingEnvironment.intensity = 1.35
 
         let yaw = SCNNode()
         yaw.name = "replay-yaw"
@@ -69,32 +82,27 @@ enum ReplayMapModel {
         scene.rootNode.addChildNode(yaw)
 
         let shadow = VehicleSceneBuilder.groundNode()
-        shadow.scale = SCNVector3(0.55, 0.55, 0.55)
+        shadow.scale = SCNVector3(0.82, 1, 0.58)
+        shadow.eulerAngles.y = 0.18
         scene.rootNode.addChildNode(shadow)
 
-        let sun = SCNNode()
-        sun.light = SCNLight()
-        sun.light?.type = .directional
-        sun.light?.intensity = 780
-        sun.light?.color = UIColor.white
-        sun.eulerAngles = SCNVector3(-0.85, 0.55, 0)
-        scene.rootNode.addChildNode(sun)
-
-        let fill = SCNNode()
-        fill.light = SCNLight()
-        fill.light?.type = .ambient
-        fill.light?.intensity = 420
-        fill.light?.color = UIColor.white
-        scene.rootNode.addChildNode(fill)
+        let lights = VehicleSceneBuilder.lightRig()
+        lights.name = "replay-lights"
+        scene.rootNode.addChildNode(lights)
 
         let camera = SCNNode()
         camera.name = "replay-cam"
         camera.camera = SCNCamera()
-        camera.camera?.fieldOfView = 28
-        camera.camera?.zNear = 0.05
+        camera.camera?.fieldOfView = 30
+        camera.camera?.zNear = 0.04
         camera.camera?.zFar = 40
-        camera.position = SCNVector3(1.55, 1.28, 2.15)
-        camera.look(at: SCNVector3(0, 0.30, 0))
+        camera.camera?.wantsHDR = true
+        camera.camera?.wantsExposureAdaptation = false
+        camera.camera?.bloomIntensity = 0.18
+        camera.camera?.bloomThreshold = 0.85
+        // 后上方 3/4：和地图追车俯仰对齐，车头朝画面上沿
+        camera.position = SCNVector3(0.42, 1.12, 2.48)
+        camera.look(at: SCNVector3(0, 0.26, 0.12))
         scene.rootNode.addChildNode(camera)
         return scene
     }
@@ -138,7 +146,7 @@ enum ReplayMapModel {
         guard maxX > minX, maxY > minY else { return }
         let longest = max(maxX - minX, max(maxY - minY, max(maxZ - minZ, 0.001)))
         guard longest > 0 else { return }
-        let scale = 1.7 / longest
+        let scale = 2.05 / longest
         node.scale = SCNVector3(scale, scale, scale)
         node.position = SCNVector3(
             -(minX + maxX) / 2 * scale,

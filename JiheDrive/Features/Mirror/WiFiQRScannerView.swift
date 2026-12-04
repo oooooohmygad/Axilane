@@ -125,6 +125,32 @@ enum WiFiQRPayload {
         let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { return nil }
 
+        // 1) 极核仪表格式：URL 查询参数
+        // https://zhbackend.zeehoev.com/app_download/?modelid=...&ssid=ZEEHO-xxx&pwd=xxx&auth=wpa2-psk&mac=...
+        if text.contains("://"), let components = URLComponents(string: text),
+           let items = components.queryItems {
+            let value: (String) -> String? = { key in
+                items.first(where: { $0.name.lowercased() == key })?.value
+            }
+            let ssid = value("ssid") ?? value("name")
+            if let ssid, !ssid.isEmpty {
+                let password = value("pwd") ?? value("password") ?? value("pass") ?? ""
+                return Result(ssid: ssid, password: password)
+            }
+        }
+
+        // 2) JSON：常见键名（ssid/wifiName + password/pwd）
+        if let data = text.data(using: .utf8),
+           let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] {
+            let ssid = ["ssid", "SSID", "wifi_ssid", "wifiName", "wifi_name"]
+                .compactMap { object[$0] as? String }.first
+            if let ssid, !ssid.isEmpty {
+                let password = ["password", "pwd", "wifi_password", "wifiPassword", "pass"]
+                    .compactMap { object[$0] as? String }.first ?? ""
+                return Result(ssid: ssid, password: password)
+            }
+        }
+
         if text.uppercased().hasPrefix("WIFI:") {
             return parseWIFI(text)
         }

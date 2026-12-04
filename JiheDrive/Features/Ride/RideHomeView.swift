@@ -153,7 +153,7 @@ struct RideHomeView: View {
                     .font(.system(size: showsClose ? 18 : 28, weight: .semibold))
                     .foregroundStyle(Theme.label)
                 if !groups.isEmpty {
-                    Text("本月 \(loadedTracks.count) 次骑行记录")
+                    Text("本月 \(monthRideCount) 次骑行记录")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.secondary)
                         .monospacedDigit()
@@ -482,43 +482,40 @@ struct RideHomeView: View {
     }
 
     private func rideRow(_ track: RideTrack, checked: Bool) -> some View {
-        HStack(alignment: .top, spacing: 12) {
+        HStack(alignment: .center, spacing: 12) {
             if selecting {
                 Image(systemName: checked ? "checkmark.circle.fill" : "circle")
                     .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(checked ? Theme.brand : Theme.tertiary)
-                    .padding(.top, 2)
             }
 
-            VStack(alignment: .leading, spacing: 8) {
-                Text(timeRange(track))
-                    .font(.system(size: 16, weight: .semibold, design: .rounded))
-                    .foregroundStyle(Theme.label)
-                    .monospacedDigit()
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.8)
-                thumb(track)
-                    .frame(width: 68, height: 68)
-            }
+            thumb(track)
+                .frame(width: 78, height: 78)
 
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline, spacing: 3) {
-                    Spacer(minLength: 0)
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(alignment: .firstTextBaseline, spacing: 4) {
+                    Text(timeRange(track))
+                        .font(.system(size: 15, weight: .semibold, design: .rounded))
+                        .foregroundStyle(Theme.label)
+                        .monospacedDigit()
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.82)
+                    Spacer(minLength: 6)
                     Text(formatKm(track.mileage))
-                        .font(.system(size: 22, weight: .bold, design: .rounded))
+                        .font(.system(size: 20, weight: .bold, design: .rounded))
                         .foregroundStyle(Theme.brand)
                         .monospacedDigit()
                     Text("km")
-                        .font(.system(size: 12, weight: .semibold))
+                        .font(.system(size: 11, weight: .semibold))
                         .foregroundStyle(Theme.secondary)
                     if !selecting {
                         Image(systemName: "chevron.right")
-                            .font(.system(size: 11, weight: .semibold))
+                            .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(Theme.tertiary)
                     }
                 }
 
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 3) {
                     placeLine(text: startText(track), tint: Color(hex: 0x22C55E))
                     placeLine(text: endText(track), tint: Color(hex: 0xF97316))
                 }
@@ -532,18 +529,21 @@ struct RideHomeView: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.horizontal, 14)
-        .padding(.vertical, 14)
+        .padding(.vertical, 12)
         .contentShape(Rectangle())
     }
 
     private func placeLine(text: String, tint: Color) -> some View {
-        HStack(spacing: 6) {
+        HStack(alignment: .top, spacing: 6) {
             Circle()
                 .fill(tint)
                 .frame(width: 6, height: 6)
+                .padding(.top, 5)
             Text(text)
                 .font(.system(size: 13, weight: .medium))
                 .foregroundStyle(Theme.label)
+                .lineLimit(2)
+                .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -566,14 +566,18 @@ struct RideHomeView: View {
 
     private func thumb(_ track: RideTrack) -> some View {
         ZStack {
-            RoundedRectangle(cornerRadius: 12, style: .continuous)
-                .fill(Color(hex: 0xF2F4F7))
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .fill(Color(hex: 0xEEF2F6))
             RouteThumbnail(points: track.points)
             if let url = track.thumbnailURL {
                 CachedRemoteImage(url: url, contentMode: .fill)
             }
         }
-        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .overlay(
+            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                .strokeBorder(Color.black.opacity(0.04), lineWidth: 0.6)
+        )
     }
 
     // MARK: - Data
@@ -602,6 +606,10 @@ struct RideHomeView: View {
         return formatter.string(from: monthAnchor)
     }
 
+    private var monthRideCount: Int {
+        groups.reduce(0) { $0 + $1.tracks.count }
+    }
+
     private var monthKey: String {
         let formatter = DateFormatter()
         formatter.locale = Locale(identifier: "en_US_POSIX")
@@ -621,8 +629,9 @@ struct RideHomeView: View {
         guard let next = Calendar.current.date(byAdding: .month, value: delta, to: monthAnchor) else { return }
         if delta > 0, !canGoNextMonth { return }
         monthAnchor = next
-        // 切月立即清缓存标记并进入加载态，绕过 loadedKey 缓存，避免「点了没反应」
         loadedKey = ""
+        loadedTracks = []
+        groups = []
         loading = true
     }
 
@@ -754,6 +763,7 @@ struct RideHomeView: View {
         }
         nextPage = 2
         noMorePages = first.isEmpty
+        loadedTracks = merged
         groups = Self.buildGroups(days: days, tracks: merged)
 
         if merged.isEmpty, days.contains(where: { $0.mileage > 0 }) {
@@ -819,11 +829,11 @@ struct RideHomeView: View {
     }
 
     private func startText(_ track: RideTrack) -> String {
-        AmapGeocode.placeShort(track.startAddress, limit: 11) ?? "未记录起点"
+        AmapGeocode.placeShort(track.startAddress, limit: 22) ?? "未记录起点"
     }
 
     private func endText(_ track: RideTrack) -> String {
-        AmapGeocode.placeShort(track.endAddress, limit: 11) ?? "未记录终点"
+        AmapGeocode.placeShort(track.endAddress, limit: 22) ?? "未记录终点"
     }
 
     private func avgSpeed(_ track: RideTrack) -> Double? {
@@ -1013,6 +1023,11 @@ struct RouteThumbnail: View {
                 let p = point(at: item)
                 if index == 0 { path.move(to: p) } else { path.addLine(to: p) }
             }
+            context.stroke(
+                path,
+                with: .color(Color.white.opacity(0.95)),
+                style: StrokeStyle(lineWidth: 4.2, lineCap: .round, lineJoin: .round)
+            )
             context.stroke(
                 path,
                 with: .color(Color(hex: 0x3B9BFF)),

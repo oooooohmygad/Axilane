@@ -1,6 +1,6 @@
 import Foundation
 
-struct SigninScoreRule: Identifiable, Hashable {
+struct SigninScoreRule: Identifiable, Hashable, Codable {
     var id: Int { days }
     let days: Int
     let score: Int

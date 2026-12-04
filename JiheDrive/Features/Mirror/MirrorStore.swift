@@ -27,8 +27,11 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
 
     private let locationManager = CLLocationManager()
     private static let wifiService = "com.qianxu.jihedrive.wifi"
-    /// 同一次连上该 SSID 只自动启动一次；SSID 变化后清零
-    private var autoStartedForSSID: String?
+    /// 用户在这张网上手动停过：离开该网络前不再自动启动。
+    private var userStoppedSSID: String?
+    /// 失败重试冷却，避免检测抖动连打启动。
+    private var autoStartBlockedUntil: Date?
+    private var autoStartAttempts = 0
 
     override init() {
         let savedIP = UserDefaults.standard.string(forKey: "mirror.dashboard.ip")
@@ -48,9 +51,26 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
         detectSSID()
     }
 
+    // MARK: - 自动投屏（连上已存 Wi-Fi 自动启动）
+
     func commitAutoStartOnWiFi() {
         UserDefaults.standard.set(autoStartOnWiFi, forKey: "mirror.autoStart.wifi")
-        if !autoStartOnWiFi { autoStartedForSSID = nil }
+        userStoppedSSID = nil
+        autoStartAttempts = 0
+        autoStartBlockedUntil = nil
+    }
+
+    /// 用户点了停止：当前网络上不再自动拉起，直到离开这张网或重新打开开关。
+    func noteUserStoppedMirror() {
+        let ssid = currentSSID ?? resolvedSSID
+        userStoppedSSID = ssid.isEmpty ? nil : ssid
+        autoStartBlockedUntil = nil
+    }
+
+    /// 已经出画：清掉失败计数，方便下次掉线后还能再自动拉起。
+    func noteAutoStartSucceeded() {
+        autoStartAttempts = 0
+        autoStartBlockedUntil = nil
     }
 
     /// 当前是否已连上已保存的目标 Wi-Fi（手填/预设 SSID）。
@@ -60,24 +80,31 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
         return live.caseInsensitiveCompare(target) == .orderedSame
     }
 
-    /// 若开启自动启动且刚连上目标 Wi-Fi，返回 true（调用方负责真正 start）。
-    /// 同一 SSID 只触发一次，直到离开该网络。
+    /// 已连上保存的 Wi-Fi、没在投屏、也没被用户在这张网上手动停掉。
+    /// 启动失败最多再试 3 次，之后冷却两分钟；SSID 短暂读空不会清掉「手动停止」。
     func shouldAutoStartCarPlay(isRunning: Bool) -> Bool {
         guard autoStartOnWiFi, !isRunning else { return false }
         guard isOnSavedWiFi, let live = currentSSID else {
-            if currentSSID == nil { autoStartedForSSID = nil }
-            else if let marked = autoStartedForSSID,
-                    currentSSID?.caseInsensitiveCompare(marked) != .orderedSame {
-                autoStartedForSSID = nil
+            if let live = currentSSID, let stopped = userStoppedSSID,
+               live.caseInsensitiveCompare(stopped) != .orderedSame {
+                userStoppedSSID = nil
+                autoStartAttempts = 0
+                autoStartBlockedUntil = nil
             }
             return false
         }
-        if autoStartedForSSID?.caseInsensitiveCompare(live) == .orderedSame { return false }
+        if let stopped = userStoppedSSID, stopped.caseInsensitiveCompare(live) == .orderedSame {
+            return false
+        }
+        if let until = autoStartBlockedUntil, Date() < until { return false }
+        if autoStartAttempts >= 3 { autoStartAttempts = 0 }
         return true
     }
 
-    func markAutoStartTriggered() {
-        autoStartedForSSID = currentSSID
+    func markAutoStartAttempt() {
+        autoStartAttempts += 1
+        let cool: TimeInterval = autoStartAttempts >= 3 ? 120 : 12
+        autoStartBlockedUntil = Date().addingTimeInterval(cool)
     }
 
     // MARK: - SSID 检测（需要定位权限，iOS 13+ 系统要求）
@@ -222,6 +249,15 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
     }
 
     // MARK: - 仪表地址
+
+    /// 换车型时：当前地址仍是某车型的出厂网关，才改成新车型的网关。手填地址不动。
+    func applyKnownGateway(_ ip: String) {
+        let current = dashboardIP.trimmingCharacters(in: .whitespaces)
+        guard current.isEmpty || ZeehoMirrorLink.knownGateways.contains(current) else { return }
+        guard current != ip else { return }
+        dashboardIP = ip
+        commitDashboardIP()
+    }
 
     func commitDashboardIP() {
         let trimmed = dashboardIP.trimmingCharacters(in: .whitespaces)

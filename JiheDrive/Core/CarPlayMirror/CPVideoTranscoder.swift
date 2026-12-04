@@ -18,6 +18,8 @@ final class CPVideoTranscoder {
     var scaleMode: ScaleMode = .fit
     /// 解码失效时由上层请求系统重发关键帧（恢复闭环）。
     var onKeyframeNeeded: (() -> Void)?
+    /// 新解码帧入库后的通知（解码线程调用）：画中画推帧用（display link 回后台会停摆）
+    var onFrameAvailable: (() -> Void)?
 
     // 输出尺寸：默认极核 6.2 寸；媒体协商出其他仪表尺寸时由上层 setOutputSize 切换
     private(set) var width = 1024
@@ -38,11 +40,14 @@ final class CPVideoTranscoder {
         profileLevel = CPDisplayConfig.zeehoProfile == .main
             ? kVTProfileLevel_H264_Main_AutoLevel
             : kVTProfileLevel_H264_Baseline_AutoLevel
-        if let encoder { VTCompressionSessionInvalidate(encoder) }
+        // 只摘引用不持锁 Invalidate：VTCompressionSessionInvalidate 会同步等
+        // 编码回调收尾，回调要 encodeLock——锁内调用必自锁（与 241 崩溃同款）
+        let stale = encoder
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
         encodeLock.unlock()
+        discardEncoder(stale)
         MirrorLogStore.append("投屏参数：\(Int(fps))fps · \(bitrate / 1_000_000)Mbps · \(CPDisplayConfig.zeehoProfile.title)")
     }
 
@@ -53,12 +58,32 @@ final class CPVideoTranscoder {
         encodeLock.lock()
         width = newWidth
         height = newHeight
-        if let encoder { VTCompressionSessionInvalidate(encoder) }
+        let stale = encoder
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
         encodeLock.unlock()
+        discardEncoder(stale)
         MirrorLogStore.append("投屏输出尺寸切换为 \(newWidth)×\(newHeight)")
+    }
+
+    /// 异步废弃编码会话：Invalidate 同步等待回调收尾，绝不持锁调用。
+    /// 且必须延迟一拍：摘引用发生在 encodeLatest 取出旧 session 之后，喂帧线程
+    /// 可能正用旧 session 做 EncodeFrame——立即 Invalidate 会与 EncodeFrame
+    /// 并发命中同一 VideoToolbox 会话（不保证线程安全），偶发闪退。
+    /// 延迟 0.5s 后喂帧线程早已换用新 session，旧的一定无人使用。
+    /// 强持有 self 到 Invalidate 结束：Invalidate 可能触发收尾输出回调，
+    /// 回调 refCon 是 passUnretained(self)，若此刻转码器已随投屏页销毁
+    /// （CPMirrorController 是 @StateObject）就是野指针闪退。
+    private func discardEncoder(_ session: VTCompressionSession?) {
+        guard let session else { return }
+        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) { [self] in
+            // 先排空在途编码帧再失效：Invalidate 与 in-flight EncodeFrame 并发
+            // 属 VideoToolbox 未定义行为（直接闪退且无 Swift 日志）。
+            // CMTime.invalid = 不设截止时间戳，排空全部已提交帧
+            VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
+            VTCompressionSessionInvalidate(session)
+        }
     }
 
     // 解码状态
@@ -88,29 +113,53 @@ final class CPVideoTranscoder {
     // 缩放走 GPU：软渲染下每帧整幅 CI 缩放会吃掉几十毫秒，直接导致录屏掉帧发卡。
     private lazy var compositor = CIContext(options: [.cacheIntermediates: false])
     private var lastCodecFailure: TimeInterval = -1000
+    /// BMS 叠画合成目标缓冲（尺寸不变时逐帧复用，避免 1080P@60 逐帧分配）
+    private var overlayBuffer: CVPixelBuffer?
 
     // MARK: - 输入：CarPlay Annex-B 访问单元
 
-    func appendAnnexB(_ accessUnit: Data, codec: CPVideoCodec = .h264) {
-        decodeQueue.async { [weak self] in
-            guard let self else { return }
-            self.decodeAnnexB(accessUnit, codec: codec)
+    // 解码背压（gateClosed/dropUntilKey）：
+    // 串行解码队列积压超阈值后只放行关键帧作重新同步锚点，其余丢弃。
+    // 没有这道闸，解码跟不上时（硬解被锁屏回收/软解偏慢）队列每秒堆积
+    // 数 MB 压缩帧，几分钟内内存超限被系统直接杀——正是「投屏一会闪退且
+    // 无崩溃日志」的元凶（Jetsam 不进崩溃报告）。正常追得上时零丢帧。
+    private let backlogLock = NSLock()
+    private var backlogCount = 0
+    private var dropUntilKey = false
+    private static let maxDecodeBacklog = 45 // ≈1.5 秒 @30fps 余量
+
+    /// 背压闸门：返回 true 表示放行入队。关闸后只放关键帧。
+    private func admitToDecode(_ accessUnit: Data, codec: CPVideoCodec) -> Bool {
+        backlogLock.lock()
+        if backlogCount >= Self.maxDecodeBacklog {
+            dropUntilKey = true
         }
+        if dropUntilKey {
+            let units = (try? CPAnnexB.units(in: accessUnit)) ?? []
+            let hasKeyframe = units.contains { codec.isRandomAccess($0) }
+            guard hasKeyframe else {
+                backlogLock.unlock()
+                return false
+            }
+            dropUntilKey = false
+        }
+        backlogCount += 1
+        backlogLock.unlock()
+        return true
     }
 
-    /// 输入：广播扩展的系统编码帧（带格式描述的 CMSampleBuffer）。
-    func append(sampleBuffer: CMSampleBuffer) {
-        guard CMSampleBufferGetNumSamples(sampleBuffer) > 0 else { return }
-        // ReplayKit 广播给的常常已经是解码后的像素缓冲，直接入库；
-        // 再走一次性 VT 解码是纯浪费（每帧多几毫秒，录屏就卡了）。
-        if let pixel = CMSampleBufferGetImageBuffer(sampleBuffer) {
-            store(imageBuffer: pixel)
-            return
-        }
-        guard let format = CMSampleBufferGetFormatDescription(sampleBuffer) else { return }
+    func appendAnnexB(_ accessUnit: Data, codec: CPVideoCodec = .h264) {
+        guard admitToDecode(accessUnit, codec: codec) else { return }
         decodeQueue.async { [weak self] in
             guard let self else { return }
-            self.decode(sampleBuffer: sampleBuffer, format: format as CMVideoFormatDescription)
+            // 解码全程自释放对象很多（CMBlockBuffer/CMSampleBuffer/CIImage），
+            // 显式排水防长驻队列堆积（喂帧线程同款问题，2026-12-01 内存击杀）
+            autoreleasepool {
+                self.decodeAnnexB(accessUnit, codec: codec)
+            }
+            self.backlogLock.lock()
+            self.backlogCount -= 1
+            self.backlogLock.unlock()
         }
     }
 
@@ -126,33 +175,16 @@ final class CPVideoTranscoder {
         bufferLock.unlock()
         guard let image else { return nil }
 
+        // ensureEncoder 需在锁内；EncodeFrame/CompleteFrames 可能在当前线程同步触发
+        // handleEncoded 回调（回调本身要 encodeLock），所以必须在锁外调用，
+        // 否则自锁挂死喂帧线程，进而让 stop() 等锁触发看门狗。
         encodeLock.lock()
-        var session: VTCompressionSession?
-        var presentation = CMTime()
+        let session: VTCompressionSession
+        let force: Bool
         do {
             session = try ensureEncoder()
-            let scaled = try fittedBuffer(image)
-            var force = forceKeyframe
-            if encoderParamSets == nil { force = true }
-            presentation = CMTime(seconds: now, preferredTimescale: 1_000)
+            force = forceKeyframe || encoderParamSets == nil
             encodedResult = nil
-            let status = VTCompressionSessionEncodeFrame(
-                session!,
-                imageBuffer: scaled,
-                presentationTimeStamp: presentation,
-                duration: CMTime(value: 1, timescale: CMTimeScale(fps)),
-                frameProperties: force
-                    ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
-                    : nil,
-                sourceFrameRefcon: nil,
-                infoFlagsOut: nil)
-            guard status == noErr else {
-                throw CPError.malformed("编码帧失败（\(status)）")
-            }
-            VTCompressionSessionCompleteFrames(session!, untilPresentationTimeStamp: presentation)
-        } catch CPError.malformed {
-            encodeLock.unlock()
-            return nil // 帧丢弃类错误静默（编码器忙）
         } catch {
             encodeLock.unlock()
             invalidateEncoder()
@@ -161,6 +193,29 @@ final class CPVideoTranscoder {
             return nil
         }
         encodeLock.unlock()
+
+        let scaled: CVPixelBuffer
+        do {
+            scaled = try fittedBuffer(image)
+        } catch {
+            return nil
+        }
+        let presentation = CMTime(seconds: now, preferredTimescale: 1_000)
+        let status = VTCompressionSessionEncodeFrame(
+            session,
+            imageBuffer: scaled,
+            presentationTimeStamp: presentation,
+            duration: CMTime(value: 1, timescale: CMTimeScale(fps)),
+            frameProperties: force
+                ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
+                : nil,
+            sourceFrameRefcon: nil,
+            infoFlagsOut: nil)
+        guard status == noErr else {
+            lastCodecFailure = ProcessInfo.processInfo.systemUptime
+            return nil
+        }
+        VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: presentation)
 
         // 短轮询等待输出回调（回调线程自行持锁写结果）
         var result: Result<Data, Error>?
@@ -187,14 +242,14 @@ final class CPVideoTranscoder {
     }
 
     /// 预览用：取最新解码帧（buffer 与递增帧号；帧号用于预览层去重）。
-    /// 若开启 BMS 叠画，返回合成后的缓冲副本（画中画也能看到叠画）。
+    /// 若开启 BMS 叠画，返回合成后的缓冲副本（画中画也能看到）。
     func snapshotForDisplay() -> (buffer: CVPixelBuffer, frame: Int)? {
         bufferLock.lock()
         let source = latestBuffer
         let frame = frameCounter
         bufferLock.unlock()
         guard let source else { return nil }
-        if let composed = bufferWithBMSOverlay(source) {
+        if let composed = bufferWithBurnIn(source) {
             return (composed, frame)
         }
         return (source, frame)
@@ -207,15 +262,10 @@ final class CPVideoTranscoder {
         bufferLock.unlock()
         guard let image else { return nil }
         var ciImage = CIImage(cvPixelBuffer: image)
-        let snap = BMSOverlayBurnIn.shared.currentSnapshot()
-        if snap != nil {
-            ciImage = BMSOverlayBurnIn.composite(
-                base: ciImage,
-                canvasWidth: ciImage.extent.width,
-                canvasHeight: ciImage.extent.height,
-                snapshot: snap
-            )
-        }
+        ciImage = Self.burnIn(ciImage,
+                              snapshot: BMSOverlayBurnIn.shared.currentSnapshot(),
+                              canvasWidth: ciImage.extent.width,
+                              canvasHeight: ciImage.extent.height)
         let extent = ciImage.extent.integral
         guard let cgImage = compositor.createCGImage(ciImage, from: extent) else { return nil }
         let output = NSMutableData()
@@ -227,25 +277,28 @@ final class CPVideoTranscoder {
         return output as Data
     }
 
-    /// 把 BMS 叠画烧进像素缓冲（无叠画或失败时返回 nil，调用方用原缓冲）。
-    private func bufferWithBMSOverlay(_ image: CVPixelBuffer) -> CVPixelBuffer? {
+    /// BMS 叠画烧进像素缓冲（没有叠画时返回 nil，调用方用原缓冲）。
+    /// 目标缓冲复用上一次的分配（1080P@60 逐帧新建缓冲会产生可观分配开销）。
+    private func bufferWithBurnIn(_ image: CVPixelBuffer) -> CVPixelBuffer? {
         let snap = BMSOverlayBurnIn.shared.currentSnapshot()
         guard snap != nil else { return nil }
         let w = CVPixelBufferGetWidth(image)
         let h = CVPixelBufferGetHeight(image)
-        var buffer: CVPixelBuffer?
-        let status = CVPixelBufferCreate(
-            kCFAllocatorDefault, w, h,
-            kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-            [kCVPixelBufferIOSurfacePropertiesKey: [:] ] as CFDictionary,
-            &buffer)
-        guard status == kCVReturnSuccess, let buffer else { return nil }
-        let base = CIImage(cvPixelBuffer: image)
-        let composed = BMSOverlayBurnIn.composite(
-            base: base,
-            canvasWidth: CGFloat(w),
-            canvasHeight: CGFloat(h),
-            snapshot: snap)
+        if overlayBuffer == nil || CVPixelBufferGetWidth(overlayBuffer!) != w
+            || CVPixelBufferGetHeight(overlayBuffer!) != h {
+            var buffer: CVPixelBuffer?
+            let status = CVPixelBufferCreate(
+                kCFAllocatorDefault, w, h,
+                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                [kCVPixelBufferIOSurfacePropertiesKey: [:] ] as CFDictionary,
+                &buffer)
+            guard status == kCVReturnSuccess, let buffer else { return nil }
+            overlayBuffer = buffer
+        }
+        guard let buffer = overlayBuffer else { return nil }
+        var composed = CIImage(cvPixelBuffer: image)
+        composed = Self.burnIn(composed, snapshot: snap,
+                               canvasWidth: CGFloat(w), canvasHeight: CGFloat(h))
         compositor.render(
             composed,
             to: buffer,
@@ -255,6 +308,10 @@ final class CPVideoTranscoder {
     }
 
     func invalidate() {
+        backlogLock.lock()
+        backlogCount = 0
+        dropUntilKey = false
+        backlogLock.unlock()
         decodeQueue.async { [weak self] in
             guard let self else { return }
             if let decoder = self.decoder { VTDecompressionSessionInvalidate(decoder) }
@@ -269,6 +326,10 @@ final class CPVideoTranscoder {
             self.latestBuffer = nil
             self.bufferFresh = false
             self.bufferLock.unlock()
+            self.scaledBufferLock.lock()
+            self.scaledSlots = (nil, nil)
+            self.scaledBufferLock.unlock()
+            self.overlayBuffer = nil
         }
         invalidateEncoder()
     }
@@ -470,17 +531,28 @@ final class CPVideoTranscoder {
         bufferFresh = true
         frameCounter &+= 1
         bufferLock.unlock()
+        onFrameAvailable?()
     }
 
     // MARK: - 缩放
 
-    private func fittedBuffer(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
-        let sourceWidth = CVPixelBufferGetWidth(image)
-        let sourceHeight = CVPixelBufferGetHeight(image)
-        let snap = BMSOverlayBurnIn.shared.currentSnapshot()
-        // 尺寸已匹配且无叠画：直接复用原缓冲，避免多余 GPU 拷贝
-        if sourceWidth == width, sourceHeight == height, snap == nil {
-            return image
+    /// 缩放缓冲双缓冲轮换池：每帧新建 IOSurface（1024×488 约 2MB/帧，25fps ≈ 50MB/s 分配churn）
+    /// 是长时投屏内存压力的主嫌疑。编码非严格同步（输出短轮询最长 200ms），
+    /// 单缓冲有 in-flight 被覆写的风险，双缓冲轮换保证安全。
+    private var scaledSlots: (a: CVPixelBuffer?, b: CVPixelBuffer?) = (nil, nil)
+    private var scaledToggle = false
+    private let scaledBufferLock = NSLock()
+
+    private func scaledSlot() throws -> CVPixelBuffer {
+        scaledBufferLock.lock()
+        defer { scaledBufferLock.unlock() }
+        let useA = !scaledToggle
+        scaledToggle.toggle()
+        let current = useA ? scaledSlots.a : scaledSlots.b
+        if let buffer = current,
+           CVPixelBufferGetWidth(buffer) == width,
+           CVPixelBufferGetHeight(buffer) == height {
+            return buffer
         }
         var buffer: CVPixelBuffer?
         let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height,
@@ -490,6 +562,19 @@ final class CPVideoTranscoder {
         guard status == kCVReturnSuccess, let buffer else {
             throw CPError.malformed("分配缩放画面失败（\(status)）")
         }
+        if useA { scaledSlots.a = buffer } else { scaledSlots.b = buffer }
+        return buffer
+    }
+
+    private func fittedBuffer(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
+        let sourceWidth = CVPixelBufferGetWidth(image)
+        let sourceHeight = CVPixelBufferGetHeight(image)
+        let snap = BMSOverlayBurnIn.shared.currentSnapshot()
+        // 尺寸已匹配且无叠画：直接复用原缓冲，避免多余 GPU 拷贝
+        if sourceWidth == width, sourceHeight == height, snap == nil {
+            return image
+        }
+        let buffer = try scaledSlot()
         let source = CIImage(cvPixelBuffer: image)
         let transformed: CIImage
         if sourceWidth == width, sourceHeight == height {
@@ -504,32 +589,38 @@ final class CPVideoTranscoder {
                     translationX: (CGFloat(width) - scaled.extent.width) / 2,
                     y: (CGFloat(height) - scaled.extent.height) / 2))
             case .crop:
-                // 居中裁出与仪表同比例的横幅窗口再缩放（竖屏导航信息区）
+                // 居中裁出与仪表同比例的横幅窗口再缩放（竖屏导航信息区）。
+                // 窗口偏上（0.65 而非 0.5 居中）：CarPlay 源画面底部是 dock/地图品牌
+                // 白条区，居中裁会把白条放大成投屏画面底部的「空白」，偏上跳过它。
                 let targetRatio = CGFloat(width) / CGFloat(height)
                 let cropHeight = min(CGFloat(sourceHeight), CGFloat(sourceWidth) / targetRatio)
                 let cropWidth = cropHeight * targetRatio
                 let originX = (source.extent.width - cropWidth) / 2
-                let originY = (source.extent.height - cropHeight) / 2
+                let originY = (source.extent.height - cropHeight) * 0.65
                 let cropped = source.cropped(to: CGRect(x: originX, y: originY,
                                                         width: cropWidth, height: cropHeight))
                 let scale = CGFloat(width) / cropWidth
                 transformed = cropped.transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             }
         }
+        // 画面先落在黑底上，再统一烧进 BMS 叠画
         var composed = transformed.composited(over: CIImage(color: .black))
-        // 极核投屏：叠画烧进编码帧，仪表端直接看到 BMS HUD
-        if snap != nil {
-            composed = BMSOverlayBurnIn.composite(
-                base: composed,
-                canvasWidth: CGFloat(width),
-                canvasHeight: CGFloat(height),
-                snapshot: snap)
-        }
+        composed = Self.burnIn(composed, snapshot: snap,
+                               canvasWidth: CGFloat(width), canvasHeight: CGFloat(height))
         compositor.render(composed,
                           to: buffer,
                           bounds: CGRect(x: 0, y: 0, width: width, height: height),
                           colorSpace: CGColorSpaceCreateDeviceRGB())
         return buffer
+    }
+
+    /// 统一烧入管线（仪表投屏 / 画中画 / 网页预览共用）：只叠 BMS 卡片。
+    static func burnIn(_ base: CIImage,
+                       snapshot: BMSOverlayBurnIn.Snapshot?,
+                       canvasWidth: CGFloat, canvasHeight: CGFloat) -> CIImage {
+        guard let snapshot else { return base }
+        return BMSOverlayBurnIn.composite(base: base, canvasWidth: canvasWidth,
+                                          canvasHeight: canvasHeight, snapshot: snapshot)
     }
 
     // MARK: - 编码
@@ -559,15 +650,22 @@ final class CPVideoTranscoder {
             throw CPError.malformed("创建编码会话失败（\(status)）")
         }
         // 压缩属性须在创建后通过 VTSessionSetProperties 设置
+        // DataRateLimits：1 秒窗口 1.5 倍码率上限，
+        // 防止 RealTime 下编码器把瞬时码率压扁导致画面发糊
+        let byteLimit = max(1, bitrate * 3 / 2 / 8)
         let properties: [CFString: Any] = [
             kVTCompressionPropertyKey_ProfileLevel: profileLevel,
             kVTCompressionPropertyKey_AverageBitRate: bitrate,
             kVTCompressionPropertyKey_ExpectedFrameRate: fps,
             kVTCompressionPropertyKey_RealTime: true,
             kVTCompressionPropertyKey_AllowFrameReordering: false,
+            // 质量优先：不牺牲画质换编码速度（仪表帧率低，压力可控）
+            kVTCompressionPropertyKey_PrioritizeEncodingSpeedOverQuality: false,
+            kVTCompressionPropertyKey_MaxFrameDelayCount: 0,
             // 每秒一个 IDR：仪表/浏览器中途接入或丢帧后可快速重新同步。
             kVTCompressionPropertyKey_MaxKeyFrameInterval: Int32(fps),
             kVTCompressionPropertyKey_MaxKeyFrameIntervalDuration: 1,
+            kVTCompressionPropertyKey_DataRateLimits: [byteLimit, 1] as CFArray,
         ]
         guard VTSessionSetProperties(session, propertyDictionary: properties as CFDictionary) == noErr,
               VTCompressionSessionPrepareToEncodeFrames(session) == noErr else {
@@ -580,12 +678,17 @@ final class CPVideoTranscoder {
     }
 
     private func invalidateEncoder() {
+        // 不能在主线程同步等 encodeLock：喂帧线程可能正持锁做
+        // VTCompressionSessionEncodeFrame，VideoToolbox 同步回调会让主线程卡死，
+        // 触发 iOS scene-update 看门狗（0x8BADF00D）。
+        // 只清引用，实际 Invalidate 异步执行。
         encodeLock.lock()
-        defer { encodeLock.unlock() }
-        if let encoder { VTCompressionSessionInvalidate(encoder) }
+        let session = encoder
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
+        encodeLock.unlock()
+        discardEncoder(session)
     }
 
     private func handleEncoded(sampleBuffer: CMSampleBuffer, flags: VTEncodeInfoFlags) {

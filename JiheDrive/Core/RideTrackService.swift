@@ -1,6 +1,6 @@
 import Foundation
 
-/// 骑行数据接口（与小程序 / 安卓版一致，均已在真机验证）
+/// 骑行数据接口（已在真机验证）
 /// - 按次明细：GET /ridetrack_v2?vinNo=&startDateTime=yyyy-MM-dd&endDateTime=yyyy-MM-dd&startTime=yyyy-MM&endTime=yyyy-MM&page=&pageSize=
 ///   ⚠️ 日期与月份必须横线分隔
 /// - 单日汇总：GET /rideDayInfo?vinNo=&date=yyyy.MM.dd
@@ -82,7 +82,7 @@ enum RideTrackService {
         return "\(hours)h\(rest)min"
     }
 
-    /// 按日期区间拉按次行程（日期/月份均横线，对齐 miniapp fetchTripTrack）
+    /// 按日期区间拉按次行程（日期/月份均横线）
     static func tracks(
         vin: String,
         from: Date,
@@ -222,7 +222,7 @@ enum RideTrackService {
         var bendTimes: Int
     }
 
-    /// 车辆页双卡：最近骑行 + 今日（对齐 Flutter homeRideInfo + rideDayInfo）
+    /// 车辆页双卡：最近骑行 + 今日
     struct RideExtra {
         var lastKm: Double?
         var lastMin: Int?
@@ -284,7 +284,7 @@ enum RideTrackService {
         )
     }
 
-    /// 月里程：对齐 Flutter / 小程序 rideMonthInfo（month 用 yyyy.MM）
+    /// 月里程（month 用 yyyy.MM）
     struct MonthDay: Identifiable {
         var id: String { date }
         let date: String

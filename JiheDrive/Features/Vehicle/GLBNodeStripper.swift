@@ -1,6 +1,6 @@
 import Foundation
 
-/// 从 GLB 里摘掉不该出现的零件节点（充电口盖 / 灯点），对齐 Flutter & 小程序。
+/// 从 GLB 里摘掉不该出现的零件节点（充电口盖 / 灯点）。
 enum GLBNodeStripper {
     static let stripNames = ["C-Plug", "C-Plug2", "C-LightPoint"]
 

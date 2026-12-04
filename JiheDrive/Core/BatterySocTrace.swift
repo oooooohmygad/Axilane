@@ -1,6 +1,6 @@
 import Foundation
 
-/// 本地 SOC 采样。官方没有电量历史接口，对齐几何面板 / 小程序：
+/// 本地 SOC 采样。官方没有电量历史接口：
 /// 有效 soc（1…100）写入本机，同一 VIN 15 秒内覆盖末点，每车最多 600 条。
 struct BatterySample: Identifiable, Codable, Hashable {
     var t: Double
@@ -65,7 +65,7 @@ enum BatterySocTrace {
         UserDefaults.standard.removeObject(forKey: key(vin))
     }
 
-    /// 近 48 点直取；全部则聚成 48 桶（小程序 BUCKET_N）。
+    /// 近 48 点直取；全部则聚成 48 桶。
     static func view(_ samples: [BatterySample], rangeAll: Bool) -> [BatterySample] {
         if !rangeAll { return Array(samples.suffix(48)) }
         return bucket(samples)
@@ -98,7 +98,7 @@ enum BatterySocTrace {
         return out
     }
 
-    /// 最近 30 分钟采样做最小二乘，推算充满剩余分钟。几何面板 / 小程序兜底。
+    /// 最近 30 分钟采样做最小二乘，推算充满剩余分钟。
     static func estimateFullMinutes(samples: [BatterySample], currentSoc: Int, now: Date = Date()) -> Int? {
         let cutoff = now.timeIntervalSince1970 * 1000 - 30 * 60 * 1000
         let pts = samples.filter { $0.soc > 0 && $0.t >= cutoff }

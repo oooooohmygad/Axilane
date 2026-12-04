@@ -9,22 +9,64 @@ import UIKit
 /// 并全程持有——切后台后才尝试激活常常拿不到音频会话，所有 socket 随
 /// App 挂起死亡，表现恰为「RECORD 已接受但永远等不到视频」。
 /// 组成：playback + mixWithOthers 激活、8 kHz 静音循环播放、
-/// 2 秒看门狗、中断/路由变化/媒体服务重置自愈、切前台自动复活。
+/// 2 秒看门狗、中断/路由/类别变化自愈、切前台自动复活。
+/// 锁屏存活完全依赖这里（画中画不会出现在锁屏上）。
 final class CPKeepAlive {
     static let shared = CPKeepAlive()
 
+    var onLog: ((String) -> Void)?
     private var player: AVAudioPlayer?
     private var watchdog: Timer?
     private var observing = false
+    private var running = false
+    /// 是否已成功持有过音频会话：粘性标志，中断/路由抖动期间不会瞬间翻假。
+    /// 后台资格判定用它（isRunning），避免一次抖动就把会话判死。
+    private(set) var holdsSession = false
+    /// Siri / 通话正在占用音频。此期间禁止 setActive / 重开静音播放，
+    /// 否则会和系统抢会话，CarPlay 控制连接会被拆掉。
+    private(set) var isInterrupted = false
+    /// 恢复次数：前 3 次逐条记日志，之后每 10 次记一条（防会话抖动刷屏）
+    private var restarts = 0
+    /// 退后台前的延迟复活：Siri 也会先走 willResignActive，不能立刻抢音频。
+    private var resignRevive: DispatchWorkItem?
 
     private init() {}
 
+    /// 是否持有保活（主线程读，用于「后台有没有资格活着」的判定）。
+    var isRunning: Bool { holdsSession }
+
+    /// 静音播放此刻是否真的在跑：只用于自检展示。
+    /// 后台资格判定用粘性的 isRunning（见上），一次抖动不算失去资格。
+    var isPlaying: Bool { player?.isPlaying == true }
+
+    /// 锁屏/后台判定用的一行快照：类别、模式、选项、路由、静音播放是否在跑。
+    /// 只读不改，出事时导出日志就能一眼看出是「保活没生效」还是「会话被系统收回」。
+    func diagnose() -> String {
+        let session = AVAudioSession.sharedInstance()
+        let route = session.currentRoute.outputs.map { $0.portType.rawValue }.joined(separator: ",")
+        return "持有 \(holdsSession ? "是" : "否")，中断 \(isInterrupted ? "是" : "否")"
+            + "，类别 \(session.category.rawValue)"
+            + "，模式 \(session.mode.rawValue)"
+            + "，选项 \(session.categoryOptions.rawValue)"
+            + "，路由 \(route.isEmpty ? "无" : route)"
+            + "，静音播放 \(player?.isPlaying == true ? "在跑" : "已停")"
+            + "，复活 \(restarts) 次"
+    }
+
     /// 前台、启动会话前调用；此后中断/切后台由通知自愈。
+    /// 主线程调用时同步生效——退后台前的判定要立刻看到真实结果。
     func start() {
-        DispatchQueue.main.async { [weak self] in
+        let body = { [weak self] in
             guard let self else { return }
+            self.running = true
+            self.restarts = 0
             self.observeIfNeeded()
-            self.revive()
+            self.revive("启动")
+        }
+        if Thread.isMainThread {
+            body()
+        } else {
+            DispatchQueue.main.async(execute: body)
         }
     }
 
@@ -32,6 +74,11 @@ final class CPKeepAlive {
     func stop() {
         DispatchQueue.main.async { [weak self] in
             guard let self else { return }
+            self.running = false
+            self.holdsSession = false
+            self.isInterrupted = false
+            self.resignRevive?.cancel()
+            self.resignRevive = nil
             self.watchdog?.invalidate()
             self.watchdog = nil
             self.player?.stop()
@@ -40,28 +87,48 @@ final class CPKeepAlive {
         }
     }
 
-    /// 重新激活（切前台/中断结束/路由恢复时调用）。
-    private func revive() {
-        guard activateSession(), let player = makePlayer() else { return }
-        self.player = player
-        player.play()
-        restartWatchdog()
+    /// 重新激活（切前台/中断结束/路由变化/类别被改时调用）。
+    private func revive(_ reason: String) {
+        guard running, !isInterrupted else { return }
+        restarts += 1
+        let ok = play()
+        if restarts <= 3 || restarts % 10 == 0 {
+            onLog?(ok ? "后台保持已恢复（\(reason)，第 \(restarts) 次）"
+                      : "后台保持恢复失败（\(reason)）")
+        }
     }
 
-    private func activateSession() -> Bool {
+    /// 激活会话并确保静音播放器在跑。
+    /// 类别已是 playback 时不再整体重设（绝不改动 CarPlay 音频
+    /// 或画中画已选定的会话配置），只补缺失的 mixWithOthers。
+    private func play() -> Bool {
         let session = AVAudioSession.sharedInstance()
         do {
-            try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            if session.category != .playback, session.category != .playAndRecord {
+                try session.setCategory(.playback, mode: .default, options: [.mixWithOthers])
+            } else if !session.categoryOptions.contains(.mixWithOthers) {
+                try session.setCategory(.playback, mode: session.mode,
+                                        options: session.categoryOptions.union(.mixWithOthers))
+            }
             try session.setActive(true)
+            let player = try self.player ?? Self.makePlayer()
+            player.numberOfLoops = -1
+            player.volume = 0
+            self.player = player
+            guard player.play() else {
+                self.player = nil
+                return false
+            }
+            self.holdsSession = true
             return true
         } catch {
+            onLog?("后台保活激活失败：\(error.localizedDescription)")
             return false
         }
     }
 
     /// 8 kHz 单声道静音 WAV 循环：只为占用音频会话，不产出声音。
-    private func makePlayer() -> AVAudioPlayer? {
-        if let existing = player, existing.isPlaying { return existing }
+    private static func makePlayer() throws -> AVAudioPlayer {
         let sampleRate = 8000
         let samples = 800 // 0.1 s
         var wav = Data()
@@ -80,17 +147,14 @@ final class CPKeepAlive {
         appendLE(UInt16(2)); appendLE(UInt16(16))
         append("data"); appendLE(UInt32(dataSize))
         wav.append(Data(count: dataSize))
-        let audio = try? AVAudioPlayer(data: wav)
-        audio?.numberOfLoops = -1
-        audio?.volume = 0
-        return audio
+        return try AVAudioPlayer(data: wav)
     }
 
     private func restartWatchdog() {
         watchdog?.invalidate()
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
-            guard let self else { return }
-            if self.player?.isPlaying != true { self.revive() }
+            guard let self, self.running, !self.isInterrupted, self.player?.isPlaying != true else { return }
+            self.revive("检测到静音播放已停止")
         }
         RunLoop.main.add(timer, forMode: .common)
         watchdog = timer
@@ -101,29 +165,79 @@ final class CPKeepAlive {
         observing = true
         let center = NotificationCenter.default
         center.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            self?.revive()
+            guard let self else { return }
+            self.resignRevive?.cancel()
+            // 等一拍再清「被占用」：Siri 收起时 becomeActive 可能比中断结束早到，
+            // 立刻 setActive 又会把音频抢回来。仍在前台才当作中断已经结束。
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
+                guard let self, self.running else { return }
+                guard UIApplication.shared.applicationState == .active else { return }
+                if self.isInterrupted {
+                    self.isInterrupted = false
+                    self.onLog?("回到前台，按中断已结束恢复保活")
+                }
+                self.revive("回到前台")
+            }
         }
         center.addObserver(forName: UIApplication.willResignActiveNotification, object: nil, queue: .main) { [weak self] _ in
-            // 切后台前抢先把会话扶起来（此时还有机会拿到音频会话）
-            self?.revive()
+            // Siri、控制中心、来电横幅都会先失活。立刻 setActive 会把音频从 Siri 手里抢走，
+            // iPhone 随即拆掉 CarPlay。等一小段：真进后台再扶；中断开始了就放弃。
+            guard let self else { return }
+            self.resignRevive?.cancel()
+            let work = DispatchWorkItem { [weak self] in
+                guard let self, self.running, !self.isInterrupted else { return }
+                guard UIApplication.shared.applicationState != .active else { return }
+                self.revive("即将退后台")
+            }
+            self.resignRevive = work
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.45, execute: work)
+        }
+        center.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { [weak self] _ in
+            // 已进入后台再补一次：resign 阶段激活偶发失败（会话忙），这是挂起前最后的机会。
+            // 音频正被 Siri/通话占用时不抢。
+            guard let self, self.running, !self.isInterrupted, self.player?.isPlaying != true else { return }
+            self.revive("已进入后台")
         }
         center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
             guard let self,
                   let value = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt,
                   let type = AVAudioSession.InterruptionType(rawValue: value) else { return }
-            if type == .ended { self.revive() }
+            if type == .began {
+                self.resignRevive?.cancel()
+                self.isInterrupted = true
+                self.player?.pause()
+                self.onLog?("音频被占用（Siri/通话），暂停保活，不结束投屏")
+                return
+            }
+            guard type == .ended else { return }
+            self.isInterrupted = false
+            // Siri 经常不带 shouldResume。结束就恢复；若系统立刻又开始下一次中断，began 会拦住。
+            self.revive("音频中断结束")
         }
         center.addObserver(forName: AVAudioSession.routeChangeNotification, object: nil, queue: .main) { [weak self] note in
-            guard let self,
+            guard let self, !self.isInterrupted,
                   let value = note.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt,
                   let reason = AVAudioSession.RouteChangeReason(rawValue: value) else { return }
-            if reason == .oldDeviceUnavailable || reason == .routeConfigurationChange { self.revive() }
+            // 类别被别的组件改掉（如背景视频设 .ambient）是锁屏断连的元凶：立刻改回来
+            if reason == .categoryChange {
+                let session = AVAudioSession.sharedInstance()
+                if session.category != .playback, session.category != .playAndRecord {
+                    self.revive("会话类别被改成 \(session.category.rawValue)，夺回 playback")
+                }
+                return
+            }
+            if reason == .oldDeviceUnavailable || reason == .routeConfigurationChange {
+                guard self.player?.isPlaying != true else { return }
+                self.revive("音频路由变化")
+            }
         }
         center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
             guard let self else { return }
             self.player = nil
-            self.revive()
+            self.revive("系统媒体服务重置")
         }
+        // 看门狗在 start 里建：revive 成功后启动
+        restartWatchdog()
     }
 }
 

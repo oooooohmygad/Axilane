@@ -1,4 +1,5 @@
 import Foundation
+import CoreBluetooth
 
 // MARK: - BMS 帧
 
@@ -37,7 +38,9 @@ enum BMSProtocol {
         ]
         body.append(contentsOf: data)
         let crc = crc16(body)
-        let raw: [UInt8] = [0x7E] + body + [UInt8(crc >> 8), UInt8(crc & 0xFF), 0xAA, 0x55]
+        // 蚂蚁 BMS 帧虽然用标准 CRC16-Modbus 算法，但字节序是低字节在前
+        // 实测帧 7EA1010000F55862AA55：标准 CRC=0x6258 → 写出 58 62
+        let raw: [UInt8] = [0x7E] + body + [UInt8(crc & 0xFF), UInt8(crc >> 8), 0xAA, 0x55]
         return Data(raw)
     }
 
@@ -79,6 +82,23 @@ enum BMSProtocol {
         "蚂蚁充电连接", "均衡等待", "测试模式", "内部通信不稳定"
     ]
 
+    /// 告警域 17 起多为「运行状态」位（MOS 开/待机/均衡是健康板常态，真机帧常置 23/24/26）：
+    /// 不进告警列表，否则待机的健康板每帧都报假警。位集对照 maibms BitDict.stateBits
+    /// （两版官方小程序界面层逐位校对的结论）；保护域无状态位，不用过滤。
+    static let warningStateBits: Set<Int> = [
+        17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
+        35, 36, 37, 39, 40, 41, 42, 45, 48, 50, 51, 52,
+    ]
+
+    /// 面板告警列表用：过滤状态位后的真实告警名
+    static func displayWarningNames(_ mask: UInt64) -> [String] {
+        var result: [String] = []
+        for index in 0..<min(warningFlags.count, 64) where !warningStateBits.contains(index) {
+            if (mask & (UInt64(1) << UInt64(index))) != 0 { result.append(warningFlags[index]) }
+        }
+        return result
+    }
+
     static let protectFlags: [String] = [
         "设置电芯类型", "单体过压保护", "单体二级过压", "总压过压保护", "单体欠压保护",
         "单体二级欠压", "总压欠压保护", "单体压差保护", "充电高温保护", "放电高温保护",
@@ -86,26 +106,37 @@ enum BMSProtocol {
         "二级过流保护", "短路保护", "放电开关 1", "放电开关 2", "放电开关 3",
         "放电开关 4", "充电开关 1", "充电开关 2", "充电开关 3", "充电开关 4",
         "均衡线掉串", "电流异常", "放电 MOS 异常", "充电 MOS 异常", "内部通信异常",
-        "预充失败", "BMS 初始化", "自检 1", "自检 2", "自检 3",
-        "充电通信检测", "GPS 丢失保护", "防打火工作", "请升级固件", "继电器预充关",
+        "预充失败", "BMS 初始化", "自检 1", "自检 2",
+        "充电通信检测", "GPS 丢失保护", "防打火工作", "自检 3", "请升级固件", "继电器预充关",
         "继电器粘连", "放电保险异常", "充电保险异常", "模组失联", "可用时间到达",
         "预放 MOS 异常", "预充 MOS 异常", "负载锁定开启", "采集接收模式", "采集保留",
         "采集 Boot 模式"
     ]
 
+    /// 电池状态字（0x11 DATA[1]）。对齐 maibms docs/05：真机 state=3 与告警位 26
+    /// （待机状态）互证锁定。旧映射 1=充电中/3=放电中整体错一位——静置的板子
+    /// 会被显示成「充电中」（2026-12-03 用户帧实测 state=01，按旧表正是这个误报）。
     static func batteryStateText(_ value: UInt8) -> String {
         switch value {
-        case 0: return "静止"
-        case 1: return "充电中"
-        case 2: return "待机中"
-        case 3: return "放电中"
-        case 4: return "异常"
+        case 0: return "无状态"
+        case 1: return "静止"
+        case 2: return "充电中"
+        case 3: return "待机中"
+        case 4: return "放电中"
+        case 5: return "异常"
         default: return "未知(\(value))"
         }
     }
 
     static func batteryTypeText(_ value: UInt16) -> String {
         switch value {
+        // 蚂蚁新固件编码 = 0xFB00|类型（官方 APK batteryType() 逐值实锤：64241=0xFB01 三元）
+        case 64241: return "三元锂"
+        case 64242: return "磷酸铁锂"
+        case 64243: return "钛酸锂"
+        case 64246: return "钠电"
+        case 64247: return "磷酸锰铁锂"
+        // 旧固件小值编码（彦阳等协议赋 1/2/3）
         case 1: return "三元锂"
         case 2: return "磷酸铁锂"
         case 3: return "钛酸锂"
@@ -118,9 +149,28 @@ enum BMSProtocol {
 }
 
 /// 通知分片 → 完整帧。找到头后校验帧尾与 CRC，失败则逐字节后移继续扫描。
+/// 2026-12-03 实机日志实锤：蚂蚁响应帧**不带 AA55 尾**（0x12 应答实测 10 字节
+/// `7EA1 12 C202 02 A1 00 0881`，CRC=0x0881 精确命中，覆盖含 LEN 字节，与官方小程序
+/// CheckCrc16(u,1,5+o[5]) 公式一致；官方查表 CRC = byteswap(标准 CRC16-Modbus)，
+/// 200/200 随机样本验证）。旧解码器强制要求 AA55 → 一条帧都切不出来 → watchdog 误判
+/// 「无实时帧」→ 白白轮换通道 + 地址探测误报无应答。现改为双格式：先试带尾，再试无尾。
 final class BMSFrameDecoder {
     private var buffer: [UInt8] = []
     private let capacity = 4096
+    /// 解码拒绝计数（诊断用）：带尾失败 / 无尾失败
+    private(set) var tailRejects = 0
+    private(set) var crcRejects = 0
+
+    /// 日志摘要：拒绝计数非 0 时才附加，如「解码拒绝:尾不匹配12/CRC错3」
+    func rejectSummary() -> String {
+        guard tailRejects > 0 || crcRejects > 0 else { return "" }
+        return "，解码拒绝:尾不匹配\(tailRejects)/CRC错\(crcRejects)"
+    }
+
+    func resetStats() {
+        tailRejects = 0
+        crcRejects = 0
+    }
 
     func feed(_ chunk: Data) -> [BMSFrame] {
         buffer.append(contentsOf: chunk)
@@ -128,36 +178,72 @@ final class BMSFrameDecoder {
 
         var frames: [BMSFrame] = []
         var index = 0
-        while index + 10 <= buffer.count {
+        while index + 6 <= buffer.count {
             guard buffer[index] == 0x7E, buffer[index + 1] == 0xA1 else {
                 index += 1
                 continue
             }
             let length = Int(buffer[index + 5])
-            let total = 10 + length
-            if index + total > buffer.count { break }
-            guard buffer[index + 8 + length] == 0xAA,
-                  buffer[index + 9 + length] == 0x55 else {
-                index += 1
-                continue
+
+            // 格式一（带尾）：[7EA1][func][addr2][LEN][data LEN][crc2][AA55]
+            // 格式二（无尾，蚂蚁响应实测）：[7EA1][func][addr2][LEN][data LEN][crc2]
+            // 两种格式的 CRC 位置与覆盖完全相同（覆盖含 LEN 字节），带尾帧在无尾分支同样命中。
+            let tailTotal = 10 + length
+            let bareTotal = 8 + length
+            let tailAvail = index + tailTotal <= buffer.count
+            let bareAvail = index + bareTotal <= buffer.count
+            if !tailAvail {
+                if !bareAvail {
+                    // 两种格式长度都不够 → 数据没到齐，保住帧头等下一包（不能滑丢）
+                    break
+                }
+                // 无尾已够而带尾不够：先按无尾试 CRC，命中则直接出帧
+                let expected = Int(buffer[index + 6 + length]) | (Int(buffer[index + 7 + length]) << 8)
+                let crcRange = Array(buffer[index + 1...index + 5 + length])
+                if Int(BMSProtocol.crc16(crcRange)) == expected {
+                    frames.append(makeFrame(index: index, length: length, rawCount: bareTotal))
+                    index += bareTotal
+                    continue
+                }
+                crcRejects += 1
+                break
             }
-            let expected = (Int(buffer[index + 6 + length]) << 8) | Int(buffer[index + 7 + length])
+
+            if buffer[index + 8 + length] == 0xAA, buffer[index + 9 + length] == 0x55 {
+                let expected = Int(buffer[index + 6 + length]) | (Int(buffer[index + 7 + length]) << 8)
+                let crcRange = Array(buffer[index + 1...index + 5 + length])
+                if Int(BMSProtocol.crc16(crcRange)) == expected {
+                    frames.append(makeFrame(index: index, length: length, rawCount: tailTotal))
+                    index += tailTotal
+                    continue
+                }
+                crcRejects += 1
+            } else {
+                tailRejects += 1
+            }
+
+            // 无尾尝试（不要求 AA55）
+            let expected = Int(buffer[index + 6 + length]) | (Int(buffer[index + 7 + length]) << 8)
             let crcRange = Array(buffer[index + 1...index + 5 + length])
-            guard Int(BMSProtocol.crc16(crcRange)) == expected else {
-                index += 1
+            if Int(BMSProtocol.crc16(crcRange)) == expected {
+                frames.append(makeFrame(index: index, length: length, rawCount: bareTotal))
+                index += bareTotal
                 continue
             }
-            let frame = BMSFrame(
-                funcCode: buffer[index + 2],
-                address: UInt16(buffer[index + 3]) | (UInt16(buffer[index + 4]) << 8),
-                data: Array(buffer[index + 6..<(index + 6 + length)]),
-                raw: Array(buffer[index..<(index + total)])
-            )
-            frames.append(frame)
-            index += total
+            crcRejects += 1
+            index += 1
         }
         if index > 0 { buffer.removeFirst(index) }
         return frames
+    }
+
+    private func makeFrame(index: Int, length: Int, rawCount: Int) -> BMSFrame {
+        BMSFrame(
+            funcCode: buffer[index + 2],
+            address: UInt16(buffer[index + 3]) | (UInt16(buffer[index + 4]) << 8),
+            data: Array(buffer[index + 6..<(index + 6 + length)]),
+            raw: Array(buffer[index..<(index + rawCount)])
+        )
     }
 }
 
@@ -166,6 +252,9 @@ final class BMSFrameDecoder {
 enum BMSBrand: String, CaseIterable, Identifiable {
     case ant
     case yanyang
+    case jikong
+    case jbd
+    case daly
 
     var id: String { rawValue }
 
@@ -173,6 +262,9 @@ enum BMSBrand: String, CaseIterable, Identifiable {
         switch self {
         case .ant: return "蚂蚁"
         case .yanyang: return "彦阳"
+        case .jikong: return "极空"
+        case .jbd: return "嘉佰达"
+        case .daly: return "达锂"
         }
     }
 
@@ -180,6 +272,9 @@ enum BMSBrand: String, CaseIterable, Identifiable {
         switch self {
         case .ant: return "ANT"
         case .yanyang: return "YY"
+        case .jikong: return "JK"
+        case .jbd: return "JBD"
+        case .daly: return "DL"
         }
     }
 
@@ -188,25 +283,89 @@ enum BMSBrand: String, CaseIterable, Identifiable {
         switch self {
         case .ant: return "FFE1"
         case .yanyang: return "FFE2"
+        case .jikong: return "FFE1"
+        case .jbd: return "FF02"
+        case .daly: return "FFF2"
         }
     }
 
-    var notifyID: String { "FFE1" }
+    /// 通知特征优先短 UUID（嘉佰达串口透传模块回落 FFE1）
+    var notifyID: String {
+        switch self {
+        case .ant: return "FFE1"
+        case .yanyang: return "FFE1"
+        case .jikong: return "FFE1"
+        case .jbd: return "FF01"
+        case .daly: return "FFF1"
+        }
+    }
+
+    /// 嘉佰达短前缀（SP/DB 后须跟数字，避免误伤普通名字）
+    private static let jbdPattern: [String] = ["XIAOXIANG", "DP04S", "GJ-"]
 
     static func detect(name: String) -> BMSBrand? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = trimmed.uppercased()
-        // 彦阳常见广播：YY / YANYANG / 彦阳；部分固件带 SA-YY、BMSYY
+        // 彦阳名称别名：yy / yanyang / 彦阳 / yy-bms / yybms
         if upper.hasPrefix("YY")
             || upper.contains("YANYANG")
-            || upper.contains("SA-YY")
-            || upper.contains("BMSYY")
+            || upper.contains("YY-BMS")
+            || upper.contains("YYBMS")
             || trimmed.contains("彦阳") {
             return .yanyang
         }
         if upper.hasPrefix("ANT") || upper.contains("ANT-BMS") || trimmed.contains("蚂蚁") {
             return .ant
         }
+        if upper.hasPrefix("DL-") || upper.hasPrefix("DL_") || upper.contains("DALY")
+            || trimmed.contains("达锂") || trimmed.contains("百衡") {
+            return .daly
+        }
+        if looksLikeJikong(name: trimmed) {
+            return .jikong
+        }
+        // 嘉佰达：JBD / 小象 / 常见型号前缀
+        if upper.hasPrefix("JBD") || trimmed.contains("嘉佰达") || trimmed.contains("嘉百达") {
+            return .jbd
+        }
+        if jbdPattern.contains(where: { upper.hasPrefix($0) }) {
+            return .jbd
+        }
+        // AP2xS / SPxS / DBxS（后跟数字串），AP2[0-9]S 是嘉佰达 AP 系列命名
+        if let range = upper.range(of: #"^(AP2\dS|SP\d+|DB\d+)"#, options: .regularExpression) {
+            if range.lowerBound == upper.startIndex { return .jbd }
+        }
+        return nil
+    }
+
+    /// 广播名 / 厂商 ID / 服务 UUID 一起认极空。
+    /// 不能再用「JK 开头就算」：会把 JBL、JKL 之类扫进来；空名字的 JK 模块又会漏掉。
+    static func looksLikeJikong(name: String) -> Bool {
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let upper = trimmed.uppercased()
+        if trimmed.contains("极空") || upper.contains("JIKONG") || upper.contains("JKBMS") {
+            return true
+        }
+        if upper.hasPrefix("JK-") || upper.hasPrefix("JK_") { return true }
+        guard upper.hasPrefix("JK"), upper.count >= 3 else { return false }
+        let third = upper[upper.index(upper.startIndex, offsetBy: 2)]
+        return third.isNumber || third == "B"
+    }
+
+    static func looksLikeJikong(manufacturerData: Data?) -> Bool {
+        guard let data = manufacturerData, data.count >= 2 else { return false }
+        let bytes = [UInt8](data)
+        let company = UInt16(bytes[0]) | (UInt16(bytes[1]) << 8)
+        return company == 0x4B4A || company == 0x0B65
+    }
+
+    static func detect(name: String, manufacturerData: Data?, serviceUUIDs: [CBUUID]?) -> BMSBrand? {
+        if looksLikeJikong(manufacturerData: manufacturerData) { return .jikong }
+        if let named = detect(name: name) { return named }
+        let hasFFE0 = serviceUUIDs?.contains(where: {
+            $0.uuidString.uppercased().hasSuffix("FFE0") || $0.uuidString == "FFE0"
+        }) == true
+        if hasFFE0, looksLikeJikong(name: name) { return .jikong }
         return nil
     }
 }
@@ -256,10 +415,13 @@ struct BMSRealtime {
     var protectNames: [String] = []
     var cycleCount: Int = 0
     var rawHex = ""
+    /// 非保护板数据源（zx / 蓝宝计量）直接给状态文案，绕开 brand/state 判据
+    var flowOverride = ""
 
     var flowLabel: String {
+        if !flowOverride.isEmpty { return flowOverride }
         switch brand {
-        case .yanyang:
+        case .yanyang, .daly:
             switch state {
             case 1: return "充电中"
             case 2: return "放电中"
@@ -267,6 +429,8 @@ struct BMSRealtime {
             }
         case .ant:
             return BMSProtocol.batteryStateText(state)
+        case .jikong, .jbd:
+            return balanceState > 0 ? "均衡中" : "静置"
         }
     }
 
@@ -280,6 +444,9 @@ private struct ByteReader {
     let bytes: [UInt8]
     var offset = 0
     var failed = false
+
+    /// 剩余未读字节数：0x11 扩展段固件可选（14B/24B 两种都有实机），越界前先看它
+    var remaining: Int { bytes.count - offset }
 
     mutating func u8() -> UInt8 {
         guard offset < bytes.count else { failed = true; return 0 }
@@ -313,10 +480,23 @@ private struct ByteReader {
         return UInt64(b0) | (UInt64(b1) << 8) | (UInt64(b2) << 16) | (UInt64(b3) << 24)
             | (UInt64(b4) << 32) | (UInt64(b5) << 40) | (UInt64(b6) << 48) | (UInt64(b7) << 56)
     }
+
+    /// 可选字段读取：剩余不足时不动游标、不置 failed，字段保持默认 0
+    mutating func skipU32IfAvailable() {
+        if remaining >= 4 { offset += 4 }
+    }
+
+    mutating func u16IfAvailable() -> UInt16 {
+        remaining >= 2 ? u16() : 0
+    }
+
+    mutating func i16IfAvailable() -> Int16 {
+        remaining >= 2 ? i16() : 0
+    }
 }
 
 extension BMSProtocol {
-    /// 解析 0x11 的 DATA 段，字段顺序与 bms_0x11_1.0.0.js 的顺序游标一致
+    /// 解析 0x11 的 DATA 段，字段顺序按协议游标依次读取
     static func parseRealtime(_ data: [UInt8]) -> BMSRealtime? {
         guard data.count >= 28 else { return nil }
         var reader = ByteReader(bytes: data)
@@ -372,18 +552,23 @@ extension BMSProtocol {
         value.batteryType = reader.u16()
         _ = reader.u32() // 累计放电容量
         _ = reader.u32() // 累计充电容量
-        _ = reader.u32() // 累计放电时间
-        _ = reader.u32() // 累计充电时间
-        _ = reader.u32() // 本次充电时长
-        _ = reader.u32() // 上次充电间隔
-        value.chargeRemainingMinutes = reader.u16()
-        value.dischargeRemainingMinutes = reader.u16()
-        value.highSpeedCurrent = Double(reader.i16()) / 10.0
-        _ = reader.u16() // 有效期
-        _ = reader.u16() // 采集故障
-        value.chargerVoltage = Double(reader.u16()) / 10.0
-        value.chargerCurrent = Double(reader.u16()) / 10.0
-        value.chargerState = reader.u16()
+        // ↓ t0+70 起为可选扩展区（对齐 maibms RealtimeDecoder）：实机固件扩展段有
+        // 14B / 24B 两种，2026-12-03 蚂蚁 20 串板实测 LEN=0xA8=168（14B 段）。旧代码
+        // 按 24B 全量无条件读，「有效期」处游标越界 → failed → 整帧 return nil →
+        // 「通知一直在收、数据永远上不了屏」的根因。现按剩余长度逐字段取，缺的按 0；
+        // 核心段（到累计充电容量）不足仍整体拒绝。
+        reader.skipU32IfAvailable() // 累计放电时间
+        reader.skipU32IfAvailable() // 累计充电时间
+        reader.skipU32IfAvailable() // 本次充电时长
+        reader.skipU32IfAvailable() // 上次充电间隔
+        value.chargeRemainingMinutes = reader.u16IfAvailable()
+        value.dischargeRemainingMinutes = reader.u16IfAvailable()
+        value.highSpeedCurrent = Double(reader.i16IfAvailable()) / 10.0
+        _ = reader.u16IfAvailable() // 有效期
+        _ = reader.u16IfAvailable() // 采集故障
+        value.chargerVoltage = Double(reader.u16IfAvailable()) / 10.0
+        value.chargerCurrent = Double(reader.u16IfAvailable()) / 10.0
+        value.chargerState = reader.u16IfAvailable()
 
         guard !reader.failed else { return nil }
         value.rawHex = data.map { String(format: "%02X", $0) }.joined()

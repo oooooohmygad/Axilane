@@ -71,6 +71,25 @@ final class ZeehoClient {
         }
     }
 
+    /// 登录返回的 refresh_token：access_token 服务端过期（实测 10 天）后用它续期，
+    /// 有它 401 时才能自动恢复登录态，否则只能踢回登录页
+    var refreshToken: String? {
+        get {
+            let value = store.value(for: .refreshToken)
+            return (value?.isEmpty == false) ? value : nil
+        }
+        set { store.set(newValue, for: .refreshToken) }
+    }
+
+    /// access_token 过期时刻（epoch 秒）。登录响应 expires_in=863999（约 10 天）
+    var tokenExpiresAt: TimeInterval {
+        get {
+            let text = store.value(for: .tokenExpiresAt) ?? ""
+            return TimeInterval(text) ?? 0
+        }
+        set { store.set(newValue > 0 ? String(Int(newValue)) : nil, for: .tokenExpiresAt) }
+    }
+
     var isLoggedIn: Bool {
         !(token ?? "").isEmpty
     }
@@ -78,6 +97,92 @@ final class ZeehoClient {
     func clearSession() {
         token = nil
         userId = nil
+        refreshToken = nil
+        tokenExpiresAt = 0
+    }
+
+    // MARK: - Token 续期
+
+    /// 正在进行的刷新：并发多个 401 只发一次刷新请求，其余等同一个结果
+    private var refreshTask: Task<Bool, Never>?
+
+    /// 用 refresh_token 换新 access_token。
+    /// 端点与参数来自青龙脚本 ZEEHO_极核.py 的成熟实现（GET user/access_token_v2，
+    /// grant_type=refresh_token&password=<refresh_token>，Basic 鉴权）。
+    /// 2026-12-03 直连实测返回 31000「非法的请求」，成功路径未验证；
+    /// 失败时调用方保持原有清会话行为，不影响现状。
+    func refreshAccessToken() async -> Bool {
+        if let running = refreshTask { return await running.value }
+        let task = Task { [weak self] () -> Bool in
+            guard let self, let refresh = self.refreshToken, !refresh.isEmpty else { return false }
+            let query = [
+                "grant_type": "refresh_token",
+                "username": "",
+                "password": refresh,
+                "sign": "",
+            ]
+            // isLogin=true 走 Basic 鉴权；该请求自身若 401 不会再触发刷新（send 里按 isLogin 区分）
+            guard let response = try? await self.send(
+                "GET",
+                "/v1.0/mine/cfmotoservermine/user/access_token_v2",
+                query: query,
+                body: nil,
+                isLogin: true
+            ) else { return false }
+            let code = Self.codeString(response["code"])
+            guard code.isEmpty || code == "10000" else { return false }
+            guard let access = Self.accessTokenString(response["data"]) else { return false }
+
+            self.token = access
+            if let info = response["data"] as? [String: Any] {
+                if let newRefresh = Self.refreshTokenString(from: info) {
+                    self.refreshToken = newRefresh
+                }
+                if let expiresIn = Self.expiresInSecond(from: info) {
+                    self.tokenExpiresAt = Date().timeIntervalSince1970 + expiresIn
+                }
+            }
+            let defaults = UserDefaults(suiteName: WidgetSnapshot.suiteName)
+            defaults?.set(access, forKey: "sessionToken")
+            defaults?.synchronize()
+            return true
+        }
+        refreshTask = task
+        let ok = await task.value
+        refreshTask = nil
+        return ok
+    }
+
+    private static func accessTokenString(_ data: Any?) -> String? {
+        guard let map = data as? [String: Any] else { return nil }
+        let sources: [[String: Any]] = {
+            if let info = map["tokenInfo"] as? [String: Any] { return [info, map] }
+            return [map]
+        }()
+        for dict in sources {
+            for key in ["access_token", "accessToken", "token"] {
+                if let value = dict[key] as? String, !value.isEmpty { return value }
+            }
+        }
+        return nil
+    }
+
+    private static func refreshTokenString(from data: Any?) -> String? {
+        guard let map = data as? [String: Any] else { return nil }
+        let info = (map["tokenInfo"] as? [String: Any]) ?? map
+        for key in ["refresh_token", "refreshToken"] {
+            if let value = info[key] as? String, !value.isEmpty { return value }
+        }
+        return nil
+    }
+
+    private static func expiresInSecond(from data: Any?) -> TimeInterval? {
+        guard let map = data as? [String: Any] else { return nil }
+        let info = (map["tokenInfo"] as? [String: Any]) ?? map
+        let raw = info["expires_in"] ?? info["expiresIn"]
+        if let number = raw as? NSNumber { return number.doubleValue }
+        if let text = raw as? String { return Double(text) }
+        return nil
     }
 
     // MARK: - Verbs
@@ -91,20 +196,22 @@ final class ZeehoClient {
     }
 
     func put(_ path: String, body: [String: Any]? = nil) async throws -> [String: Any] {
-        try await send("PUT", path, query: [:], body: body ?? [:], isLogin: false)
+        try await send("PUT", path, query: [:], body: body, isLogin: false)
     }
 
-    func delete(_ path: String) async throws -> [String: Any] {
-        try await send("DELETE", path, query: [:], body: nil, isLogin: false)
+    /// query 走参数通道才会参与签名；把查询串拼在 path 里签名会按空算，服务端校验必挂
+    func delete(_ path: String, query: [String: String] = [:]) async throws -> [String: Any] {
+        try await send("DELETE", path, query: query, body: nil, isLogin: false)
     }
 
     /// multipart 按字段顺序交错上传（仪表壁纸 save 接口依赖顺序）
     func postMultipartOrdered(
         path: String,
-        parts: [MultipartPart]
+        parts: [MultipartPart],
+        allowAuthRetry: Bool = true
     ) async throws -> [String: Any] {
         let (url, queryString) = Self.makeURL(path: path, query: [:])
-        // 与 Flutter 一致：multipart 签名不带 body 原文
+        // multipart 签名不带 body 原文
         let sign = ZeehoSigner.sign(query: queryString, bodyJSON: "")
         let boundary = "----Zeeho\(Int(Date().timeIntervalSince1970 * 1000))"
 
@@ -150,6 +257,10 @@ final class ZeehoClient {
         }
         let code = Self.codeString(dict["code"])
         if code == "401" {
+            // 与 send 同策略：续期成功就整单重试一次（multipart 重新序列化 body）
+            if allowAuthRetry, await refreshAccessToken() {
+                return try await postMultipartOrdered(path: path, parts: parts, allowAuthRetry: false)
+            }
             clearSession()
             throw ZeehoError.unauthorized
         }
@@ -221,7 +332,8 @@ final class ZeehoClient {
         _ path: String,
         query: [String: String],
         body: [String: Any]?,
-        isLogin: Bool
+        isLogin: Bool,
+        allowAuthRetry: Bool = true
     ) async throws -> [String: Any] {
         let (url, queryString) = Self.makeURL(path: path, query: query)
 
@@ -288,6 +400,10 @@ final class ZeehoClient {
 
         let code = Self.codeString(dict["code"])
         if code == "401" {
+            // access_token 服务端过期（约 10 天）：先续期再重试一次，续不回来才清会话
+            if !isLogin, allowAuthRetry, await refreshAccessToken() {
+                return try await send(method, path, query: query, body: body, isLogin: isLogin, allowAuthRetry: false)
+            }
             clearSession()
             throw ZeehoError.unauthorized
         }

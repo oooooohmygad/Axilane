@@ -50,6 +50,12 @@ struct CPPreviewView: View {
     var fullscreen: Bool = false
     /// true 时取消订阅（全屏呈现期间卡片预览停喂数据，同一帧不再双路解码）
     var paused: Bool = false
+    /// false = 纯展示（不向 CarPlay 回传触摸，点击走 onTap）；
+    /// 卡片预览传 false，全屏操作面传 true
+    var interactive: Bool = true
+    /// true = 画面铺满容器（等比放大裁切溢出），触控按裁切后可视区换算；
+    /// false = 等比缩放留黑边（aspect fit）
+    var fillsScreen: Bool = false
     /// 单击手势（UIKit 识别器实现，不经 SwiftUI 手势层——手势层会让触控下发变涩）
     var onTap: (() -> Void)? = nil
 
@@ -58,8 +64,10 @@ struct CPPreviewView: View {
             hub: controller.frameHub,
             paused: paused,
             onTap: onTap,
-            onTouches: { controller.touches($0) },
-            onKeyframeNeeded: { controller.requestKeyFrame() })
+            interactive: interactive,
+            onTouches: interactive ? { controller.touches($0) } : { _ in },
+            onKeyframeNeeded: { controller.requestKeyFrame() },
+            fillsScreen: fillsScreen)
             .clipped()
     }
 }
@@ -68,14 +76,18 @@ struct PreviewUIViewRepresentable: UIViewRepresentable {
     let hub: CPVideoFrameHub
     var paused: Bool = false
     var onTap: (() -> Void)? = nil
+    let interactive: Bool
     let onTouches: ([(id: Int, x: Double, y: Double, down: Bool)]) -> Void
     let onKeyframeNeeded: () -> Void
+    var fillsScreen: Bool = false
 
     func makeUIView(context: Context) -> CPDisplaySurface {
         let view = CPDisplaySurface()
         view.onTouches = onTouches
+        view.forwardsTouches = interactive
         view.onKeyframeNeeded = onKeyframeNeeded
         view.onTap = onTap
+        view.fillsScreen = fillsScreen
         context.coordinator.hub = hub
         context.coordinator.paused = paused
         if !paused {
@@ -88,8 +100,10 @@ struct PreviewUIViewRepresentable: UIViewRepresentable {
 
     func updateUIView(_ view: CPDisplaySurface, context: Context) {
         view.onTouches = onTouches
+        view.forwardsTouches = interactive
         view.onKeyframeNeeded = onKeyframeNeeded
         view.onTap = onTap
+        view.fillsScreen = fillsScreen
         if paused != context.coordinator.paused {
             context.coordinator.paused = paused
             // reset 一律排进解码队列：状态/层只在该队列访问，主线程不动
@@ -130,6 +144,12 @@ struct PreviewUIViewRepresentable: UIViewRepresentable {
                         view.reset()
                     }
                 }
+            }
+            // 兜底偶发黑屏：订阅后 0.8 秒仍没出过画面，主动再要一次关键帧
+            // （覆盖关键帧请求被吞、显示层未就绪等单次恢复失败的场景）
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { [weak self, weak view] in
+                guard let self, self.token != nil, let view, !view.hasDisplayedFrame else { return }
+                view.onKeyframeNeeded?()
             }
         }
 
@@ -178,6 +198,16 @@ final class CPDisplaySurface: UIView {
     var onKeyframeNeeded: (() -> Void)?
     var onDecodeError: ((String) -> Void)?
     var onTap: (() -> Void)?
+    /// true = 触摸转发 CarPlay（预览区拖动优先于页面滚动）；false = 纯展示
+    var forwardsTouches = true
+    /// true = 画面铺满容器（裁切溢出），显示层与触控换算都按 aspect fill；
+    /// false = 等比缩放留黑边（默认）
+    var fillsScreen: Bool = false {
+        didSet {
+            guard fillsScreen != oldValue else { return }
+            displayLayer.videoGravity = fillsScreen ? .resizeAspectFill : .resizeAspect
+        }
+    }
     /// 帧解析/解码队列（层与状态只在此队列访问，主线程只管触摸）
     let decodeQueue = DispatchQueue(label: "cp.preview.decode")
 
@@ -189,6 +219,8 @@ final class CPDisplaySurface: UIView {
     private var awaitingKeyframe = false
     private var lastRecovery: TimeInterval = -.infinity
     private var checkingDisplaySince: TimeInterval?
+    /// 本轮订阅后是否成功送出过画面（订阅后 0.8s 无画面就再要关键帧的判据）
+    private(set) var hasDisplayedFrame = false
     private var needsRecovery: Bool {
         displayLayer.requiresFlushToResumeDecoding || displayLayer.status == .failed
     }
@@ -212,6 +244,13 @@ final class CPDisplaySurface: UIView {
         let tap = UITapGestureRecognizer(target: self, action: #selector(handleTap(_:)))
         tap.cancelsTouchesInView = false
         addGestureRecognizer(tap)
+        // 拖动救援手势：卡片在 SwiftUI ScrollView 里，垂直拖动会被页面滚动
+        // 拦截并 touchesCancelled——同手势与滚动并行识别，拖动继续转发 CarPlay
+        let pan = UIPanGestureRecognizer(target: self, action: #selector(handlePan(_:)))
+        pan.cancelsTouchesInView = false
+        pan.delegate = self
+        addGestureRecognizer(pan)
+        panRecognizer = pan
         NotificationCenter.default.addObserver(
             self, selector: #selector(decodeFailed(_:)),
             name: .AVSampleBufferDisplayLayerFailedToDecode, object: displayLayer)
@@ -219,6 +258,14 @@ final class CPDisplaySurface: UIView {
             self, selector: #selector(recoveryFlagChanged),
             name: .AVSampleBufferDisplayLayerRequiresFlushToResumeDecodingDidChange, object: displayLayer)
     }
+
+    /// 与页面滚动手势并行识别：卡片拖动不再被滚动吃掉
+    override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    /// 预览的拖动识别器（弱引用会脱管，用强引用持住）
+    private var panRecognizer: UIPanGestureRecognizer?
 
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended else { return }
@@ -267,6 +314,7 @@ final class CPDisplaySurface: UIView {
         awaitingKeyframe = false
         checkingDisplaySince = nil
         lastRecovery = -.infinity
+        hasDisplayedFrame = false
         displayLayer.flushAndRemoveImage()
         format = nil
         parameters = nil
@@ -390,6 +438,7 @@ final class CPDisplaySurface: UIView {
         }
         pending.append((sample, bytes.count))
         pendingBytes += bytes.count
+        hasDisplayedFrame = true
         if !requesting {
             requesting = true
             displayLayer.requestMediaDataWhenReady(on: decodeQueue) { [weak self] in self?.drain() }
@@ -434,6 +483,21 @@ final class CPDisplaySurface: UIView {
             let size = CMVideoFormatDescriptionGetDimensions(format)
             if size.width > 0, size.height > 0 {
                 ratio = CGFloat(size.width) / CGFloat(size.height)
+            }
+        }
+        // fillsScreen = aspect fill（画面铺满、裁切溢出）；默认 aspect fit（留黑边）
+        let viewRatio = boundsSize.width / boundsSize.height
+        if fillsScreen, viewRatio > 0, viewRatio != ratio {
+            if viewRatio > ratio {
+                // 容器更宽：铺满宽度，高度溢出上下裁切
+                let width = boundsSize.width
+                let height = width / ratio
+                return CGRect(x: 0, y: (boundsSize.height - height) / 2, width: width, height: height)
+            } else {
+                // 容器更高：铺满高度，宽度溢出左右裁切
+                let height = boundsSize.height
+                let width = height * ratio
+                return CGRect(x: (boundsSize.width - width) / 2, y: 0, width: width, height: height)
             }
         }
         return AVMakeRect(aspectRatio: CGSize(width: ratio, height: 1), insideRect: bounds)
@@ -542,16 +606,106 @@ final class CPDisplaySurface: UIView {
     }
 
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
+        // pan 接管指针期间原始移动不上报（同一手指不占双槽）
+        guard !panOwnsPointer else { return }
         update(touches)
         // 移动立即上报（带变化去重）：不等 16ms 定时器节拍，少半帧指针延迟
         flushContacts()
     }
 
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard !panOwnsPointer else { return }
         lift(touches)
     }
 
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) {
+        guard !panOwnsPointer else { return }
         lift(touches)
+    }
+
+    // MARK: - 拖动救援（页面滚动拦截 touchesCancelled 时由 Pan 手势续传）
+    //
+    // Pan 手势与页面滚动并行识别；激活后指针归属权交给 pan（固定 key），
+    // 原始 touches 路径暂停，避免同一根手指占两个 HID 槽。
+
+    /// pan 接管的指针 key（与 UITouch.hash 域不冲突的常量）
+    private static let panPointerKey = 1_000_001
+    /// pan 正在驱动指针：raw touches 的 move/end 不再上报
+    private var panOwnsPointer = false
+    /// pan 当前实际占用的 HID 槽：单指接管时复用原始触点的 key，
+    /// 不再「抬起旧槽 + 新槽按下」（那会被 CarPlay 识别成一次点击）
+    private var activePanKey: Int?
+
+    @objc private func handlePan(_ gesture: UIPanGestureRecognizer) {
+        let location = gesture.location(in: self)
+        let rect = videoRect()
+        switch gesture.state {
+        case .began:
+            // 归属权交接：同一根手指已经在按下状态时直接复用它的槽位，
+            // 中途不发抬起——发抬起就是一次「点击」，滑一下车机就点进某个条目。
+            // 只有在没有可复用触点（滚动已取消触摸、或多指）时才新建槽位。
+            if contacts.count == 1, let only = contacts.first, only.value.down,
+               rect.contains(location) {
+                panOwnsPointer = true
+                activePanKey = only.key
+            } else {
+                panOwnsPointer = true
+                liftKeys(Array(contacts.keys))
+                activePanKey = nil
+                guard rect.contains(location) else {
+                    panOwnsPointer = false
+                    return
+                }
+                activePanKey = Self.panPointerKey
+            }
+            guard let key = activePanKey else { return }
+            let x = Double((location.x - rect.minX) / rect.width)
+            let y = Double((location.y - rect.minY) / rect.height)
+            contacts[key] = TouchState(x: min(max(x, 0), 1), y: min(max(y, 0), 1), down: true)
+            startTouchTimerIfNeeded()
+            flushContacts()
+        case .changed:
+            guard panOwnsPointer, let key = activePanKey, rect.contains(location) else { return }
+            let x = Double((location.x - rect.minX) / rect.width)
+            let y = Double((location.y - rect.minY) / rect.height)
+            contacts[key] = TouchState(x: min(max(x, 0), 1), y: min(max(y, 0), 1), down: true)
+            flushContacts()
+        case .ended, .cancelled, .failed:
+            guard panOwnsPointer, let key = activePanKey else {
+                panOwnsPointer = false
+                activePanKey = nil
+                return
+            }
+            panOwnsPointer = false
+            activePanKey = nil
+            contacts[key]?.down = false
+            flushContacts()
+        default:
+            break
+        }
+    }
+
+    /// 按 key 抬起触点（pan 接管时释放原始触点占用）
+    private func liftKeys(_ keys: [Int]) {
+        for key in keys {
+            contacts[key]?.down = false
+        }
+        flushContacts()
+    }
+}
+
+extension CPDisplaySurface: UIGestureRecognizerDelegate {
+    /// 允许与页面滚动并行识别；也允许与自己的 tap 识别器并行
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldRecognizeSimultaneouslyWith otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        true
+    }
+
+    /// 触摸转发模式下，页面滚动必须等本预览的拖动失败才能开始：
+    /// 预览区内滑动只操作 CarPlay，不再带动整页上下滚动（页面滚动走预览区外）。
+    func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer,
+                           shouldBeRequiredToFailBy otherGestureRecognizer: UIGestureRecognizer) -> Bool {
+        guard gestureRecognizer === panRecognizer, forwardsTouches else { return false }
+        return otherGestureRecognizer is UIPanGestureRecognizer
     }
 }
