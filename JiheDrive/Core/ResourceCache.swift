@@ -120,6 +120,28 @@ enum HeroAssetCache {
         return dir
     }
 
+    /// 磁盘上已钉住的全部车模（启动时预热 WebView 用）
+    static func pinnedGLBs() -> [(vin: String, file: URL)] {
+        loadIndexIfNeeded()
+        var rows: [(String, URL)] = []
+        var seen = Set<String>()
+        for (vin, file) in glbFiles where usable(file) && seen.insert(vin).inserted {
+            rows.append((vin, file))
+        }
+        let dir = modelsDirectory
+        if let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) {
+            for url in items where url.pathExtension.lowercased() == "glb" {
+                let name = url.deletingPathExtension().lastPathComponent
+                guard name.hasPrefix("vin-") else { continue }
+                let vin = String(name.dropFirst(4)).replacingOccurrences(of: "_", with: "/")
+                guard usable(url), seen.insert(vin).inserted else { continue }
+                glbFiles[vin] = url
+                rows.append((vin, url))
+            }
+        }
+        return rows
+    }
+
     static func glb(for vin: String) -> URL? {
         loadIndexIfNeeded()
         if let file = glbFiles[vin], usable(file) { return file }

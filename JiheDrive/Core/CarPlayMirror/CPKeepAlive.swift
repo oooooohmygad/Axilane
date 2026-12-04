@@ -5,12 +5,9 @@ import UIKit
 
 // MARK: - 会话保活（黑屏修复的关键步骤）
 
-/// CarPlay 会话保活：在前台、虚拟 CarPlay 路由被选中**之前**激活音频会话，
-/// 并全程持有——切后台后才尝试激活常常拿不到音频会话，所有 socket 随
-/// App 挂起死亡，表现恰为「RECORD 已接受但永远等不到视频」。
-/// 组成：playback + mixWithOthers 激活、8 kHz 静音循环播放、
-/// 2 秒看门狗、中断/路由/类别变化自愈、切前台自动复活。
-/// 锁屏存活完全依赖这里（画中画不会出现在锁屏上）。
+/// CarPlay 会话保活：在前台、虚拟 CarPlay 路由被选中**之前**激活音频会话。
+/// 用极低频非零波形占用 playback（mixWithOthers），避免系统把全静音当成假后台音频挂起。
+/// 锁屏不靠画中画；中断/路由变化只扶音频，不拆投屏。
 final class CPKeepAlive {
     static let shared = CPKeepAlive()
 
@@ -49,7 +46,7 @@ final class CPKeepAlive {
             + "，模式 \(session.mode.rawValue)"
             + "，选项 \(session.categoryOptions.rawValue)"
             + "，路由 \(route.isEmpty ? "无" : route)"
-            + "，静音播放 \(player?.isPlaying == true ? "在跑" : "已停")"
+            + "，保活播放 \(player?.isPlaying == true ? "在跑" : "已停")"
             + "，复活 \(restarts) 次"
     }
 
@@ -62,6 +59,7 @@ final class CPKeepAlive {
             self.restarts = 0
             self.observeIfNeeded()
             self.revive("启动")
+            self.restartWatchdog()
         }
         if Thread.isMainThread {
             body()
@@ -98,9 +96,8 @@ final class CPKeepAlive {
         }
     }
 
-    /// 激活会话并确保静音播放器在跑。
-    /// 类别已是 playback 时不再整体重设（绝不改动 CarPlay 音频
-    /// 或画中画已选定的会话配置），只补缺失的 mixWithOthers。
+    /// 激活会话并确保保活播放器在跑。
+    /// 类别已是 playback 时不再整体重设，只补 mixWithOthers。
     private func play() -> Bool {
         let session = AVAudioSession.sharedInstance()
         do {
@@ -113,7 +110,8 @@ final class CPKeepAlive {
             try session.setActive(true)
             let player = try self.player ?? Self.makePlayer()
             player.numberOfLoops = -1
-            player.volume = 0
+            player.volume = 0.005
+            player.prepareToPlay()
             self.player = player
             guard player.play() else {
                 self.player = nil
@@ -127,26 +125,39 @@ final class CPKeepAlive {
         }
     }
 
-    /// 8 kHz 单声道静音 WAV 循环：只为占用音频会话，不产出声音。
+    /// 8 kHz / 20 Hz 极低振幅正弦，人耳听不见。全零波形会被系统当假后台音频挂起。
     private static func makePlayer() throws -> AVAudioPlayer {
-        let sampleRate = 8000
-        let samples = 800 // 0.1 s
+        let sampleRate: UInt32 = 8000
+        let samples = 8000
         var wav = Data()
-        func append(_ string: String) { wav.append(contentsOf: string.utf8) }
-        func appendLE(_ value: UInt32) {
-            withUnsafeBytes(of: value.littleEndian) { wav.append(contentsOf: $0) }
+        wav.reserveCapacity(44 + samples * 2)
+        func ascii(_ s: String) { wav.append(contentsOf: s.utf8) }
+        func le32(_ v: UInt32) {
+            var x = v.littleEndian
+            withUnsafeBytes(of: &x) { wav.append(contentsOf: $0) }
         }
-        func appendLE(_ value: UInt16) {
-            withUnsafeBytes(of: value.littleEndian) { wav.append(contentsOf: $0) }
+        func le16(_ v: UInt16) {
+            var x = v.littleEndian
+            withUnsafeBytes(of: &x) { wav.append(contentsOf: $0) }
         }
-        append("RIFF")
-        let dataSize = samples * 2
-        appendLE(UInt32(36 + dataSize)); append("WAVE")
-        append("fmt "); appendLE(UInt32(16)); appendLE(UInt16(1)); appendLE(UInt16(1))
-        appendLE(UInt32(sampleRate)); appendLE(UInt32(sampleRate * 2))
-        appendLE(UInt16(2)); appendLE(UInt16(16))
-        append("data"); appendLE(UInt32(dataSize))
-        wav.append(Data(count: dataSize))
+        ascii("RIFF")
+        le32(UInt32(36 + samples * 2))
+        ascii("WAVE")
+        ascii("fmt ")
+        le32(16)
+        le16(1)
+        le16(1)
+        le32(sampleRate)
+        le32(sampleRate * 2)
+        le16(2)
+        le16(16)
+        ascii("data")
+        le32(UInt32(samples * 2))
+        let step = 2.0 * Double.pi * 20.0 / Double(sampleRate)
+        for i in 0..<samples {
+            let amp = Int16((sin(step * Double(i)) * 2.0).rounded())
+            le16(UInt16(bitPattern: amp))
+        }
         return try AVAudioPlayer(data: wav)
     }
 
@@ -154,7 +165,7 @@ final class CPKeepAlive {
         watchdog?.invalidate()
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in
             guard let self, self.running, !self.isInterrupted, self.player?.isPlaying != true else { return }
-            self.revive("检测到静音播放已停止")
+            self.revive("检测到保活播放已停止")
         }
         RunLoop.main.add(timer, forMode: .common)
         watchdog = timer
@@ -236,8 +247,6 @@ final class CPKeepAlive {
             self.player = nil
             self.revive("系统媒体服务重置")
         }
-        // 看门狗在 start 里建：revive 成功后启动
-        restartWatchdog()
     }
 }
 

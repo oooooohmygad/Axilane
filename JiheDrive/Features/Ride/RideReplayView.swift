@@ -194,8 +194,8 @@ struct RideReplayView: View {
         }
     }
 
-    /// 追车俯仰只在播放时开；进页先平面全览，避免一切 3D 地形就把全览冲掉。
-    private var cinematic: Bool { prefer3D && playing }
+    /// 3D 只决定地形/车模。进页与切到 3D 先全览轨迹；播放才追车。
+    private var cinematic: Bool { prefer3D }
     private var mapOnDark: Bool { colorScheme == .dark }
 
     private func loadReplayAssets() async {

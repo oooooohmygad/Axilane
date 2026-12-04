@@ -355,7 +355,6 @@ struct HeroStage: View {
                                     seatOpen: seatOpen,
                                     seatToken: seatSyncToken
                                 )
-                                .id(vehicle.vinNo)
                                 .padding(.top, glbTopPad)
                                 .padding(.bottom, carBottomPad)
                                 .opacity(glbVisible ? 1 : 0)

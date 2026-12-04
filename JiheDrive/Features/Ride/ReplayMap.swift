@@ -142,13 +142,12 @@ struct ReplayMap: UIViewRepresentable {
             current.speed = speeds.first ?? 0
             marker = current
             map.addAnnotation(current)
-
-            fit(map: map, points: points)
+            // 不在这里 fit：地图尚未布局时会落到全国窗口，由 update 按 2D 全览 / 3D 追车落地
         }
 
-        private func fit(map: MKMapView, points: [CLLocationCoordinate2D]) {
+        private func fit(map: MKMapView, points: [CLLocationCoordinate2D], pitched: Bool = false) {
             guard !didFit, points.count > 1 else { return }
-            // makeUIView 时地图还没有尺寸，这时 fit 会落到世界默认视野，轨迹像没画
+            // makeUIView 时地图还没有尺寸，这时 fit 会落到世界默认视野
             guard map.bounds.width > 40, map.bounds.height > 40 else { return }
             var rect = MKMapRect.null
             for coordinate in points {
@@ -156,12 +155,20 @@ struct ReplayMap: UIViewRepresentable {
                 rect = rect.union(MKMapRect(x: point.x, y: point.y, width: 0, height: 0))
             }
             guard !rect.isNull, rect.size.width + rect.size.height > 0 else { return }
+            let pad = max(rect.size.width, rect.size.height) * 0.16 + 80
+            rect = rect.insetBy(dx: -pad, dy: -pad)
             didFit = true
             map.setVisibleMapRect(
                 rect,
                 edgePadding: edgePadding,
                 animated: false
             )
+            if pitched {
+                let camera = map.camera
+                camera.pitch = 46
+                camera.heading = 0
+                map.setCamera(camera, animated: false)
+            }
         }
 
         func update(map: MKMapView, progress: Double, follow: Bool, cinematic: Bool) {
@@ -170,7 +177,7 @@ struct ReplayMap: UIViewRepresentable {
             map.isScrollEnabled = true
             applyStyle(map: map, cinematic: cinematic)
             if !follow, !didFit {
-                fit(map: map, points: allPoints)
+                fit(map: map, points: allPoints, pitched: cinematic)
             }
             guard allPoints.count > 1 else {
                 refreshCursor(on: map)
@@ -196,10 +203,9 @@ struct ReplayMap: UIViewRepresentable {
                 stopLink()
                 _ = applyPose(progress: progress, on: map)
                 refreshCursor(on: map)
-                if progress < 0.02, didZoomFollow {
-                    didZoomFollow = false
-                    didFit = false
-                    fit(map: map, points: allPoints)
+                // 暂停保持当前镜头，不再拉回全览
+                if !didFit, !didZoomFollow {
+                    fit(map: map, points: allPoints, pitched: cinematicEnabled)
                 }
                 return
             }
@@ -236,17 +242,41 @@ struct ReplayMap: UIViewRepresentable {
             didZoomFollow = false
             if cinematic {
                 displayHeading = lastCourse
-                displayDistance = 580
-                displayPitch = 56
+                displayDistance = 420
+                displayPitch = 58
                 MapAppearance.applyCinematic(to: map)
+                if followEnabled {
+                    let pose = applyPose(progress: progress, on: map)
+                    snapChase(on: map, at: pose)
+                } else {
+                    // 默认 3D：立刻框住整段轨迹；切地形/未布局时补几次，避免全国窗口
+                    scheduleOverview(map: map, pitched: true)
+                }
             } else {
                 MapAppearance.apply(to: map)
-            }
-            didFit = false
-            if !followEnabled {
-                fit(map: map, points: allPoints)
+                scheduleOverview(map: map, pitched: false)
             }
             refreshCursor(on: map)
+        }
+
+        private func scheduleOverview(map: MKMapView, pitched: Bool) {
+            didFit = false
+            fit(map: map, points: allPoints, pitched: pitched)
+            guard !didFit else { return }
+            for delay in [0.0, 0.05, 0.16] as [Double] {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak map] in
+                    guard let self, let map, !self.followEnabled, !self.didFit else { return }
+                    if pitched != self.cinematicEnabled { return }
+                    self.fit(map: map, points: self.allPoints, pitched: pitched)
+                }
+            }
+        }
+
+        private func snapChase(on map: MKMapView, at pose: CLLocationCoordinate2D) {
+            displayHeading = lastCourse
+            let shot = chaseShot(at: pose, speed: marker?.speed ?? 0, snap: true)
+            map.setCamera(shot, animated: false)
+            didZoomFollow = true
         }
 
         func refreshCursor(on map: MKMapView) {
@@ -334,8 +364,8 @@ struct ReplayMap: UIViewRepresentable {
         ) -> MKMapCamera {
             let capped = min(max(speed, 0), 72)
             let t = capped / 72
-            let wantDistance = 460 + 240 * t
-            let wantPitch = 60 - 10 * t
+            let wantDistance = 380 + 180 * t
+            let wantPitch = 62 - 8 * t
             if snap {
                 displayDistance = wantDistance
                 displayPitch = wantPitch
@@ -634,8 +664,9 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
         // 线宽按地图点换算：直接写 4~8 在全览/俯仰里会细到看不见
         let scale = max(zoomScale, 0.00001)
         let road = MKRoadWidthAtZoomScale(scale)
-        let core = max(road * 1.85, 7.0 / scale)
-        let casing = core + max(road * 0.7, 4.0 / scale)
+        // 略细于道路，3D 俯仰时不再铺满整条马路
+        let core = min(road * 0.48, 3.2 / scale)
+        let casing = core + min(road * 0.16, 1.2 / scale)
         let points = coords.map { point(for: MKMapPoint($0)) }
 
         func connected(_ index: Int) -> Bool {

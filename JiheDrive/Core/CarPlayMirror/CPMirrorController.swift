@@ -1060,13 +1060,12 @@ final class CPMirrorController: ObservableObject {
         appendLog("[保活] 短暂失活：\(CPKeepAlive.shared.diagnose())")
     }
 
-    /// 真正进入后台：能活就留着，不能活等一小段再停——
-    /// Siri 会先停掉静音播放，中断通知晚一拍到达，立刻 stop 就是「呼叫 Siri 结束投屏」。
+    /// 真正进入后台：停本机预览，保活音频继续钉住进程；不因锁屏主动拆 CarPlay。
     func enterBackground() {
         guard phase.isRunning else { return }
         backgroundHoldWork?.cancel()
         if CPKeepAlive.shared.isInterrupted {
-            appendLog("[保活] 进后台时 Siri/通话占用音频，不结束投屏")
+            appendLog("[保活] 进后台时 Siri/通话占用音频，投屏保持")
             if !CPDisplayConfig.autoPiPOnBackground {
                 pipWanted = false
                 pip.stop()
@@ -1082,10 +1081,11 @@ final class CPMirrorController: ObservableObject {
             pip.stop()
             receiver?.setLocalVideoEnabled(false)
             appendLog(castToZeeho
-                ? "锁屏/后台：本机预览与画中画已暂停，仪表继续输出"
-                : "锁屏/后台：本机预览与画中画已暂停（后台自动画中画未开启，仅静音保活）")
+                ? "锁屏/后台：本机预览已暂停，保活音频与仪表输出继续"
+                : "锁屏/后台：本机预览已暂停，保活音频继续")
         }
-        if !canKeepSessionInBackground { CPKeepAlive.shared.start() }
+        CPKeepAlive.shared.start()
+        if castToZeeho { requestKeyFrame() }
         if canKeepSessionInBackground {
             appendLog("[保活] 已进入后台：\(CPKeepAlive.shared.diagnose())")
             return
@@ -1093,7 +1093,7 @@ final class CPMirrorController: ObservableObject {
         scheduleBackgroundHold()
     }
 
-    /// 给中断通知一个到达窗口。窗口结束时仍在后台、也没有保活，才停止。
+    /// 给中断通知一个到达窗口，再补激活保活。不再因为暂时没资格就 stop。
     private func scheduleBackgroundHold() {
         backgroundHoldWork?.cancel()
         let token = startToken
@@ -1109,8 +1109,7 @@ final class CPMirrorController: ObservableObject {
                 self.appendLog("[保活] 后台补激活成功：\(CPKeepAlive.shared.diagnose())")
                 return
             }
-            self.appendLog("后台没有保活资格（静音音频未激活且无画中画），系统会挂起 App，已停止 CarPlay")
-            self.stop(reason: "后台没有保活资格，系统会挂起 App", failed: true)
+            self.appendLog("[保活] 后台暂未拿到音频资格，会话保持，看门狗继续扶（\(CPKeepAlive.shared.diagnose())）")
         }
         backgroundHoldWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.2, execute: work)

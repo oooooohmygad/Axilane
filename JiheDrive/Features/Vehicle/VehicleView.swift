@@ -336,15 +336,15 @@ struct VehicleView: View {
             videoPoster: videoStore.poster,
             photo: wallpaperStore.image,
             modelScene: model3D.scene,
-            modelGLBFile: heroGLB,
-            modelGLBCached: vehicle.vinNo == loadedModelVin && (readyGLBVins.contains(vehicle.vinNo) || HeroAssetCache.glb(for: vehicle.vinNo) != nil),
+            modelGLBFile: resolvedGLB(vehicle),
+            modelGLBCached: resolvedGLB(vehicle) != nil,
             prefers3D: vehicle.model3DURL != nil,
             modelGLBFailed: glbLoadFailed,
             onRetryModel: {
                 glbLoadFailed = false
                 Task { await loadHeroModel() }
             },
-            screenActive: activeMainTab == .vehicle && !pageTransitioning,
+            screenActive: activeMainTab == .vehicle,
             lightsOn: appearance.resolvedScheme == .dark,
             liveCharging: model.liveBatteryOfSelected?.isLiveCharging,
             batteryLoading: model.batteryLoading,
@@ -409,6 +409,13 @@ struct VehicleView: View {
         }
     }
 
+    /// 磁盘上已有的 GLB：第一帧就交给舞台，不等 task / 详情接口。
+    private func resolvedGLB(_ vehicle: Vehicle) -> URL? {
+        if let heroGLB { return heroGLB }
+        return HeroAssetCache.glb(for: vehicle.vinNo)
+            ?? GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL)
+    }
+
     /// 切车时先用这份 VIN 缓存，避免 3D / 车图重新下载闪一下
     private func restoreCachedHero(vin: String) {
         let vehicle = model.selectedVehicle
@@ -441,6 +448,7 @@ struct VehicleView: View {
         let vin = vehicle.vinNo
         glbLoadFailed = false
         if let cached = HeroAssetCache.glb(for: vin) ?? GLBModelStore.cached(vin: vin, remote: vehicle.model3DURL) {
+            // 文件已在磁盘：只同步状态并确保 WebView 池是热的，不再走下载
             heroGLB = cached
             readyGLBVins.insert(vin)
             ModelViewerWebView.warmVehicle(vin: vin, glbFile: cached)

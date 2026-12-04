@@ -23,9 +23,9 @@ struct BatterySheet: View {
                         empty
                     } else {
                         hero
-                        liveGrid
-                        if showCharge { chargeCard }
-                        if hasHealth { healthCard }
+                        if !liveTiles.isEmpty { liveGrid }
+                        if charging { chargeCard }
+                        if !healthChips.isEmpty { healthCard }
                         if hasUsage { usageCard }
                         if model.batteries.count > 1 { listCard }
                         if let error = model.batteryError, hasData {
@@ -89,20 +89,13 @@ struct BatterySheet: View {
         return t != 0 ? t : (vehicle.temperature ?? 0)
     }
 
-    private var showCharge: Bool {
-        charging || !(battery?.chargeTimeString ?? "").isEmpty || !(battery?.etaFullText ?? "").isEmpty
+    private var hasUsage: Bool {
+        let today = battery?.powerUseToday ?? 0
+        let month = battery?.powerUseMonth ?? 0
+        let charge = battery?.powerChargeMonth ?? 0
+        let count = battery?.chargeCount ?? 0
+        return today > 0.05 || month > 0.05 || charge > 0.05 || count > 0
     }
-
-    private var hasHealth: Bool {
-        battery?.soh != nil
-            || battery?.score != nil
-            || battery?.cycleCount != nil
-            || battery?.capacity != nil
-            || battery?.batteryLevel != nil
-            || vehicle.cycleCount != nil
-    }
-
-    private var hasUsage: Bool { battery?.hasUsage == true }
 
     private var etaText: String {
         if let raw = battery?.etaFullText, !raw.isEmpty { return raw }
@@ -231,12 +224,28 @@ struct BatterySheet: View {
 
     // MARK: - 工况
 
+    private var liveTiles: [(title: String, value: String, unit: String, icon: String)] {
+        var rows: [(String, String, String, String)] = []
+        if volts > 0 {
+            rows.append(("电压", String(format: "%.1f", volts), "V", "bolt.horizontal"))
+        }
+        if let a = amps, abs(a) > 0.05 {
+            rows.append(("电流", String(format: "%.1f", a), "A", "alternatingcurrent"))
+        }
+        if let w = watts, abs(w) > 1 {
+            rows.append(("功率", "\(Int(w.rounded()))", "W", "bolt.fill"))
+        }
+        if temp != 0 {
+            rows.append(("温度", "\(Int(temp))", "°C", "thermometer.medium"))
+        }
+        return rows
+    }
+
     private var liveGrid: some View {
         LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-            liveTile("电压", volts > 0 ? String(format: "%.1f", volts) : "—", "V", "bolt.horizontal")
-            liveTile("电流", amps.map { String(format: "%.1f", $0) } ?? "—", "A", "wave.3.right")
-            liveTile("功率", watts.map { "\(Int($0.rounded()))" } ?? "—", "W", "bolt.fill")
-            liveTile("温度", temp != 0 ? "\(Int(temp))" : "—", "°C", "thermometer.medium")
+            ForEach(liveTiles, id: \.title) { tile in
+                liveTile(tile.title, tile.value, tile.unit, tile.icon)
+            }
         }
     }
 
@@ -333,23 +342,20 @@ struct BatterySheet: View {
 
     private var healthChips: [(title: String, value: String, unit: String?, icon: String, color: Color)] {
         var rows: [(String, String, String?, String, Color)] = []
-        if let soh = battery?.soh {
+        if let soh = battery?.soh, soh > 0 {
             rows.append(("健康度", String(format: "%.0f", soh), "%", "heart.fill", Theme.green))
         }
-        if let score = battery?.score, !score.isEmpty {
-            rows.append(("状态评分", score, nil, "star.fill", Theme.orange))
+        if let score = battery?.score {
+            let trimmed = score.trimmingCharacters(in: .whitespaces)
+            if !trimmed.isEmpty, trimmed != "0", Int(trimmed) == nil {
+                rows.append(("状态评分", trimmed, nil, "star.fill", Theme.orange))
+            }
         }
-        if let grade = battery?.batteryLevel {
-            rows.append(("电池等级", "\(grade)", "%", "gauge", Theme.brand))
-        }
-        if let cycles = battery?.cycleCount ?? vehicle.cycleCount {
+        if let cycles = battery?.cycleCount ?? vehicle.cycleCount, cycles > 0 {
             rows.append(("循环次数", "\(cycles)", "次", "arrow.triangle.2.circlepath", Theme.indigo))
         }
-        if let cap = battery?.capacity {
+        if let cap = battery?.capacity, cap > 0 {
             rows.append(("额定容量", String(format: "%.1f", cap), "Ah", "battery.100percent", Theme.teal))
-        }
-        if let type = battery?.type, !type.isEmpty, type != "锂电池" {
-            rows.append(("类型", type, nil, "cube", Theme.secondary))
         }
         return rows
     }
@@ -361,10 +367,18 @@ struct BatterySheet: View {
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Theme.label)
                 LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                    MetricChip(title: "今日用电", value: battery?.powerUseToday.map { String(format: "%.1f", $0) } ?? "--", unit: "度", icon: "sun.max", color: Theme.orange)
-                    MetricChip(title: "本月用电", value: battery?.powerUseMonth.map { String(format: "%.1f", $0) } ?? "--", unit: "度", icon: "calendar", color: Theme.brand)
-                    MetricChip(title: "本月充电量", value: battery?.powerChargeMonth.map { String(format: "%.1f", $0) } ?? "--", unit: "度", icon: "bolt.circle", color: Theme.green)
-                    MetricChip(title: "本月充电次数", value: battery?.chargeCount.map { "\($0)" } ?? "--", unit: "次", icon: "repeat", color: Theme.indigo)
+                    if let v = battery?.powerUseToday, v > 0.05 {
+                        MetricChip(title: "今日用电", value: String(format: "%.1f", v), unit: "度", icon: "sun.max", color: Theme.orange)
+                    }
+                    if let v = battery?.powerUseMonth, v > 0.05 {
+                        MetricChip(title: "本月用电", value: String(format: "%.1f", v), unit: "度", icon: "calendar", color: Theme.brand)
+                    }
+                    if let v = battery?.powerChargeMonth, v > 0.05 {
+                        MetricChip(title: "本月充电量", value: String(format: "%.1f", v), unit: "度", icon: "bolt.circle", color: Theme.green)
+                    }
+                    if let n = battery?.chargeCount, n > 0 {
+                        MetricChip(title: "本月充电次数", value: "\(n)", unit: "次", icon: "repeat", color: Theme.indigo)
+                    }
                 }
             }
         }

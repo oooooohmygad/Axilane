@@ -74,6 +74,22 @@ final class AppModel: ObservableObject {
         self.selectedVin = (saved?.isEmpty == false) ? saved : nil
         WidgetSnapshot.persistSelectedVin(self.selectedVin)
         startPathMonitor()
+        Self.warmCachedHeroModels(preferring: self.selectedVin)
+    }
+
+    /// 启动就按磁盘车模预热 WKWebView，进车辆页不必再解析一遍 GLB。
+    static func warmCachedHeroModels(preferring vin: String?) {
+        let pinned = HeroAssetCache.pinnedGLBs()
+        let ordered = pinned.sorted { a, b in
+            if let vin {
+                if a.vin == vin { return true }
+                if b.vin == vin { return false }
+            }
+            return a.vin < b.vin
+        }
+        for item in ordered.prefix(3) {
+            ModelViewerWebView.warmVehicle(vin: item.vin, glbFile: item.file)
+        }
     }
 
     private func startPathMonitor() {
