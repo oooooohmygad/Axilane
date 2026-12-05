@@ -537,7 +537,8 @@ struct VehicleView: View {
     private func syncChargeIsland() {
         guard let vehicle = model.selectedVehicle else { return }
         let live = model.liveBatteryOfSelected
-        ChargeLiveActivityController.sync(vehicle: vehicle, battery: live)
+        // 进程级入口：充电节拍由 AppModel 托管（TabView 切 tab 杀不死），这里只负责喂最新帧
+        model.chargeIslandHeartbeat(vehicle: vehicle, battery: live)
     }
 
     private func loadRideSummary(vin: String) async {

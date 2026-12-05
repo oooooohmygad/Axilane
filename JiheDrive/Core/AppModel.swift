@@ -375,6 +375,36 @@ final class AppModel: ObservableObject {
 
     // MARK: - 电池
 
+    /// 充电灵动岛节拍（进程级）：不挂在页面视图上——系统 TabView 切走车辆页会取消页面的
+    /// .task（b361 教训：统一节拍循环随 tab 切换死亡，灵动岛停更），放 AppModel 保证
+    /// App 活着就跑。充电期间 10s 一拍：拉电池 → 喂灵动岛；不充电自动退出。
+    private var chargeIslandTask: Task<Void, Never>?
+
+    /// 灵动岛同步统一入口：先同步一帧，再确保充电节拍活着/停止。
+    func chargeIslandHeartbeat(vehicle: Vehicle, battery: BatteryInfo?) {
+        ChargeLiveActivityController.sync(vehicle: vehicle, battery: battery)
+        let charging = battery?.isLiveCharging == true
+        if charging, chargeIslandTask == nil {
+            chargeIslandTask = Task {
+                while !Task.isCancelled {
+                    try? await Task.sleep(nanoseconds: 10_000_000_000)
+                    guard !Task.isCancelled else { break }
+                    guard liveBatteryOfSelected?.isLiveCharging == true else { break }
+                    guard let vin = selectedVehicle?.vinNo else { continue }
+                    await loadBattery(vin: vin, quiet: true)
+                    if let vehicle = selectedVehicle {
+                        ChargeLiveActivityController.sync(vehicle: vehicle, battery: liveBatteryOfSelected)
+                    }
+                }
+                chargeIslandTask = nil
+            }
+        }
+        if !charging, let task = chargeIslandTask {
+            task.cancel()
+            chargeIslandTask = nil
+        }
+    }
+
     func loadBattery(vin: String, quiet: Bool = false) async {
         if !quiet { batteryLoading = true }
         batteryError = nil
