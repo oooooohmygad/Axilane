@@ -220,7 +220,6 @@ final class CPReceiver {
                     name: configuration.name,
                     type: "_airplay._tcp",
                     txtRecord: NWTXTRecord(Self.airPlayTXT(configuration)))
-                )
                 candidate.serviceRegistrationUpdateHandler = { [weak self] change in
                     self?.log("Bonjour 注册状态：\(change)")
                 }
