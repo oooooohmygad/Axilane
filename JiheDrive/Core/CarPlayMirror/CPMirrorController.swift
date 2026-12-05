@@ -717,13 +717,10 @@ final class CPMirrorController: ObservableObject {
                 if self.localVideoReceived { self.setPhase(.streaming) }
             case .ready:
                 self.zeehoStatus = "协商完成"
-                // 投屏尺寸只听设置。仪表上报的分辨率记进日志，不拿来改本机预览。
                 let size = link.outputSize
-                let castW = CPDisplayConfig.castWidth
-                let castH = CPDisplayConfig.castHeight
-                self.transcoder.setOutputSize(width: castW, height: castH)
-                self.zeehoSpecText = "投屏 \(castW)×\(castH) · 仪表 \(size.width)×\(size.height)"
-                self.appendLog("仪表协商 \(link.negotiatedName) \(size.width)×\(size.height)，按设置输出 \(castW)×\(castH)")
+                self.transcoder.setOutputSize(width: size.width, height: size.height)
+                self.zeehoSpecText = "\(link.negotiatedName) \(size.width)×\(size.height) · H.264"
+                self.appendLog("仪表协商 \(link.negotiatedName) \(size.width)×\(size.height)，按仪表尺寸输出")
             case .failed(let reason):
                 self.zeehoStatus = "失败：\(reason)"
                 // 失败后允许再次拉起（出画兜底 / 手动重试）
@@ -1169,17 +1166,6 @@ final class CPMirrorController: ObservableObject {
 
     /// 显示层/转码器需要重新同步时，请系统立即编码一个关键帧。
     func requestKeyFrame() { receiver?.requestKeyFrame() }
-
-    /// 把设置里的分辨率、比例、帧率写进仪表编码器。不改本机预览框。
-    func applyCastOutputSize() {
-        transcoder.configureCastSettings()
-        let width = CPDisplayConfig.castWidth
-        let height = CPDisplayConfig.castHeight
-        if castToZeeho {
-            zeehoSpecText = "投屏 \(width)×\(height)"
-        }
-        appendLog("投屏尺寸 \(width)×\(height) @ \(CPDisplayConfig.zeehoFPS.rawValue)fps，预览保持 \(CPDisplayConfig.sessionWidth)×\(CPDisplayConfig.sessionHeight)")
-    }
 
     /// 应用 CarPlay 白天/夜间外观（跟随系统 = 不覆盖，白天/夜间 = 命令覆盖）。
     /// 接收端会记住最新状态并对之后新建的媒体会话自动生效。

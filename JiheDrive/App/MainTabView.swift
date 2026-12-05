@@ -189,31 +189,40 @@ private struct LiquidTabBar: View {
                 itemButton(item)
             }
         }
-        .background(alignment: .leading) {
+        .background {
             GeometryReader { geo in
                 let count = CGFloat(MainTab.allCases.count)
                 let slot = geo.size.width / max(count, 1)
-                selectionFrame
-                    .frame(width: max(slot - 6, 1), height: max(geo.size.height - 8, 1))
-                    .offset(x: CGFloat(selectedIndex) * slot + 3, y: 4)
+                let x = slot * (CGFloat(selectedIndex) + 0.5)
+                selectionLens
+                    .frame(width: 40, height: 40)
+                    .position(x: x, y: 18)
                     .animation(slide, value: selectedIndex)
             }
         }
     }
 
+    /// 只罩住图标的一小块玻璃，在图标之间滑，不铺满整栏。
     @ViewBuilder
-    private var selectionFrame: some View {
-        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+    private var selectionLens: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            shape.fill(Color.primary.opacity(0.06))
-                .glassEffect(.regular.interactive(), in: shape)
+            Circle()
+                .fill(.clear)
+                .glassEffect(.regular.interactive(), in: Circle())
         } else {
-            shape.fill(.regularMaterial)
+            lensMaterial
         }
         #else
-        shape.fill(.regularMaterial)
+        lensMaterial
         #endif
+    }
+
+    private var lensMaterial: some View {
+        Circle()
+            .fill(.thinMaterial)
+            .overlay(Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 0.8))
+            .shadow(color: Color.black.opacity(0.08), radius: 6, y: 2)
     }
 
     private func itemButton(_ item: MainTab) -> some View {

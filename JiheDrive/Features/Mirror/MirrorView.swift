@@ -28,8 +28,10 @@ struct MirrorView: View {
     @ObservedObject var debugMode = DebugModeStore.shared
     /// 投屏时返回后台自动画中画（CarPlay 设置里可开关）
     @State var autoPiPOnBackground = CPDisplayConfig.autoPiPOnBackground
-    /// 分辨率/帧率/图标大小属「重启 CarPlay 生效」参数：改动后亮出提示，关弹窗复位
+    /// 主屏图标大小要重启 CarPlay 才生效
     @State var displayNeedsRestart = false
+    @State var carPlayAppearance = CPDisplayConfig.appearance
+    @State var carPlayIconSize = CPDisplayConfig.iconSize
     @State private var exitButtonVisible = true
     @State private var exitFadeTask: Task<Void, Never>?
     @State private var showVehicleInfo = false
