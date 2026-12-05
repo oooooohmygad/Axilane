@@ -138,6 +138,18 @@ enum CommunityTask {
         return TaskPost(postId: postId, articleId: deleteID(item) ?? postId)
     }
 
+    /// 发帖响应 data 解析（对齐小程序 postIdOf(firstArticle(create.data))）：
+    /// 数组取第一条，单对象直接用
+    private static func taskPost(fromAny data: Any?) -> TaskPost? {
+        if let arr = data as? [[String: Any]] {
+            return arr.first.flatMap { taskPost(from: $0) }
+        }
+        if let map = data as? [String: Any] {
+            return taskPost(from: map)
+        }
+        return nil
+    }
+
     static func run(userId: String) async -> Result {
         await lock.run {
             await runLocked(userId: userId)
@@ -184,7 +196,7 @@ enum CommunityTask {
                 }
                 // 发帖响应 data 里就带帖子 ID（参考小程序 postIdOf(create.data) 实锤），
                 // 「我的文章」列表有索引延迟，只在响应拿不到 ID 时才轮询列表
-                if let data = create["data"] as? [String: Any], let created = taskPost(from: data) {
+                if let created = taskPost(fromAny: create["data"]) {
                     task = created
                 } else {
                     task = await waitForTaskPost(userId: userId)
@@ -223,28 +235,60 @@ enum CommunityTask {
 
     // MARK: - 帖子定位
 
-    /// 「我的文章」里今天发的、内容匹配任务文案的帖子（删帖目标只认它）
+    /// 帖子正文文本：字段名按小程序实锤 postcontent 优先
+    private static func postText(_ item: [String: Any]) -> String {
+        "\(item["postcontent"] ?? item["content"] ?? item["postContent"] ?? "")"
+    }
+
+    /// 「我的文章」里定位今天的任务帖（删帖目标只认它），两级匹配：
+    /// - 严格：createDate 是今天 + 内容含任务文案；
+    /// - 宽松（参考小程序 postIdOf：mineArticles 列表第一条直接取 ID，不看日期）：
+    ///   列表里第一条内容含任务文案的也认——服务端日期字段名/格式没实锤过，
+    ///   旧版只认日期导致查帖永远落空、点赞/分享/删帖整链没跑（实测「只能完成发帖」）。
+    /// 内容仍必须匹配任务文案，不会碰用户手动发的其他帖子。
     static func findTaskPost(userId: String) async -> TaskPost? {
         guard let res = try? await ZeehoClient.shared.get(
             "\(base)/community/mineArticleInfo",
             query: ["userId": userId, "page": "1", "pageSize": "10"]
         ) else { return nil }
-        for item in articleList(res["data"]) {
+        let items = articleList(res["data"])
+        for item in items {
             let when = "\(item["createDate"] ?? item["createTime"] ?? item["updateDate"] ?? "")"
             guard dayKey(when) == todayKey() else { continue }
-            let text = "\(item["postcontent"] ?? item["content"] ?? item["postContent"] ?? "")"
-            guard text.contains(postContent) else { continue }
+            guard postText(item).contains(postContent) else { continue }
+            return taskPost(from: item)
+        }
+        // 宽松回落：日期字段对不上时，内容含任务文案的也认（列表默认按时间倒序，第一条就是刚发的）
+        for item in items {
+            guard postText(item).contains(postContent) else { continue }
             return taskPost(from: item)
         }
         return nil
     }
 
-    /// 发帖后列表索引有延迟：500ms/1s/2s 三次重查
+    /// 社区动态兜底（参考小程序 feed + ownPostId）：
+    /// 我的动态里拿不到 ID 时，从 feed 按 userId + 内容文案找自己的帖子。
+    private static func feedTaskPost(userId: String) async -> TaskPost? {
+        guard let res = try? await ZeehoClient.shared.get(
+            "\(base)/community/qbTzInfoNewV2",
+            query: ["page": "1", "pageSize": "20", "postModule": "2", "slidingType": "1"]
+        ) else { return nil }
+        for item in articleList(res["data"]) {
+            let uid = "\(item["userId"] ?? item["createBy"] ?? item["uid"] ?? "")"
+            guard uid == userId else { continue }
+            guard postText(item).contains(postContent) else { continue }
+            return taskPost(from: item)
+        }
+        return nil
+    }
+
+    /// 发帖后列表索引有延迟：500ms/1s/2s 三次重查（我的动态 → 社区动态两级都试）
     private static func waitForTaskPost(userId: String) async -> TaskPost? {
         let delays: [UInt64] = [500_000_000, 1_000_000_000, 2_000_000_000]
         for delay in delays {
             try? await Task.sleep(nanoseconds: delay)
             if let post = await findTaskPost(userId: userId) { return post }
+            if let post = await feedTaskPost(userId: userId) { return post }
         }
         return nil
     }
@@ -329,10 +373,15 @@ enum CommunityTask {
         return false
     }
 
+    /// 列表解析对齐小程序 asList/firstArticle：data 可能是数组、{list}/{records}/{rows}/{result}
+    /// 包一层，甚至只有一条记录时直接回单个帖子对象（小程序 firstArticle 的兜底行为）
     private static func articleList(_ data: Any?) -> [[String: Any]] {
         if let arr = data as? [[String: Any]] { return arr }
         if let map = data as? [String: Any] {
-            return (map["list"] as? [[String: Any]]) ?? (map["records"] as? [[String: Any]]) ?? []
+            for key in ["list", "records", "rows", "data", "result"] {
+                if let arr = map[key] as? [[String: Any]] { return arr }
+            }
+            if postID(map) != nil { return [map] }  // 单对象兜底：能取到 ID 就当一条记录
         }
         return []
     }

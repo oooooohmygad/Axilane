@@ -76,18 +76,22 @@ struct LampDetailView: View {
         withEchoSync(
             ScrollView(showsIndicators: true) {
                 VStack(spacing: 10) {
-                    heroCard
-                    if store.authStatusText != nil || store.unconfirmedHint != nil {
-                        lampHintBanner
+                    if settling {
+                        lampSkeleton
+                    } else {
+                        heroCard
+                        if store.authStatusText != nil || store.unconfirmedHint != nil {
+                            lampHintBanner
+                        }
+                        groupCard
+                        colorCard
+                            .disabled(!canControl)
+                        levelsCard
+                            .disabled(!canControl)
+                        modeCard
+                            .disabled(!canControl)
+                        commandStatusBar
                     }
-                    groupCard
-                    colorCard
-                        .disabled(!canControl)
-                    levelsCard
-                        .disabled(!canControl)
-                    modeCard
-                        .disabled(!canControl)
-                    commandStatusBar
                 }
                 .padding(.horizontal, 14)
                 .padding(.top, 8)
@@ -128,12 +132,6 @@ struct LampDetailView: View {
             }
             .sheet(isPresented: $showDiagnostics) { diagnosticsSheet }
             .sheet(isPresented: $showGroupPicker) { groupPickerSheet }
-            .overlay {
-                if settling {
-                    settleCover
-                        .transition(.opacity)
-                }
-            }
             .overlay(alignment: .bottom) {
                 if let toast, !settling {
                     ToastView(text: toast)
@@ -238,26 +236,31 @@ struct LampDetailView: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 
-    // MARK: - 就绪门控：整页等待，不插在内容顶部
+    // MARK: - 就绪前骨架：不显示顶部状态卡
 
-    private var settleCover: some View {
-        ZStack {
-            Theme.groupedBackground
-            VStack(spacing: 16) {
-                ProgressView()
-                    .controlSize(.large)
-                Text("正在等待灯具就绪")
-                    .font(.system(size: 17, weight: .semibold))
-                    .foregroundStyle(Theme.label)
-                Text("连接后约需 3.5 秒握手\n期间下发指令会被忽略，就绪后自动开放调节")
-                    .font(.system(size: 13))
-                    .foregroundStyle(Theme.secondary)
-                    .multilineTextAlignment(.center)
-                    .fixedSize(horizontal: false, vertical: true)
+    private var lampSkeleton: some View {
+        VStack(spacing: 10) {
+            skeletonCard(height: 210) {
+                SkeletonBar(height: 160, radius: 16)
             }
-            .padding(.horizontal, 32)
+            skeletonCard(height: 92) {
+                SkeletonBar(height: 28, radius: 14)
+            }
+            skeletonCard(height: 240) {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 8), count: 3), spacing: 8) {
+                    ForEach(0..<6, id: \.self) { _ in
+                        SkeletonBar(height: 64, radius: 12)
+                    }
+                }
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+
+    private func skeletonCard<Content: View>(height: CGFloat, @ViewBuilder content: () -> Content) -> some View {
+        content()
+            .frame(maxWidth: .infinity, minHeight: height, alignment: .topLeading)
+            .padding(14)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 
     // MARK: - 多灯同步群控卡

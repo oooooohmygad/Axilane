@@ -2,7 +2,7 @@ import SwiftUI
 
 /// 保护板详情页：保护板 / zx 计量 / 蓝宝计量 三种设备共用同一套版式。
 /// 数据由 `BatteryPanelData` 归一（见 BatteryPanelData.swift），页面只负责呈现。
-/// 计量模块独有的参数与操作收进右上角「更多」弹窗，主页保持和保护板一致的骨架。
+/// 连接、电池状态、轮询和日志在右上角设置里。
 struct BMSDetailView: View {
     @EnvironmentObject private var ble: DeviceBLEManager
     var source: BatterySource = .bms
@@ -12,9 +12,8 @@ struct BMSDetailView: View {
     @ObservedObject private var blueStore = BlueBabeMeterStore.shared
     @ObservedObject private var dlStore = DLMeterStore.shared
 
-    @State private var showDiagnostics = false
     @State private var showSettings = false
-    @State private var showMore = false
+    @ObservedObject private var debugMode = DebugModeStore.shared
     @State private var peakDiff: Double = 0
     @State private var copyToast = false
 
@@ -46,18 +45,7 @@ struct BMSDetailView: View {
         .onChange(of: panel.voltageDiff) { _, diff in
             if connected, diff > peakDiff { peakDiff = diff }
         }
-        .sheet(isPresented: $showDiagnostics) { diagnosticsSheet }
         .sheet(isPresented: $showSettings) { settingsSheet }
-        .sheet(isPresented: $showMore) {
-            moreSheet
-        }
-        .onChange(of: showMore) { _, presented in
-            // 弹窗里的「详细参数」页有自己的 attach/deactivate，关掉后要把本页的链路接回来。
-            // 等一拍再挂：子页的 onDisappear 是先于这里触发的，立刻接回会被它的 deactivate 冲掉。
-            if !presented {
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { activate() }
-            }
-        }
     }
 
     // MARK: - 生命周期（按数据源挂对应 Store）
@@ -133,20 +121,10 @@ struct BMSDetailView: View {
             Button { togglePolling() } label: {
                 Image(systemName: isPolling ? "pause.circle" : "play.circle")
             }
-            Button { showDiagnostics = true } label: {
-                Image(systemName: "waveform.path.ecg")
+            Button { showSettings = true } label: {
+                Image(systemName: "gearshape")
             }
-            .accessibilityLabel("诊断")
-            Button {
-                if source.isMeter {
-                    showMore = true
-                } else {
-                    showSettings = true
-                }
-            } label: {
-                Image(systemName: source.isMeter ? "ellipsis.circle" : "gearshape")
-            }
-            .accessibilityLabel(source.isMeter ? "更多" : "设置")
+            .accessibilityLabel("设置")
         }
     }
 
@@ -418,50 +396,27 @@ struct BMSDetailView: View {
         }
     }
 
-    // MARK: - 状态信息（诊断弹窗）
-
-    private var statusCard: some View {
-        let flowTint: Color = {
-            guard connected else { return Theme.secondary }
-            switch panel.flowLabel {
-            case "充电中": return Theme.green
-            case "放电中": return Color(hex: 0x0EA5E9)
-            case "均衡中": return Theme.orange
-            default: return Theme.label
-            }
-        }()
-        return AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
-                Text("状态信息")
-                    .font(.system(size: 15, weight: .bold))
-                    .foregroundStyle(Theme.label)
-                LazyVGrid(
-                    columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                    spacing: 8
-                ) {
-                    StatusTile(icon: "bolt.fill", title: "电池状态",
-                               value: connected ? panel.flowLabel : "未连接",
-                               valueColor: flowTint)
-                    StatusTile(icon: "battery.100.fill", title: "电池类型", value: panel.typeLabel)
-                    StatusTile(icon: "square.grid.2x2.fill", title: "电芯串数",
-                               value: connected ? "\(panel.cellCount) 串" : "--")
-                    StatusTile(icon: "heart.fill", title: "SOH",
-                               value: connected ? "\(panel.soh)%" : "--",
-                               valueColor: !connected || panel.soh <= 0 ? Theme.label : (panel.soh >= 80 ? Theme.green : Theme.orange))
-                    StatusTile(icon: "clock.fill", title: "运行时间",
-                               value: connected ? runningTimeText(panel.runningTime) : "--")
-                    StatusTile(icon: "arrow.down.circle.fill", title: "放电 MOS",
-                               value: panel.dischargeMOS ? "开" : "关",
-                               valueColor: panel.dischargeMOS ? Theme.green : Theme.tertiary)
-                    StatusTile(icon: "arrow.up.circle.fill", title: "充电 MOS",
-                               value: panel.chargeMOS ? "开" : "关",
-                               valueColor: panel.chargeMOS ? Theme.green : Theme.tertiary)
-                    StatusTile(icon: "arrow.left.arrow.right", title: "均衡",
-                               value: panel.balancing ? "均衡中" : "关闭",
-                               valueColor: panel.balancing ? Theme.orange : Theme.tertiary)
-                }
-            }
+    private var flowTint: Color {
+        guard connected else { return Theme.secondary }
+        switch panel.flowLabel {
+        case "充电中": return Theme.green
+        case "放电中": return Color(hex: 0x0EA5E9)
+        case "均衡中": return Theme.orange
+        default: return Theme.label
         }
+    }
+
+    private var batteryRows: [(String, String, Color)] {
+        [
+            ("电池状态", connected ? panel.flowLabel : "未连接", flowTint),
+            ("电池类型", panel.typeLabel, Theme.label),
+            ("电芯串数", connected ? "\(panel.cellCount) 串" : "--", Theme.label),
+            ("SOH", connected ? "\(panel.soh)%" : "--", !connected || panel.soh <= 0 ? Theme.label : (panel.soh >= 80 ? Theme.green : Theme.orange)),
+            ("运行时间", connected ? runningTimeText(panel.runningTime) : "--", Theme.label),
+            ("放电 MOS", panel.dischargeMOS ? "开" : "关", panel.dischargeMOS ? Theme.green : Theme.tertiary),
+            ("充电 MOS", panel.chargeMOS ? "开" : "关", panel.chargeMOS ? Theme.green : Theme.tertiary),
+            ("均衡", panel.balancing ? "均衡中" : "关闭", panel.balancing ? Theme.orange : Theme.tertiary),
+        ]
     }
 
     private func runningTimeText(_ seconds: UInt32) -> String {
@@ -569,87 +524,37 @@ struct BMSDetailView: View {
         )
     }
 
-    // MARK: - 诊断弹窗（带复制）
-
-    private var diagnosticsSheet: some View {
-        NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
-                    if connected { statusCard }
-
-                    AppleCard(padding: 14) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            ConnectionBannerTile(
-                                connected: connected,
-                                deviceName: ble.connectedDevice(for: source.kind)?.displayName ?? ""
-                            )
-                            LazyVGrid(
-                                columns: [GridItem(.flexible(), spacing: 8), GridItem(.flexible(), spacing: 8)],
-                                spacing: 8
-                            ) {
-                                StatusTile(icon: "puzzlepiece.fill", title: "协议",
-                                           value: source.isMeter ? source.cardTitle : bmsStore.brand.title)
-                                StatusTile(icon: "timer", title: "轮询",
-                                           value: isPolling ? "进行中" : "已暂停",
-                                           valueColor: isPolling ? Theme.green : Theme.secondary)
-                                if !source.isMeter {
-                                    StatusTile(icon: "timer", title: "轮询间隔",
-                                               value: String(format: "%.1f 秒", bmsStore.pollInterval))
-                                }
-                            }
-                        }
-                    }
-
-                    LogPanel(title: "通信日志", logs: logs)
-
-                    Button {
-                        copyToPasteboard(logs.joined(separator: "\n"), fallback: "暂无日志")
-                    } label: {
-                        Label("复制通信日志", systemImage: "doc.on.doc")
-                            .font(.system(size: 14, weight: .semibold))
-                            .frame(maxWidth: .infinity)
-                            .frame(height: 42)
-                            .foregroundStyle(Theme.brand)
-                            .background(Theme.brand.opacity(0.1), in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
-
-                    if !panel.rawHex.isEmpty {
-                        AppleCard(padding: 14) {
-                            VStack(alignment: .leading, spacing: 8) {
-                                Text("原始数据")
-                                    .font(Theme.headline)
-                                    .foregroundStyle(Theme.label)
-                                Text(panel.rawHex)
-                                    .font(.system(size: 11, design: .monospaced))
-                                    .foregroundStyle(Theme.secondary)
-                                    .frame(maxWidth: .infinity, alignment: .leading)
-                            }
-                        }
-                    }
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
+    private func settingsGroup<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.secondary)
+                .padding(.leading, 4)
+            VStack(spacing: 0) {
+                content()
             }
-            .background(Theme.groupedBackground)
-            .navigationTitle("诊断")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("完成") { showDiagnostics = false } }
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+        }
+    }
+
+    private func settingsRow(_ title: String, _ value: String, tint: Color = Theme.label, showsDivider: Bool = true) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 12) {
+                Text(title)
+                    .font(.system(size: 16))
+                    .foregroundStyle(Theme.label)
+                Spacer(minLength: 12)
+                Text(value)
+                    .font(.system(size: 16))
+                    .foregroundStyle(tint)
+                    .multilineTextAlignment(.trailing)
+                    .lineLimit(2)
             }
-            .overlay(alignment: .bottom) {
-                if copyToast {
-                    Text("已复制到剪贴板")
-                        .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .padding(.horizontal, 16)
-                        .padding(.vertical, 9)
-                        .background(Theme.label.opacity(0.85), in: Capsule())
-                        .padding(.bottom, 24)
-                        .transition(.move(edge: .bottom).combined(with: .opacity))
-                }
+            .padding(.horizontal, 16)
+            .padding(.vertical, 13)
+            if showsDivider {
+                HairLine(inset: 16)
             }
-            .animation(.easeOut(duration: 0.2), value: copyToast)
         }
     }
 
@@ -658,74 +563,6 @@ struct BMSDetailView: View {
         copyToast = true
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.4) {
             copyToast = false
-        }
-    }
-
-    // MARK: - 「更多」弹窗（计量模块：参数 + 专属操作入口）
-
-    private var moreSheet: some View {
-        let extras = panel.extras
-        return NavigationStack {
-            ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
-                    AppleCard(padding: 14) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("模块参数")
-                                .font(Theme.headline)
-                                .foregroundStyle(Theme.label)
-                            ForEach(extras.indices, id: \.self) { index in
-                                HStack(alignment: .top, spacing: 10) {
-                                    Text(extras[index].0)
-                                        .font(.system(size: 13))
-                                        .foregroundStyle(Theme.secondary)
-                                    Spacer(minLength: 8)
-                                    Text(extras[index].1)
-                                        .font(.system(size: 13, weight: .semibold))
-                                        .foregroundStyle(Theme.label)
-                                        .multilineTextAlignment(.trailing)
-                                }
-                            }
-                            if extras.isEmpty {
-                                Text(connected ? "等待模块上报参数…" : "连接模块后显示参数")
-                                    .font(Theme.caption)
-                                    .foregroundStyle(Theme.tertiary)
-                            }
-                        }
-                    }
-
-                    NavigationLink {
-                        meterDetailDestination
-                    } label: {
-                        HStack(spacing: 10) {
-                            Image(systemName: "square.stack.3d.up.fill")
-                                .foregroundStyle(Theme.brand)
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text("计量模块详细参数与操作")
-                                    .font(.system(size: 14, weight: .semibold))
-                                    .foregroundStyle(Theme.label)
-                                Text(source == .dlMeter ? "握手进度和通信记录" : "校准、清零、能量记录、原始表数据")
-                                    .font(.system(size: 11))
-                                    .foregroundStyle(Theme.secondary)
-                            }
-                            Spacer()
-                            Image(systemName: "chevron.right")
-                                .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(Theme.tertiary)
-                        }
-                        .padding(14)
-                        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
-                }
-                .padding(.horizontal, 20)
-                .padding(.vertical, 12)
-            }
-            .background(Theme.groupedBackground)
-            .navigationTitle("更多")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button("完成") { showMore = false } }
-            }
         }
     }
 
@@ -739,42 +576,133 @@ struct BMSDetailView: View {
         }
     }
 
-    // MARK: - 设置弹窗（保护板：轮询间隔）
+    // MARK: - 设置（连接、电池状态、轮询、日志）
 
     private var settingsSheet: some View {
-        NavigationStack {
+        let deviceName = ble.connectedDevice(for: source.kind)?.displayName ?? "未连接"
+        let extras = panel.extras
+        return NavigationStack {
             ScrollView(showsIndicators: false) {
-                VStack(alignment: .leading, spacing: 14) {
-                    AppleCard(padding: 14) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("轮询间隔")
-                                .font(Theme.headline)
-                                .foregroundStyle(Theme.label)
-                            Picker("轮询间隔", selection: $bmsStore.pollInterval) {
-                                Text("0.5 秒").tag(TimeInterval(0.5))
-                                Text("1 秒").tag(TimeInterval(1))
-                                Text("2 秒").tag(TimeInterval(2))
-                                Text("3 秒").tag(TimeInterval(3))
-                                Text("5 秒").tag(TimeInterval(5))
+                VStack(alignment: .leading, spacing: 18) {
+                    if !source.isMeter {
+                        settingsGroup("轮询") {
+                            VStack(alignment: .leading, spacing: 10) {
+                                Picker("轮询间隔", selection: $bmsStore.pollInterval) {
+                                    Text("0.5 秒").tag(TimeInterval(0.5))
+                                    Text("1 秒").tag(TimeInterval(1))
+                                    Text("2 秒").tag(TimeInterval(2))
+                                    Text("3 秒").tag(TimeInterval(3))
+                                    Text("5 秒").tag(TimeInterval(5))
+                                }
+                                .pickerStyle(.segmented)
+                                Text("间隔越小数据越实时，耗电也越快。改完立即生效。")
+                                    .font(Theme.caption)
+                                    .foregroundStyle(Theme.tertiary)
+                                    .fixedSize(horizontal: false, vertical: true)
                             }
-                            .pickerStyle(.segmented)
-                            Text("间隔越小数据越实时，耗电也越快。改完立即生效，下次进入详情页沿用。")
-                                .font(Theme.caption)
-                                .foregroundStyle(Theme.tertiary)
-                                .fixedSize(horizontal: false, vertical: true)
+                            .padding(16)
                         }
                     }
 
+                    settingsGroup("连接") {
+                        settingsRow("设备", deviceName)
+                        settingsRow("状态", connected ? "已连接" : "未连接", tint: connected ? Theme.green : Theme.secondary)
+                        settingsRow("协议", source.isMeter ? source.cardTitle : bmsStore.brand.title)
+                        settingsRow("轮询", isPolling ? "进行中" : "已暂停", tint: isPolling ? Theme.green : Theme.secondary, showsDivider: false)
+                    }
+
+                    if source.isMeter {
+                        settingsGroup("模块参数") {
+                            if extras.isEmpty {
+                                Text(connected ? "等待模块上报参数…" : "连接模块后显示参数")
+                                    .font(Theme.caption)
+                                    .foregroundStyle(Theme.tertiary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                    .padding(16)
+                            } else {
+                                ForEach(extras.indices, id: \.self) { index in
+                                    settingsRow(extras[index].0, extras[index].1, showsDivider: index < extras.count - 1)
+                                }
+                            }
+                        }
+                        NavigationLink {
+                            meterDetailDestination
+                        } label: {
+                            HStack {
+                                Text(source == .dlMeter ? "握手与通信记录" : "校准与能量记录")
+                                    .font(.system(size: 16))
+                                    .foregroundStyle(Theme.label)
+                                Spacer()
+                                Image(systemName: "chevron.right")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.tertiary)
+                            }
+                            .padding(.horizontal, 16)
+                            .padding(.vertical, 14)
+                            .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+                        }
+                        .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
+                    }
+
+                    settingsGroup("电池") {
+                        ForEach(batteryRows.indices, id: \.self) { index in
+                            let row = batteryRows[index]
+                            settingsRow(row.0, row.1, tint: row.2, showsDivider: index < batteryRows.count - 1)
+                        }
+                    }
+
+                    if debugMode.isEnabled {
+                        settingsGroup("通信日志") {
+                            VStack(alignment: .leading, spacing: 10) {
+                                if logs.isEmpty {
+                                    Text("暂无记录")
+                                        .font(Theme.caption)
+                                        .foregroundStyle(Theme.tertiary)
+                                } else {
+                                    ForEach(logs.suffix(20).indices, id: \.self) { index in
+                                        Text(logs[index])
+                                            .font(.system(size: 11, design: .monospaced))
+                                            .foregroundStyle(Theme.secondary)
+                                            .frame(maxWidth: .infinity, alignment: .leading)
+                                    }
+                                }
+                                Button {
+                                    copyToPasteboard(logs.joined(separator: "\n"), fallback: "暂无日志")
+                                } label: {
+                                    Text("复制日志")
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(Theme.brand)
+                                }
+                                .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
+                            }
+                            .padding(16)
+                        }
+                    }
                 }
-                .padding(.horizontal, 20)
+                .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
             .background(Theme.groupedBackground)
-            .navigationTitle("保护板设置")
+            .onAppear {
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { activate() }
+            }
+            .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) { Button("完成") { showSettings = false } }
             }
+            .overlay(alignment: .bottom) {
+                if copyToast {
+                    Text("已复制到剪贴板")
+                        .font(.system(size: 13, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .padding(.horizontal, 16)
+                        .padding(.vertical, 9)
+                        .background(Theme.label.opacity(0.85), in: Capsule())
+                        .padding(.bottom, 24)
+                }
+            }
+            .animation(.easeOut(duration: 0.2), value: copyToast)
         }
     }
 }

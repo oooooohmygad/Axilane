@@ -40,7 +40,7 @@ struct MainTabView: View {
     @State private var settingsUnloadTask: Task<Void, Never>?
 
     var body: some View {
-        systemTabView
+        root
             .environment(\.activeMainTab, tab)
             .onPreferenceChange(DeviceDetailActiveKey.self) { detailActive = $0 }
             .sensoryFeedback(.selection, trigger: tab)
@@ -62,20 +62,42 @@ struct MainTabView: View {
             }
     }
 
-    /// 系统 TabView：iOS 26 起自带 Liquid Glass 液态滑动玻璃胶囊（Motexa 同款效果），
-    /// 选中玻璃在项与项之间液态流过去、落位切换；iOS 26 以下退化为系统普通 tab。
-    /// minimizeBehavior(.never)：滚动时 tab 栏不缩小，与悬浮胶囊布局保持一致。
+    /// 双轨：iOS 26+ 走系统 TabView（Liquid Glass 液态滑动玻璃，Motexa 同款）；
+    /// iOS 17~25 走自绘玻璃胶囊 LiquidTabBar（滑动拉伸效果，系统在老版本没有玻璃能力）。
     @ViewBuilder
-    private var systemTabView: some View {
+    private var root: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            tabView.tabBarMinimizeBehavior(.never)
+            systemTabView.tabBarMinimizeBehavior(.never)
         } else {
-            tabView
+            legacyRoot
         }
         #else
-        tabView
+        legacyRoot
         #endif
+    }
+
+    /// 老系统（iOS 17~25）：四页常驻 + 自绘悬浮玻璃胶囊。
+    /// detailActive 只在「当前 tab 是设备页」时才隐藏自绘 tab 栏——
+    /// preference 是全局的，若不限定 tab 会把设备详情态连坐到其他页（b361 实机教训）。
+    private var legacyRoot: some View {
+        ZStack(alignment: .bottom) {
+            Theme.groupedBackground.ignoresSafeArea()
+
+            ZStack {
+                ForEach(MainTab.allCases) { item in
+                    pageHost(item)
+                        .opacity(item == tab ? 1 : 0)
+                        .allowsHitTesting(item == tab)
+                        .accessibilityHidden(item != tab)
+                }
+            }
+            .animation(nil, value: tab)
+
+            if !(detailActive && tab == .device) {
+                LiquidTabBar(tab: tab) { tab = $0 }
+            }
+        }
     }
 
     private var tabView: some View {
@@ -83,7 +105,11 @@ struct MainTabView: View {
             pageHost(.vehicle)
                 .tabItem { Label(MainTab.vehicle.title, systemImage: MainTab.vehicle.icon) }
                 .tag(MainTab.vehicle)
+            // 设备详情推入时隐藏系统 tab 栏，把边缘手势还给系统返回。
+            // 只挂设备 tab（detailActive 的唯一来源）：其他三页不声明，
+            // 避免「详情页直接切 tab → preference 卡 true → 全部页 tab 栏消失」。
             pageHost(.device)
+                .toolbar(detailActive ? .hidden : .visible, for: .tabBar)
                 .tabItem { Label(MainTab.device.title, systemImage: MainTab.device.icon) }
                 .tag(MainTab.device)
             pageHost(.mirror)
@@ -113,8 +139,6 @@ struct MainTabView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.groupedBackground)
-        // 设备详情推入时隐藏系统 tab 栏，把边缘手势还给系统返回
-        .toolbar(detailActive ? .hidden : .visible, for: .tabBar)
     }
 
     /// 车辆页顶部是深色主视觉铺到状态栏，图标文字要白色才看得清；
@@ -129,6 +153,128 @@ struct DeviceDetailActiveKey: PreferenceKey {
     static var defaultValue: Bool = false
     static func reduce(value: inout Bool, nextValue: () -> Bool) {
         value = value || nextValue()
+    }
+}
+
+/// 老系统（iOS 17~25）底部 Tab：悬浮玻璃胶囊，高亮块在项与项之间滑动。
+/// 只用 iOS 17 可用 API（材质/阴影），玻璃效果非液态融合（那是 iOS 26 系统能力）。
+private struct LiquidTabBar: View {
+    let tab: MainTab
+    let onSelect: (MainTab) -> Void
+
+    /// 滑动玻璃：切换途中沿运动方向拉伸，落位收缩。
+    @State private var stretchTravel: CGFloat = 0
+    @State private var stretchPhase: CGFloat = 1
+
+    /// 玻璃块滑过去再停住。
+    private var slide: Animation {
+        .spring(response: 0.34, dampingFraction: 0.86)
+    }
+
+    private var selectedIndex: Int {
+        MainTab.allCases.firstIndex(of: tab) ?? 0
+    }
+
+    var body: some View {
+        tabRow
+            .padding(4)
+            .background(Capsule(style: .continuous).fill(.ultraThinMaterial))
+            .padding(.bottom, 8)
+    }
+
+    private var tabRow: some View {
+        HStack(spacing: 0) {
+            ForEach(MainTab.allCases) { item in
+                itemButton(item)
+            }
+        }
+        .background(alignment: .leading) {
+            selectionLens
+                .frame(width: Self.slot - 8, height: Self.rowHeight - 4)
+                .modifier(FluidGlassStretch(travel: stretchTravel, phase: stretchPhase))
+                .offset(x: CGFloat(selectedIndex) * Self.slot + 4)
+                .animation(slide, value: selectedIndex)
+        }
+        .onChange(of: tab) { old, new in
+            guard old != new else { return }
+            let oldIdx = MainTab.allCases.firstIndex(of: old) ?? 0
+            let newIdx = MainTab.allCases.firstIndex(of: new) ?? 0
+            stretchTravel = CGFloat(newIdx - oldIdx) * Self.slot
+            stretchPhase = 0
+            withAnimation(slide) { stretchPhase = 1 }
+        }
+    }
+
+    /// 高亮块上下左右各留缝：宽度 slot-8、高 rowHeight-4。
+    /// 注意 .background(alignment: .leading) 已含垂直居中，offset 不需要再补 y。
+    private static let slot: CGFloat = 82
+    private static let rowHeight: CGFloat = 50
+
+    private var selectionLens: some View {
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
+            .fill(.thinMaterial)
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.85), lineWidth: 0.8)
+            )
+            .shadow(color: Color.black.opacity(0.08), radius: 6, y: 2)
+    }
+
+    private func itemButton(_ item: MainTab) -> some View {
+        let selected = tab == item
+        return Button {
+            onSelect(item)
+        } label: {
+            tabLabel(item, selected: selected)
+        }
+        .buttonStyle(.plain)
+        .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
+        .accessibilityLabel(item.title)
+    }
+
+    private func tabLabel(_ item: MainTab, selected: Bool) -> some View {
+        VStack(spacing: 2) {
+            Image(systemName: item.icon)
+                .font(.system(size: 17, weight: .semibold))
+                .symbolRenderingMode(.monochrome)
+            Text(item.title)
+                .font(.system(size: 10, weight: .semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(selected ? Color.primary : Color.secondary)
+        .frame(width: Self.slot, height: Self.rowHeight)
+        .contentShape(Rectangle())
+    }
+}
+
+/// 滑动玻璃效果：高亮玻璃在移动途中沿运动方向拉伸、落位收缩（Apple Fluid Slider 同款思路）。
+/// - travel：本次切换的位移（像素，带方向，只用于判断拉伸朝向，不参与位置）
+/// - phase：0→1 动画进度，sin(phase·π) 使拉伸在途中最大、两端归零
+private struct FluidGlassStretch: GeometryEffect {
+    var travel: CGFloat
+    var phase: CGFloat
+
+    var animatableData: AnimatablePair<CGFloat, CGFloat> {
+        get { AnimatablePair(travel, phase) }
+        set {
+            travel = newValue.first
+            phase = newValue.second
+        }
+    }
+
+    func effectValue(size: CGSize) -> ProjectionTransform {
+        let stretch = sin(phase * .pi)
+        guard stretch > 0.001 else { return ProjectionTransform(.identity) }
+        let dir: CGFloat = travel >= 0 ? 1 : -1
+        let grow = 0.16 * stretch          // 途中最大水平拉伸 16%
+        let shrink = 0.05 * stretch        // 纵向轻微收缩增强“液体”挤压感
+        // 围绕 view 中心缩放（scale 默认锚在左上原点，需先平移中心再还原）
+        var t = CGAffineTransform(translationX: size.width / 2, y: size.height / 2)
+        t = t.scaledBy(x: 1 + grow, y: 1 - shrink)
+        t = t.translatedBy(x: -size.width / 2, y: -size.height / 2)
+        // 朝移动方向半步偏移：前缘伸出多、后缘伸出少，像玻璃被“甩”过去
+        t = t.translatedBy(x: dir * size.width * grow * 0.5, y: 0)
+        return ProjectionTransform(t)
     }
 }
 

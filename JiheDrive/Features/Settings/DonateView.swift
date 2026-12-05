@@ -31,7 +31,7 @@ struct DonateEntryCard: View {
                     Text("请开发者喝杯咖啡")
                         .font(.system(size: 17))
                         .foregroundStyle(Theme.label)
-                    Text("多少随意，都是心意")
+                    Text("施舍作者，加加油~")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.secondary)
                 }
@@ -132,7 +132,7 @@ struct DonateView: View {
     // MARK: 支持标语（头卡下方一句话）
 
     private var supportSlogan: some View {
-        Text("这个 App 由一个人在业余时间维护。如果它帮到了你，可以请作者喝杯咖啡——不请也完全没关系。")
+        Text("如果它帮到了你，觉得效果不错，自愿打赏 请作者喝杯咖啡吧。")
             .font(.system(size: 12.5))
             .foregroundStyle(Theme.secondary)
             .fixedSize(horizontal: false, vertical: true)

@@ -232,9 +232,16 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         return .connected
     }
 
+    func clearLogs() {
+        mutatePublished { self.logs = [] }
+    }
+
     func log(_ text: String) {
-        // 调试模式关闭时不产生任何日志（内存/磁盘都不写），零格式化开销
-        guard DebugModeStore.isLoggingEnabled else { return }
+        // 调试模式关闭时不产生任何日志，并把关掉之前留下的记录清掉
+        guard DebugModeStore.isLoggingEnabled else {
+            if !logs.isEmpty { clearLogs() }
+            return
+        }
         let stamp = DateFormatter.localizedString(from: Date(), dateStyle: .none, timeStyle: .medium)
         let line = "\(stamp) \(text)"
         // @Published 必须回主线程，否则与 SwiftUI AttributeGraph 交叉等锁会卡死
@@ -759,10 +766,16 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             // 记录仪是 WiFi 设备，不会经蓝牙扫描连上；仅补穷举分支
             preferredNotify = "FFE1"
         }
-        guard let notify = session.characteristics[preferredNotify]
-                ?? session.characteristics.values.first(where: { $0.properties.contains(.notify) }) else {
+        // 优先 UUID 必须真能通知。达锂的 FFE1 经常只可写，硬订阅会得到
+        // “The request is not supported.”
+        let canNotify: (CBCharacteristic) -> Bool = {
+            $0.properties.contains(.notify) || $0.properties.contains(.indicate)
+        }
+        let preferredChar = session.characteristics[preferredNotify]
+        guard let notify = (preferredChar.flatMap { canNotify($0) ? $0 : nil })
+                ?? session.characteristics.values.first(where: canNotify) else {
             failConnect(session, DeviceBLEError.characteristicMissing)
-            log("特征不匹配：需要 \(preferredNotify)")
+            log("特征不匹配：需要可通知的特征（优先 \(preferredNotify)）")
             return
         }
         session.activeNotify = notify

@@ -13,6 +13,7 @@ struct DeviceTabView: View {
     @StateObject private var dianjingStore = DianjingStore()
     @StateObject private var lampStore = LampStore()
     @ObservedObject private var dashcamStore = DashcamStore.shared
+    @ObservedObject private var debugMode = DebugModeStore.shared
     @ObservedObject private var blueBabeStore = BlueBabeMeterStore.shared
     @ObservedObject private var zxStore = ZxMeterStore.shared
     @ObservedObject private var dlStore = DLMeterStore.shared
@@ -21,6 +22,9 @@ struct DeviceTabView: View {
     @State private var showBLELogs = false
     @State private var showClearAllConfirm = false
     @State private var showDeviceSettings = false
+    /// Ride 智控云盒：开启后展示设备号，录入接口尚未开放
+    @AppStorage("device.rideCloudBox.enabled") private var rideCloudBoxEnabled = false
+    @AppStorage("device.rideCloudBox.deviceNo") private var rideCloudBoxDeviceNo = ""
     @State private var scanFilter: DeviceKind?
     /// 点「上次连接」名称进扫描页时，带上记忆名称：扫到即连
     @State private var scanAutoConnectName: String?
@@ -174,8 +178,10 @@ struct DeviceTabView: View {
                 circleButton(icon: "gearshape", label: "设备设置") {
                     showDeviceSettings = true
                 }
-                circleButton(icon: "doc.text.magnifyingglass", label: "蓝牙日志") {
-                    showBLELogs = true
+                if debugMode.isEnabled {
+                    circleButton(icon: "doc.text.magnifyingglass", label: "蓝牙日志") {
+                        showBLELogs = true
+                    }
                 }
                 if ble.isConnected {
                     // 清除全部蓝牙缓存并断开：忘记连接记忆 + 清空扫描/日志，
@@ -630,11 +636,13 @@ struct DeviceTabView: View {
         showScan = true
     }
 
-    /// 设备设置：记忆管理（按类型忘记）+ 自动回连开关 + 扫描筛选说明
+    /// 设备设置：云盒绑定 + 记忆管理（按类型忘记）+ 自动回连开关 + 扫描筛选说明
     private var deviceSettingsSheet: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
+                    rideCloudBoxCard
+
                     // 自动回连开关
                     AppleCard(padding: 14) {
                         HStack {
@@ -734,6 +742,54 @@ struct DeviceTabView: View {
         }
     }
 
+    /// 绑定 Ride 智控云盒。开关打开后露出设备号，输入框暂不可用。
+    private var rideCloudBoxCard: some View {
+        AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack(alignment: .top, spacing: 12) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("绑定 Ride智控云盒")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(Theme.label)
+                        Text("已连接的设备将支持 4G 远程数据监测以及调试")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer(minLength: 8)
+                    Toggle("", isOn: $rideCloudBoxEnabled)
+                        .labelsHidden()
+                        .tint(Theme.brand)
+                }
+
+                if rideCloudBoxEnabled {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("设备号")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.secondary)
+                        TextField("请输入设备号", text: $rideCloudBoxDeviceNo)
+                            .font(.system(size: 14, design: .monospaced))
+                            .foregroundStyle(Theme.label)
+                            .padding(.horizontal, 12)
+                            .frame(height: 40)
+                            .background(
+                                Theme.surfaceAlt,
+                                in: RoundedRectangle(cornerRadius: 10, style: .continuous)
+                            )
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .disabled(true)
+                        Text("设备号录入即将开放")
+                            .font(.system(size: 11))
+                            .foregroundStyle(Theme.tertiary)
+                    }
+                    .transition(.opacity.combined(with: .move(edge: .top)))
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: rideCloudBoxEnabled)
+        }
+    }
+
     private var bleLogSheet: some View {
         NavigationStack {
             ScrollView {
@@ -767,6 +823,10 @@ struct DeviceTabView: View {
             .navigationTitle("蓝牙日志")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("清空") { ble.clearLogs() }
+                        .disabled(ble.logs.isEmpty)
+                }
                 ToolbarItem(placement: .topBarTrailing) { Button("完成") { showBLELogs = false } }
             }
         }

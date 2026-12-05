@@ -78,6 +78,9 @@ struct SettingsView: View {
         Button {
             let turningOn = !debugMode.isEnabled
             debugMode.isEnabled.toggle()
+            if !turningOn {
+                DeviceBLEManager.shared.clearLogs()
+            }
             MirrorLogStore.append(turningOn ? "调试模式已开启：全部日志开始落盘"
                                             : "调试模式已关闭：全部日志停止落盘")
         } label: {

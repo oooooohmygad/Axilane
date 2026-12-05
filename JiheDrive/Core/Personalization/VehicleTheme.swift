@@ -122,14 +122,6 @@ enum VehicleThemeCatalog {
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_24_file/20080157594310208.mp4")
         ),
         VehicleTheme(
-            id: "20114393992549952",
-            name: "标语",
-            desc: "人民有信仰 · 党徽",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_30_file/20114388547491392_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_30_file/20114388547491392.mp4")
-        ),
-        VehicleTheme(
             id: "19994563181958720",
             name: "治愈",
             desc: "仰拍视角 · 夏日",
@@ -178,14 +170,6 @@ enum VehicleThemeCatalog {
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_12_02_file/20121857629049920.mp4")
         ),
         VehicleTheme(
-            id: "20041224814744640",
-            name: "宇宙",
-            desc: "deepseek · Q版",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_17_file/20041209403298880_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_17_file/20041209403298880.mp4")
-        ),
-        VehicleTheme(
             id: "18302660491070848",
             name: "剑光",
             desc: "光影 · 发光武器",
@@ -210,20 +194,12 @@ enum VehicleThemeCatalog {
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_12_02_file/20123625729315904.mp4")
         ),
         VehicleTheme(
-            id: "19439962905072512",
-            name: "旗帜",
-            desc: "中国国旗 · 五星红旗",
+            id: "20134862970770496",
+            name: "壁纸",
+            desc: "保时捷 · 动感",
             colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_08_03_file/19439930291606400_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_08_03_file/19439930291606400.mp4")
-        ),
-        VehicleTheme(
-            id: "19910204705690688",
-            name: "梦幻眼眸",
-            desc: "特写 · 蓝瞳",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_10_25_file/19910199397471296_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_10_25_file/19910199397471296.mp4")
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_12_04_file/20134744311288896_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_12_04_file/20134744311288896.mp4")
         ),
         VehicleTheme(
             id: "19027185103557504",
