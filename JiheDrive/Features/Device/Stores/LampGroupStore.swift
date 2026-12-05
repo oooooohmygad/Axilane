@@ -159,7 +159,7 @@ final class LampGroupStore: NSObject, ObservableObject {
               let queue = writeQueues[id], !queue.isEmpty,
               let p = peripherals[id], p.state == .connected,
               let char = writeChars[id] else { return }
-        let frame = queue.removeFirst()
+        let frame = writeQueues[id]!.removeFirst()
         // UQ/紧凑无响应写（同主灯规则）；特征只声明无响应属性时也走无响应
         let transport = lamps.first { $0.id == id }?.transport
         let useNoResponse = char.properties.contains(.writeWithoutResponse)
