@@ -228,43 +228,94 @@ final class CPBootstrap {
             }
             for group in message.parameters {
                 let nested = try CPIAP2.Parameter.parse(group.value)
-                if let value = nested.first(where: { $0.id == 0 })?.value.first {
-                    stage(String(format: "CarPlay 可用传输 %d：%d", group.id, value))
-                }
+                let summary = nested.map { item in
+                    let hex = item.value.prefix(8).map { String(format: "%02X", $0) }.joined()
+                    return "\(item.id)=\(hex)"
+                }.joined(separator: " ")
+                stage("CarPlay 可用传输 \(group.id)：\(summary)")
             }
             if controlConnected || requested { return }
-            // 同机 CarPlay：iPhone 已在当前 Wi-Fi 上（b336 成功版原样恢复）。
-            // 1) 用本机 LAN IP、不带入网——家里路由也能出画；再带 SSID/密码会让
-            //    iOS 重连（尤其写死 5G 信道 36），en0 掉线，7000 永远等不到。
-            // 2) 2s/4.5s/8s 补发：4.5s 带「带入网但不写信道」，仪表热点才需要；
-            //    8s 兜底换 127.0.0.1。
             let lan = configuration.address
-            try requestSession(configuration, address: lan, includeWiFi: false)
-            if !requested {
-                let retries: [(TimeInterval, String, Bool)] = [
-                    (2.0, lan, false),
-                    (4.5, lan, true),
-                    (8.0, "127.0.0.1", false),
-                ]
-                for item in retries {
-                    schedule(after: item.0) { [weak self] in
-                        guard let self, self.active, !self.controlConnected else { return }
-                        do {
-                            let live = self.configuration ?? CPInfo.Configuration.default(deviceID: "")
-                            let target = item.1.isEmpty ? live.address : item.1
-                            try self.requestSession(live, address: target, includeWiFi: item.2)
-                        } catch {
-                            self.stage("跳过该次 StartSession：\(error.localizedDescription)")
-                        }
-                    }
-                }
+            // 192.168.0 / 192.168.49 是极核仪表热点。家里路由不在这两段：
+            // 只发有线 IP 时 iOS 不去连 en0，日志里只有 9 字节 ACK。
+            if Self.dashboardLAN(lan) {
+                try requestSession(configuration, address: lan, includeWiFi: false)
+                scheduleRetries([
+                    (2.0, .dashboard(lan, false)),
+                    (4.5, .dashboard(lan, true)),
+                    (8.0, .wiredOnly("127.0.0.1")),
+                ])
+                stage("已请求在 \(lan):\(configuration.port) 启动 CarPlay（仪表热点）")
+            } else {
+                try requestInfrastructure(configuration, address: lan)
+                scheduleRetries([
+                    (2.5, .home(lan)),
+                    (5.5, .wiredOnly(lan)),
+                    (8.5, .wiredOnly("127.0.0.1")),
+                ])
+                stage("已请求在 \(lan):\(configuration.port) 启动 CarPlay（家里 Wi-Fi，无线参数）")
             }
             requested = true
             stage(.sessionRequested)
-            stage("已请求在 \(lan.isEmpty ? "本机" : lan):\(configuration.port) 启动 CarPlay（当前 Wi-Fi，不强制入网）")
         default:
             stage(String(format: "未处理的配件消息 0x%04X", message.id))
         }
+    }
+
+    private enum SessionAttempt {
+        case dashboard(String, Bool)
+        case home(String)
+        case wiredOnly(String)
+    }
+
+    /// 192.168.0.* / 192.168.49.* 是极核仪表热点网段。
+    private static func dashboardLAN(_ ip: String) -> Bool {
+        let parts = ip.split(separator: ".")
+        guard parts.count == 4, parts[0] == "192", parts[1] == "168" else { return false }
+        return parts[2] == "0" || parts[2] == "49"
+    }
+
+    private func scheduleRetries(_ items: [(TimeInterval, SessionAttempt)]) {
+        for item in items {
+            let attempt = item.1
+            schedule(after: item.0) { [weak self] in
+                guard let self, self.active, !self.controlConnected else { return }
+                do {
+                    let live = self.configuration ?? CPInfo.Configuration.default(deviceID: "")
+                    switch attempt {
+                    case .dashboard(let address, let includeWiFi):
+                        try self.requestSession(live, address: address, includeWiFi: includeWiFi)
+                    case .home(let address):
+                        try self.requestInfrastructure(live, address: address)
+                    case .wiredOnly(let address):
+                        try self.requestSession(live, address: address, includeWiFi: false)
+                    }
+                } catch {
+                    self.stage("跳过该次 StartSession：\(error.localizedDescription)")
+                }
+            }
+        }
+    }
+
+    /// 家里 Wi-Fi：只带当前网的 SSID/密码和 AirPlay 公钥，不写有线 IP、不写信道。
+    private func requestInfrastructure(_ configuration: CPInfo.Configuration, address: String) throws {
+        let target = address.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !target.isEmpty else {
+            throw CPError.malformed("本机地址为空，暂不发 CarPlay 会话（等 Wi-Fi 地址恢复）")
+        }
+        guard let preset = CPWiFiDefaults.validated(), !preset.password.isEmpty else {
+            let reason = CPWiFiDefaults.validationError() ?? "未保存当前网密码"
+            stage("家里 Wi-Fi 无法按已入网方式发起（\(reason)），改为只发本机地址")
+            try requestSession(configuration, address: target, includeWiFi: false)
+            return
+        }
+        let wifi = CPIAP2.WiFiInfo(ssid: preset.ssid, password: preset.password, channel: 0)
+        let key = CPAirPlayIdentity.publicKeyHex ?? ""
+        stage("StartSession 无线 \(target):\(configuration.port) SSID=\(preset.ssid) 信道=不指定 公钥=\(key.isEmpty ? "无" : "已附")")
+        try send(CPIAP2.carPlayStartSession(
+            port: configuration.port,
+            deviceID: configuration.deviceID,
+            route: .infrastructure(address: target, wifi: wifi, publicKey: key)))
     }
 
     private func requestSession(_ configuration: CPInfo.Configuration,
@@ -285,11 +336,11 @@ final class CPBootstrap {
                 wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: wifi.channel)
             }
         }
-        stage("StartSession \(target):\(configuration.port)\(includeWiFi ? "（带入网）" : "（不入网）")")
-        try send(CPIAP2.carPlayStartSession(address: target,
-                                            port: configuration.port,
-                                            deviceID: configuration.deviceID,
-                                            wifi: wifiInfo))
+        stage("StartSession \(target):\(configuration.port)\(wifiInfo == nil ? "（不入网）" : "（带入网）")")
+        try send(CPIAP2.carPlayStartSession(
+            port: configuration.port,
+            deviceID: configuration.deviceID,
+            route: .wired(address: target, wifi: wifiInfo)))
     }
 }
 

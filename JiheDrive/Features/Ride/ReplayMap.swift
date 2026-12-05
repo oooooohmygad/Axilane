@@ -81,8 +81,8 @@ struct ReplayMap: UIViewRepresentable {
         private var lineColors: [ObjectIdentifier: UIColor] = [:]
         private var lineWidths: [ObjectIdentifier: CGFloat] = [:]
         private var routeOverlay: ReplayTrackOverlay?
+        private var routeInstalled = false
         private weak var trackRenderer: ReplayTrackRenderer?
-        private var lastCameraHealAt: TimeInterval = 0
         private var marker: ReplayCursorAnnotation?
         private var didFit = false
         private var didZoomFollow = false
@@ -141,7 +141,7 @@ struct ReplayMap: UIViewRepresentable {
                 maxSpeed: maxSpeed
             )
             routeOverlay = overlay
-            map.addOverlay(overlay, level: .aboveLabels)
+            installRouteIfReady(on: map)
 
             let start = MKPointAnnotation()
             start.coordinate = points[0]
@@ -222,9 +222,45 @@ struct ReplayMap: UIViewRepresentable {
             applyOverview(map: map, points: points, pitched: pitched, animated: animated)
         }
 
+        /// 地图尺寸落地后再挂轨迹。makeUIView 时 bounds 为 0，先画会按全国 zoom
+        /// 把线宽烤进瓦片，聚焦的第一帧就会特别粗。
+        private func installRouteIfReady(on map: MKMapView) {
+            guard !routeInstalled, let overlay = routeOverlay, map.bounds.width > 40 else { return }
+            applyOverview(map: map, points: allPoints, pitched: cinematicEnabled, animated: false)
+            map.addOverlay(overlay, level: .aboveLabels)
+            routeInstalled = true
+        }
+
         func mapDidBecomeReady(_ map: MKMapView) {
+            installRouteIfReady(on: map)
             guard !followEnabled, !didZoomFollow else { return }
             scheduleOverview(map: map, pitched: cinematicEnabled)
+            syncTrackWidth(on: map, force: true)
+        }
+
+        /// 镜头变焦后整层重绘。逐帧失效会让已画瓦片和后加载瓦片各留一版线宽。
+        private func syncTrackWidth(on map: MKMapView, force: Bool = false) {
+            let next = mapPointsPerScreenPoint(of: map)
+            guard next > 0, let renderer = trackRenderer else { return }
+            let current = renderer.mapPointsPerScreenPoint
+            if !force, current > 0 {
+                let ratio = next / current
+                if ratio < 1.18, ratio > 0.85 { return }
+            }
+            renderer.mapPointsPerScreenPoint = next
+            renderer.setNeedsDisplay()
+        }
+
+        private func mapPointsPerScreenPoint(of map: MKMapView) -> CGFloat {
+            let bounds = map.bounds
+            guard bounds.width > 40, bounds.height > 40 else { return 0 }
+            let mid = CGPoint(x: bounds.midX, y: bounds.midY)
+            let left = map.convert(CGPoint(x: mid.x - 40, y: mid.y), toCoordinateFrom: map)
+            let right = map.convert(CGPoint(x: mid.x + 40, y: mid.y), toCoordinateFrom: map)
+            let meters = CLLocation(latitude: left.latitude, longitude: left.longitude)
+                .distance(from: CLLocation(latitude: right.latitude, longitude: right.longitude))
+            guard meters > 0.05 else { return 0 }
+            return meters * MKMapPointsPerMeterAtLatitude(left.latitude) / 80
         }
 
         func mapViewDidFinishLoadingMap(_ mapView: MKMapView) {
@@ -232,17 +268,6 @@ struct ReplayMap: UIViewRepresentable {
             if cameraMissesRoute(mapView) {
                 scheduleOverview(map: mapView, pitched: cinematicEnabled)
             }
-        }
-
-        /// 3D 相机动画期间（开场全览→追车变焦、跟车横移）逐帧失效轨迹渲染缓存：
-        /// MKOverlayRenderer 的 tile 内容只在被要求时重绘，相机变焦时旧宽度的
-        /// tile 会糊「一瞬间」；节流 60ms 触发 setNeedsDisplay 让宽度跟住镜头。
-        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-            guard mapView.camera.pitch > 1 else { return }
-            let now = ProcessInfo.processInfo.systemUptime
-            guard now - lastCameraHealAt > 0.06 else { return }
-            lastCameraHealAt = now
-            trackRenderer?.setNeedsDisplay()
         }
 
         func update(map: MKMapView, progress: Double, follow: Bool, cinematic: Bool) {
@@ -302,7 +327,7 @@ struct ReplayMap: UIViewRepresentable {
                 lerpUntil = now + (cinematic ? 0.28 : 0.12)
                 if cinematicEnabled {
                     let shot = chaseShot(at: pose, speed: marker?.speed ?? 0, snap: true)
-                    map.setCamera(shot, animated: true)
+                    map.setCamera(shot, animated: false)
                 } else {
                     let camera = MKMapCamera(
                         lookingAtCenter: pose,
@@ -310,8 +335,10 @@ struct ReplayMap: UIViewRepresentable {
                         pitch: 0,
                         heading: 0
                     )
-                    map.setCamera(camera, animated: true)
+                    map.setCamera(camera, animated: false)
                 }
+                // 镜头落到追车距离后按新比例整层重绘，避免全览瓦片被放大后线宽翻倍
+                syncTrackWidth(on: map, force: true)
             }
         }
 
@@ -339,6 +366,7 @@ struct ReplayMap: UIViewRepresentable {
                 map.setCamera(camera, animated: false)
                 scheduleOverview(map: map, pitched: false)
             }
+            syncTrackWidth(on: map, force: true)
             refreshCursor(on: map)
         }
 
@@ -351,9 +379,11 @@ struct ReplayMap: UIViewRepresentable {
                     if pitched != self.cinematicEnabled { return }
                     if !self.cameraMissesRoute(map) {
                         self.didFit = true
+                        self.syncTrackWidth(on: map, force: false)
                         return
                     }
                     self.applyOverview(map: map, points: self.allPoints, pitched: pitched, animated: false)
+                    self.syncTrackWidth(on: map, force: true)
                 }
             }
         }
@@ -597,7 +627,8 @@ struct ReplayMap: UIViewRepresentable {
         func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
             if overlay is ReplayTrackOverlay {
                 let renderer = ReplayTrackRenderer(overlay: overlay)
-                renderer.attach(map: mapView)
+                let scale = mapPointsPerScreenPoint(of: mapView)
+                if scale > 0 { renderer.mapPointsPerScreenPoint = scale }
                 trackRenderer = renderer
                 return renderer
             }
@@ -776,44 +807,16 @@ final class ReplayTrackOverlay: NSObject, MKOverlay {
 }
 
 final class ReplayTrackRenderer: MKOverlayRenderer {
-    private weak var map: MKMapView?
-    /// 画面中心所在 tile 的 zoomScale：3D 下全轨迹统一用它算线宽
-    private var centerTileScale: CGFloat = 0
-    private var lastHealAt: TimeInterval = 0
-
-    func attach(map: MKMapView) {
-        self.map = map
-    }
+    /// 最近一次整层重绘时，画面中心 1 屏幕点对应的地图点。用来判断镜头是否变焦。
+    var mapPointsPerScreenPoint: CGFloat = 1
 
     override func canDraw(_ mapRect: MKMapRect, zoomScale: MKZoomScale) -> Bool {
         overlay.boundingMapRect.intersects(mapRect)
     }
 
-    private func coreWidth(for mapRect: MKMapRect, zoomScale: MKZoomScale) -> CGFloat {
-        let safe = max(zoomScale, 0.00001)
-        // 2D：各 tile 比例一致，逐 tile 反算 = 屏幕等宽
-        guard let map, map.camera.pitch > 1 else { return 6.5 / safe }
-        // 3D 追车：tile 的 zoomScale 含透视因子，而合成比例是另一把尺子，
-        // 逐 tile 反算会双重校正（实锤：远端粗、近端细）。统一用画面中心
-        // （车所在处）的比例，近车 1:1，远端交给透视自然收窄。
-        let center = MKMapPoint(map.camera.centerCoordinate)
-        if mapRect.intersects(MKMapRect(x: center.x, y: center.y, width: 0, height: 0)) {
-            // 相机大幅变焦（开场全览→追车）后旧缓存失效：新尺度偏差 >15% 时
-            // 立即采纳并整层重绘，否则已渲染的 tile 还带着旧宽度，轨迹会糊成一大坨
-            if centerTileScale > 0 {
-                let ratio = safe / centerTileScale
-                if ratio > 1.15 || ratio < 0.87 {
-                    let now = ProcessInfo.processInfo.systemUptime
-                    if now - lastHealAt > 0.15 {
-                        lastHealAt = now
-                        centerTileScale = safe
-                        setNeedsDisplay()
-                    }
-                }
-            }
-            centerTileScale = safe
-        }
-        return 6.5 / max(centerTileScale > 0 ? centerTileScale : safe, 0.00001)
+    /// 屏幕上 6.5 点。必须用当前瓦片自己的 zoomScale，已画和后加载才一样粗。
+    private func coreWidth(zoomScale: MKZoomScale) -> CGFloat {
+        6.5 / max(zoomScale, 0.00001)
     }
 
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
@@ -821,7 +824,7 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
         let coords = route.coordinates
         guard coords.count > 1 else { return }
 
-        let core = coreWidth(for: mapRect, zoomScale: zoomScale)
+        let core = coreWidth(zoomScale: zoomScale)
         let points = coords.map { point(for: MKMapPoint($0)) }
 
         func connected(_ index: Int) -> Bool {

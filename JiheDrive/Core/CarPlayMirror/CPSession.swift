@@ -216,7 +216,9 @@ final class CPReceiver {
             // 本地网络未授权时整个 7000 监听被 failed，iPhone 永远回连不上。
             let params = NWParameters.tcp
             params.allowLocalEndpointReuse = true
-            params.includePeerToPeer = true
+            // 家里 Wi-Fi 必须走 en0。打开 peer-to-peer 时 iOS 会改走 AWDL，
+            // StartSession 里的局域网地址只有链路 ACK，7000 永远没有连接。
+            params.includePeerToPeer = false
             let candidate = try NWListener(using: params,
                                            on: port.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .any)
             candidate.stateUpdateHandler = { [weak self, weak candidate] state in
