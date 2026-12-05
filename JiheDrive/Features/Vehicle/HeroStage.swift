@@ -222,15 +222,13 @@ struct HeroStage: View {
             ZStack {
                 switch poster {
                 case .image(let img):
-                    posterFadeMasked(fillImage(img))
+                    fillImage(img)
                 case .remote(let remote):
                     if let remote {
-                        posterFadeMasked(
-                            Color.clear.overlay {
-                                CachedRemoteImage(url: remote, contentMode: .fill)
-                            }
-                            .clipped()
-                        )
+                        Color.clear.overlay {
+                            CachedRemoteImage(url: remote, contentMode: .fill)
+                        }
+                        .clipped()
                     } else {
                         Color(hex: 0x0B1A16)
                     }
@@ -242,35 +240,30 @@ struct HeroStage: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .clipped()
                     .allowsHitTesting(false)
+
+                // 视频层 fadeBottom 会把底部 78%~100% 渐隐到透明，露出垫底的 poster
+                //（自定义视频时 poster = 视频开头 0.2s 的静帧 → 轮胎下方出现「视频开始的残影」）。
+                // 这里按视频可见度的反比垫页面色（stops 对齐 LoopingVideoView.fadeMask）：
+                // 视频越透明处页面色越实，合成 = 淡化视频 + 页面色，静帧被页面色盖死，
+                // 从机制上排除任何垫底层透出。页面色随深浅色自动切换。
+                if selection.blendsIntoPage {
+                    LinearGradient(
+                        stops: [
+                            .init(color: Theme.groupedBackground.opacity(0), location: 0),
+                            .init(color: Theme.groupedBackground.opacity(0), location: 0.78),
+                            .init(color: Theme.groupedBackground.opacity(0.65), location: 0.90),
+                            .init(color: Theme.groupedBackground.opacity(1), location: 1)
+                        ],
+                        startPoint: .top,
+                        endPoint: .bottom
+                    )
+                    .allowsHitTesting(false)
+                }
             }
             .clipped()
             .overlay(scrim)
         } else {
             placeholderBackdrop.overlay(scrim)
-        }
-    }
-
-    /// 视频层 fadeBottom 会在底部把画面渐隐到透明，露出 ZStack 底下的 poster——
-    /// 自定义视频时 poster 是视频开头（0.2s）的静帧，轮胎下方就成了「视频开始的残影」。
-    /// 给 poster 套与 LoopingVideoView.fadeMask 完全相同的渐变（stops 对齐 applyFade），
-    /// 两层可见区域同步，渐隐区只露出页面底色。
-    @ViewBuilder
-    private func posterFadeMasked(_ base: some View) -> some View {
-        if selection.blendsIntoPage {
-            base.mask(
-                LinearGradient(
-                    stops: [
-                        .init(color: .black, location: 0),
-                        .init(color: .black, location: 0.78),
-                        .init(color: Color.black.opacity(0.35), location: 0.90),
-                        .init(color: .clear, location: 1)
-                    ],
-                    startPoint: .top,
-                    endPoint: .bottom
-                )
-            )
-        } else {
-            base
         }
     }
 
