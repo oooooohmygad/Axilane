@@ -5,7 +5,6 @@ import UIKit
 /// 打开面板时优先定位到哪一段
 enum ThemeFocus {
     case none
-    case wallpaper
     case theme
 }
 
@@ -44,21 +43,6 @@ struct ThemeSheet: View {
                         }
                     }
 
-                    SectionHeader("程序动态")
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(AnimatedBackdropKind.allCases) { kind in
-                            animatedCell(kind)
-                        }
-                    }
-
-                    SectionHeader("内置渐变")
-                        .id("wallpaper")
-                    LazyVGrid(columns: columns, spacing: 12) {
-                        ForEach(WallpaperCatalog.all) { wallpaper in
-                            wallpaperCell(wallpaper)
-                        }
-                    }
-
                     if let error = videoStore.errorText {
                         SoftBanner(text: error, icon: "exclamationmark.triangle.fill", tone: Theme.orange)
                             .padding(.top, 14)
@@ -68,11 +52,10 @@ struct ThemeSheet: View {
                 .padding(.bottom, 32)
             }
             .onAppear {
-                guard focus != .none else { return }
-                let target = focus == .wallpaper ? "wallpaper" : "theme"
+                guard focus == .theme else { return }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
                     withAnimation(Motion.spring) {
-                        reader.scrollTo(target, anchor: .top)
+                        reader.scrollTo("theme", anchor: .top)
                     }
                 }
             }
@@ -116,7 +99,7 @@ struct ThemeSheet: View {
                     videoStore.clear()
                     wallpaperStore.clear()
                     if themeStore.selectedID == ThemeStore.videoID || themeStore.selectedID == ThemeStore.photoID {
-                        themeStore.select(WallpaperCatalog.all[0].id)
+                        themeStore.select("")
                     }
                 } label: {
                     HStack(spacing: 10) {
@@ -188,32 +171,6 @@ struct ThemeSheet: View {
         .padding(.horizontal, 14)
         .frame(height: 60)
         .contentShape(Rectangle())
-    }
-
-    // MARK: - 壁纸格子
-
-    private func wallpaperCell(_ wallpaper: BuiltInWallpaper) -> some View {
-        let selected = themeStore.selectedID == wallpaper.id
-        return Button {
-            withAnimation(Motion.quick) { themeStore.select(wallpaper.id) }
-        } label: {
-            themeTile(selected: selected, name: wallpaper.name) {
-                BuiltInWallpaperView(wallpaper: wallpaper)
-            }
-        }
-        .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
-    }
-
-    private func animatedCell(_ kind: AnimatedBackdropKind) -> some View {
-        let selected = themeStore.selectedID == kind.rawValue
-        return Button {
-            withAnimation(Motion.quick) { themeStore.select(kind.rawValue) }
-        } label: {
-            themeTile(selected: selected, name: kind.name, badge: "waveform") {
-                AnimatedBackdrop(kind: kind)
-            }
-        }
-        .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
     }
 
     // MARK: - 动态视频主题

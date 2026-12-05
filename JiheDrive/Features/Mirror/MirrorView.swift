@@ -614,7 +614,8 @@ struct MirrorView: View {
                     .foregroundStyle(Theme.tertiary)
                 Spacer(minLength: 0)
                 if controller.phase.isRunning,
-                   controller.zeehoStatus.contains("失败") || controller.zeehoStatus.contains("已停止") {
+                   controller.zeehoStatus.contains("失败") || controller.zeehoStatus.contains("已停止")
+                    || controller.zeehoStatus.contains("网段") {
                     Button {
                         controller.retryDashboardLink()
                     } label: {

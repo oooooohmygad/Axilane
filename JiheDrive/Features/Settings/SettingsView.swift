@@ -7,41 +7,40 @@ struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.activeMainTab) private var activeMainTab
 
-    @State private var showSigninDetail = false
-    @State private var showDonate = false
-    @State private var showUpdate = false
-    @State private var showDisclaimer = false
+    /// 四个弹层收成一个。iOS 17 在滚动页上叠多个 sheet，点进去会把整页点死。
+    private enum PageSheet: Identifiable {
+        case signin, donate, update, disclaimer
+        var id: Self { self }
+    }
+    @State private var pageSheet: PageSheet?
     /// 调试模式（全局）：开启后投屏/蓝牙等模块才写日志文件；右上角瓢虫图标直达
     @ObservedObject private var debugMode = DebugModeStore.shared
     @StateObject private var signin = SigninStore()
     @StateObject private var profileStore = UserProfileStore()
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 12) {
-                LargeTitle("我的") {
-                    HStack(spacing: 10) {
-                        debugModeButton
-                        appearanceMenu
-                    }
+        VStack(spacing: 0) {
+            LargeTitle("我的") {
+                HStack(spacing: 10) {
+                    debugModeButton
+                    appearanceMenu
                 }
-                .staggerIn(0)
-
-                accountCard.staggerIn(1)
-
-                SigninPanel(store: signin, onMore: { showSigninDetail = true })
-                    .staggerIn(2)
-
-                // 功能行全部并成一张分组卡：行间细分隔线，不再一条一块卡、卡间留缝
-                settingsGroup.staggerIn(3)
-
-                logoutButton
-                    .padding(.top, 16)
-                    .staggerIn(4)
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, 8)
-            .padding(.bottom, 118)
+
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 12) {
+                    accountCard
+                    SigninPanel(store: signin, onMore: { pageSheet = .signin })
+                    settingsGroup
+                    logoutButton
+                        .padding(.top, 16)
+                }
+                .padding(.horizontal, Theme.page)
+                .padding(.top, 8)
+                .padding(.bottom, 118)
+            }
         }
         .animation(nil, value: appearance.resolvedScheme)
         .task(id: activeMainTab) {
@@ -56,19 +55,19 @@ struct SettingsView: View {
             guard phase == .active, activeMainTab == .settings else { return }
             Task { await signin.refresh() }
         }
-        .sheet(isPresented: $showSigninDetail) {
-            SigninDetailSheet()
-                .environmentObject(signin)
-        }
-        .sheet(isPresented: $showDonate) {
-            DonateView()
-        }
-        .sheet(isPresented: $showUpdate) {
-            UpdateSheet()
-                .environmentObject(AppUpdateService.shared)
-        }
-        .sheet(isPresented: $showDisclaimer) {
-            DisclaimerSheet()
+        .sheet(item: $pageSheet) { item in
+            switch item {
+            case .signin:
+                SigninDetailSheet()
+                    .environmentObject(signin)
+            case .donate:
+                DonateView()
+            case .update:
+                UpdateSheet()
+                    .environmentObject(AppUpdateService.shared)
+            case .disclaimer:
+                DisclaimerSheet()
+            }
         }
     }
 
@@ -169,9 +168,9 @@ struct SettingsView: View {
             VStack(spacing: 0) {
                 modelSection
                 HairLine()
-                UpdateEntryCard { showUpdate = true }
+                UpdateEntryCard { pageSheet = .update }
                 HairLine()
-                DonateEntryCard { showDonate = true }
+                DonateEntryCard { pageSheet = .donate }
                 HairLine()
                 disclaimerSection
             }
@@ -311,7 +310,7 @@ struct SettingsView: View {
     /// 免责声明入口行（并进 settingsGroup 分组卡；登录页也能打开全文）
     private var disclaimerSection: some View {
         Button {
-            showDisclaimer = true
+            pageSheet = .disclaimer
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "doc.text.fill")

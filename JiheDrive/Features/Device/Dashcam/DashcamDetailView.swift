@@ -67,7 +67,10 @@ struct DashcamDetailView: View {
         .sheet(isPresented: $showFiles) {
             NavigationStack { DashcamFilesView() }
         }
-        .sheet(isPresented: $showSettings) {
+        .sheet(isPresented: $showSettings, onDismiss: {
+            guard store.scheme == "Qz" else { return }
+            Task { await store.endQzSettings() }
+        }) {
             NavigationStack { DashcamSettingsView() }
         }
         .sheet(isPresented: $showLogs) {
@@ -87,12 +90,6 @@ struct DashcamDetailView: View {
             if ssidField.isEmpty {
                 ssidField = store.savedSSID
                 passwordField = store.savedPassword
-            }
-            switch store.phase {
-            case .idle, .failed:
-                store.connect()
-            default:
-                break
             }
         }
         .onDisappear {

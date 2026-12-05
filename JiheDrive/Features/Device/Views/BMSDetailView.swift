@@ -10,6 +10,7 @@ struct BMSDetailView: View {
     @ObservedObject private var bmsStore = BMSStore.shared
     @ObservedObject private var zxStore = ZxMeterStore.shared
     @ObservedObject private var blueStore = BlueBabeMeterStore.shared
+    @ObservedObject private var dlStore = DLMeterStore.shared
 
     @State private var showDiagnostics = false
     @State private var showSettings = false
@@ -72,6 +73,9 @@ struct BMSDetailView: View {
         case .blueBabe:
             blueStore.attach(ble)
             blueStore.startPolling()
+        case .dlMeter:
+            dlStore.attach(ble)
+            dlStore.startPolling()
         }
     }
 
@@ -86,6 +90,9 @@ struct BMSDetailView: View {
         case .blueBabe:
             blueStore.stopPolling()
             blueStore.deactivate()
+        case .dlMeter:
+            dlStore.stopPolling()
+            dlStore.deactivate()
         }
     }
 
@@ -94,6 +101,7 @@ struct BMSDetailView: View {
         case .bms: return bmsStore.isPolling
         case .zxMeter: return zxStore.isPolling
         case .blueBabe: return blueStore.isPolling
+        case .dlMeter: return dlStore.isPolling
         }
     }
 
@@ -105,6 +113,8 @@ struct BMSDetailView: View {
             if isPolling { zxStore.stopPolling() } else { zxStore.startPolling() }
         case .blueBabe:
             if isPolling { blueStore.stopPolling() } else { blueStore.startPolling() }
+        case .dlMeter:
+            if isPolling { dlStore.stopPolling() } else { dlStore.startPolling() }
         }
     }
 
@@ -113,6 +123,7 @@ struct BMSDetailView: View {
         case .bms: return bmsStore.logs
         case .zxMeter: return zxStore.logs
         case .blueBabe: return blueStore.logs
+        case .dlMeter: return dlStore.logs
         }
     }
 
@@ -192,10 +203,10 @@ struct BMSDetailView: View {
                 HStack(spacing: 0) {
                     infoCell(
                         "容量概览",
-                        connected && panel.fullCapacity > 0
+                        connected
                             ? String(format: "%.1f / %.1f", panel.remainCapacity, panel.fullCapacity)
                             : "--",
-                        connected && panel.fullCapacity > 0 ? "Ah" : nil
+                        connected ? "Ah" : nil
                     )
                     Rectangle()
                         .fill(Theme.separator.opacity(0.5))
@@ -370,16 +381,18 @@ struct BMSDetailView: View {
             MetricCard(icon: "thermometer", iconColor: Theme.orange, title: "MOS 温度",
                        value: value(Double(panel.mosTemperature), "%.1f"), unit: "℃", valueColor: Theme.orange)
             MetricCard(icon: "thermometer", iconColor: Color(hex: 0xF59E0B), title: "电芯温度",
-                       value: panel.cellTemperatures.first.map { String(format: "%.1f", Double($0)) } ?? "--",
+                       value: connected
+                           ? String(format: "%.1f", Double(panel.cellTemperatures.first ?? 0))
+                           : "--",
                        unit: "℃", valueColor: Color(hex: 0xF59E0B))
             MetricCard(icon: "arrow.2.circlepath", iconColor: Theme.green, title: "循环次数",
                        value: value(Double(panel.cycleCount), "%.0f"), unit: "次", valueColor: Theme.green)
         }
     }
 
-    /// 未连接或为 0 时显示占位，避免计量模块没有的字段冒出 "0.000"
+    /// 已连接时 0 就显示 0。横杠只留给还没连上的情况。
     private func value(_ number: Double, _ format: String) -> String {
-        guard connected, number != 0 else { return "--" }
+        guard connected else { return "--" }
         return String(format: format, number)
     }
 
@@ -398,7 +411,7 @@ struct BMSDetailView: View {
                         .foregroundStyle(Theme.secondary)
                 }
                 Spacer()
-                Text(connected && peakDiff > 0 ? String(format: "%.3f V", peakDiff) : "--")
+                Text(connected ? String(format: "%.3f V", peakDiff) : "--")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Color(hex: 0xF5A623))
             }
@@ -431,12 +444,12 @@ struct BMSDetailView: View {
                                valueColor: flowTint)
                     StatusTile(icon: "battery.100.fill", title: "电池类型", value: panel.typeLabel)
                     StatusTile(icon: "square.grid.2x2.fill", title: "电芯串数",
-                               value: panel.cellCount > 0 ? "\(panel.cellCount) 串" : "--")
+                               value: connected ? "\(panel.cellCount) 串" : "--")
                     StatusTile(icon: "heart.fill", title: "SOH",
-                               value: panel.soh > 0 ? "\(panel.soh)%" : "--",
-                               valueColor: panel.soh <= 0 ? Theme.label : (panel.soh >= 80 ? Theme.green : Theme.orange))
+                               value: connected ? "\(panel.soh)%" : "--",
+                               valueColor: !connected || panel.soh <= 0 ? Theme.label : (panel.soh >= 80 ? Theme.green : Theme.orange))
                     StatusTile(icon: "clock.fill", title: "运行时间",
-                               value: panel.runningTime > 0 ? runningTimeText(panel.runningTime) : "--")
+                               value: connected ? runningTimeText(panel.runningTime) : "--")
                     StatusTile(icon: "arrow.down.circle.fill", title: "放电 MOS",
                                value: panel.dischargeMOS ? "开" : "关",
                                valueColor: panel.dischargeMOS ? Theme.green : Theme.tertiary)
@@ -453,6 +466,7 @@ struct BMSDetailView: View {
 
     private func runningTimeText(_ seconds: UInt32) -> String {
         let minutes = Int(seconds) / 60
+        if seconds == 0 { return "0 分钟" }
         if minutes < 1 { return "<1 分钟" }
         if minutes < 60 { return "\(minutes) 分钟" }
         let hours = minutes / 60
@@ -689,7 +703,7 @@ struct BMSDetailView: View {
                                 Text("计量模块详细参数与操作")
                                     .font(.system(size: 14, weight: .semibold))
                                     .foregroundStyle(Theme.label)
-                                Text("校准、清零、能量记录、原始表数据")
+                                Text(source == .dlMeter ? "握手进度和通信记录" : "校准、清零、能量记录、原始表数据")
                                     .font(.system(size: 11))
                                     .foregroundStyle(Theme.secondary)
                             }
@@ -720,6 +734,7 @@ struct BMSDetailView: View {
         switch source {
         case .zxMeter: ZxMeterDetailView(store: zxStore)
         case .blueBabe: BlueBabeMeterDetailView(store: blueStore)
+        case .dlMeter: DLMeterDetailView(store: dlStore)
         case .bms: EmptyView()
         }
     }

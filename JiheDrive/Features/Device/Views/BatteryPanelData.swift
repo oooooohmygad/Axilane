@@ -6,12 +6,14 @@ enum BatterySource: Hashable {
     case bms
     case zxMeter
     case blueBabe
+    case dlMeter
 
     var kind: DeviceKind {
         switch self {
         case .bms: return .bms
         case .zxMeter: return .meterZX
         case .blueBabe: return .meterBlueBabe
+        case .dlMeter: return .meterDL
         }
     }
 
@@ -20,8 +22,8 @@ enum BatterySource: Hashable {
 
     var isMeter: Bool { self != .bms }
 
-    /// 单体电压：zx 有保护板帧可读；蓝宝只给最高/最低/压差
-    var supportsCells: Bool { self != .blueBabe }
+    /// 单体电压：zx 有保护板帧可读；蓝宝和达锂只给整包数据
+    var supportsCells: Bool { self == .bms || self == .zxMeter }
 
     /// 设备页卡片标题（保留各自名字，避免用户认不出是哪个设备）
     var cardTitle: String { kind.title }
@@ -76,6 +78,7 @@ extension BatteryPanelData {
         case .bms: fillFromBMS(&data)
         case .zxMeter: fillFromZX(&data)
         case .blueBabe: fillFromBlueBabe(&data)
+        case .dlMeter: fillFromDL(&data)
         }
         return data
     }
@@ -191,5 +194,59 @@ extension BatteryPanelData {
             ("板端同步 SOC", t1.boardSyncedSoc.map { String(format: "%.1f%%", $0) } ?? "--"),
             ("OCV SOC", t1.ocvSoc.map { String(format: "%.1f%%", $0) } ?? "--"),
         ]
+    }
+
+    @MainActor
+    private static func fillFromDL(_ data: inout BatteryPanelData) {
+        let store = DLMeterStore.shared
+        let snap = store.snapshot
+        data.soc = snap?.soc ?? 0
+        data.flowLabel = snap?.statusText ?? "--"
+        data.remainCapacity = snap?.remainCapacity ?? 0
+        data.fullCapacity = store.params[0x0A]?.number ?? 0
+        data.typeLabel = batteryType(store.params[0x0C]?.number ?? nil)
+        data.cellCount = snap?.cellCount ?? 0
+        data.totalVoltage = snap?.totalVoltage ?? 0
+        data.current = snap?.current ?? 0
+        data.power = Int((snap?.power ?? 0).rounded())
+        data.mosTemperature = Int((snap?.temperature ?? 0).rounded())
+        if let temperature = snap?.temperature {
+            data.cellTemperatures = [Int(temperature.rounded())]
+        }
+        data.cycleCount = Int(store.params[0x0B]?.number ?? 0)
+        data.chargeMOS = (store.params[0x16]?.number ?? 0) > 0.05
+        data.dischargeMOS = (store.params[0x15]?.number ?? 0) > 0.05
+        let phaseText: String = {
+            switch store.phase {
+            case .idle: return "等待握手"
+            case .handshaking: return "正在协商密钥"
+            case .ready: return "已就绪"
+            case .failed(let text): return text
+            }
+        }()
+        data.extras = [
+            ("连接进度", phaseText),
+            ("原理图", store.schematicName.isEmpty ? "--" : store.schematicName),
+            ("硬件版本", store.hardwareVersion.isEmpty ? "--" : store.hardwareVersion),
+            ("软件版本", store.softwareVersion.isEmpty ? "--" : store.softwareVersion),
+            ("平均电压", format(store.params[0x13]?.number ?? nil, "%.3f V")),
+            ("放电电流", format(store.params[0x15]?.number ?? nil, "%.1f A")),
+            ("充电电流", format(store.params[0x16]?.number ?? nil, "%.1f A")),
+            ("循环次数", format(store.params[0x0B]?.number ?? nil, "%.0f")),
+        ]
+    }
+
+    private static func format(_ value: Double?, _ pattern: String) -> String {
+        guard let value else { return "--" }
+        return String(format: pattern, value)
+    }
+
+    private static func batteryType(_ raw: Double?) -> String {
+        switch Int(raw ?? -1) {
+        case 0: return "三元锂"
+        case 1: return "磷酸铁锂"
+        case 2: return "铅酸"
+        default: return "达锂计量"
+        }
     }
 }

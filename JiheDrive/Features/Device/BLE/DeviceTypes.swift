@@ -19,9 +19,11 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     case meterZX
     /// 蓝宝计量模块（BlueBabe 电量计，FA 50 Modbus 变体协议）
     case meterBlueBabe
+    /// 达锂计量模块（dlkjmk 广播，5A A5 + AES，需服务器换密钥）
+    case meterDL
 
-    /// 两类计量模块：与保护板互斥（同一时间只允许一方在线）
-    static let meterKinds: Set<DeviceKind> = [.meterZX, .meterBlueBabe]
+    /// 计量模块：与保护板互斥（同一时间只允许一方在线）
+    static let meterKinds: Set<DeviceKind> = [.meterZX, .meterBlueBabe, .meterDL]
 
     var id: String { rawValue }
 
@@ -35,6 +37,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .dashcam: return "记录仪"
         case .meterZX: return "zx计量"
         case .meterBlueBabe: return "蓝宝计量"
+        case .meterDL: return "达锂计量"
         }
     }
 
@@ -48,6 +51,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .dashcam: return "记录仪"
         case .meterZX: return "zx计量"
         case .meterBlueBabe: return "蓝宝计量"
+        case .meterDL: return "达锂计量"
         }
     }
 
@@ -61,6 +65,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .dashcam: return "WiFi 直连"
         case .meterZX: return "XDWL 电量显示"
         case .meterBlueBabe: return "BlueBabe 电量计"
+        case .meterDL: return "达锂电量计"
         }
     }
 
@@ -83,14 +88,15 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .dashcam: return "videocam.fill"
         case .meterZX: return "gauge"
         case .meterBlueBabe: return "cpu.fill"
+        case .meterDL: return "dial.medium"
         }
     }
 
     /// 设备页主推：保护板 + 石栏 + 充电机 + 仪表 + 灯具 + 记录仪 + 计量模块
-    static let primaryKinds: [DeviceKind] = [.bms, .shilanLight, .charger, .dianjingMeter, .lamp, .dashcam, .meterZX, .meterBlueBabe]
+    static let primaryKinds: [DeviceKind] = [.bms, .shilanLight, .charger, .dianjingMeter, .lamp, .dashcam, .meterZX, .meterBlueBabe, .meterDL]
 
     /// 蓝牙扫描筛选里出现的类型（记录仪走 WiFi 直连，不进蓝牙扫描）
-    static let scannableKinds: [DeviceKind] = [.bms, .shilanLight, .charger, .dianjingMeter, .lamp, .meterZX, .meterBlueBabe]
+    static let scannableKinds: [DeviceKind] = [.bms, .shilanLight, .charger, .dianjingMeter, .lamp, .meterZX, .meterBlueBabe, .meterDL]
 
     /// 各设备类主题色（设备卡 / 扫描列表共用一套视觉语言）
     var accent: Color {
@@ -103,6 +109,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .dashcam: return Color(hex: 0x8B5CF6)
         case .meterZX: return Color(hex: 0x2BD1A0)
         case .meterBlueBabe: return Color(hex: 0xF2730C)
+        case .meterDL: return Color(hex: 0x3B82F6)
         }
     }
 
@@ -132,6 +139,10 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         if let mfrKind = classify(manufacturerData: manufacturerData) { return mfrKind }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = trimmed.uppercased()
+        // 达锂计量：厂商标记 dlkjmk（名字经常是空的或随意）
+        if DLMeterProtocol.isDLAdvertisement(manufacturerData) || upper.contains("DLKJMK") || trimmed.contains("达锂计量") {
+            return .meterDL
+        }
         // 蓝宝计量模块：BlueBabe 广播名
         if upper.contains("BLUEBABE") || trimmed.contains("蓝宝") { return .meterBlueBabe }
         // zx 计量模块：扫描白名单 ["XDWL", "Simple", "XL", "Simpler"]

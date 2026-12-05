@@ -37,6 +37,9 @@ final class LampStore: ObservableObject {
     private var echoCounter = 0
     private var ackWatchdog: Task<Void, Never>?
 
+    /// 目录里三款同名产品：NWC3154=154、NWC3400=400、NWC3430=430。
+    private static let frontPositionGen2IDs: Set<Int> = [154, 400, 430]
+
     private let decoder = LampFrameDecoder()
     private weak var ble: DeviceBLEManager?
     private var serial: UInt16 = 0
@@ -115,7 +118,11 @@ final class LampStore: ObservableObject {
         ble.registerDataHandler("lamp") { [weak self] data in
             Task { @MainActor in self?.feed(data) }
         }
-        appendLog("灯具通道：\(transport?.title ?? "未识别")")
+        if Self.frontPositionGen2IDs.contains(catalogProductId ?? -1), transport == .uq {
+            appendLog("灯具通道：UQ 名，前位置灯二代改用标准帧（UQ 校验灯具不回）")
+        } else {
+            appendLog("灯具通道：\(transport?.title ?? "未识别")")
+        }
         // 页面往返不重复握手：armSettleIfNeeded 只在 idle（首次连接）时启动 3.5s 等待
         armSettleIfNeeded()
     }
@@ -168,12 +175,24 @@ final class LampStore: ObservableObject {
         case .uq:
             // UQ：有通道时命令码置 01，载荷变 [通道, 事件命令, 数据长度, 数据…]
             let wire = genericMapped ? (LampProtocol.genericCommand(command, transport: transport) ?? command) : command
-            frame = LampProtocol.uqFrame(
-                command: wire,
-                payload: payload,
-                serial: serial,
-                channel: channel.map { [UInt8(max(0, min(255, $0)))] }
-            )
+            // 极核 AE4/5 前位置灯二代广播名是 KV + NWC3154/3400/3430。
+            // KVNWC 会被收成 UQ，校验跳过命令字节；这款灯认的是标准校验，UQ 帧会被丢掉、1.5s 无回报。
+            if Self.frontPositionGen2IDs.contains(catalogProductId ?? -1) {
+                frame = LampProtocol.frame(
+                    parent: parent,
+                    command: wire,
+                    payload: payload,
+                    serial: serial,
+                    partition: channel.map { [UInt8(max(0, min(255, $0)))] }
+                )
+            } else {
+                frame = LampProtocol.uqFrame(
+                    command: wire,
+                    payload: payload,
+                    serial: serial,
+                    channel: channel.map { [UInt8(max(0, min(255, $0)))] }
+                )
+            }
         case .compact:
             guard let wire = genericMapped ? LampProtocol.genericCommand(command, transport: transport) : command else {
                 lastError = "该设备尚未适配此功能"

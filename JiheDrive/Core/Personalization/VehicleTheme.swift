@@ -41,29 +41,181 @@ enum VehicleThemeCatalog {
             desc: "纯净背景",
             colors: [Color(hex: 0x07203D), Color(hex: 0x0A4A8A), Color(hex: 0x0B6BCB)]
         ),
-        VehicleTheme(
-            id: "g-mint",
-            name: "氧气",
-            desc: "青蓝 · 清爽",
-            colors: [Color(hex: 0x062B2A), Color(hex: 0x0C6E63), Color(hex: 0x14A38B)]
+                VehicleTheme(
+            id: "20116083852203072",
+            name: "竹篮",
+            desc: "动漫场景 · 小白",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_12_01_file/20116081645016128_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_12_01_file/20116081645016128.mp4")
         ),
         VehicleTheme(
-            id: "g-violet",
-            name: "暮光",
-            desc: "靛紫 · 夜行",
-            colors: [Color(hex: 0x191033), Color(hex: 0x3B2A7A), Color(hex: 0x6A4BD6)]
+            id: "20035262548563008",
+            name: "樱花",
+            desc: "二次元 · 动漫少女",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_16_file/20035214207505472_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_16_file/20035214207505472.mp4")
         ),
         VehicleTheme(
-            id: "g-ember",
-            name: "熔岩",
-            desc: "橙红 · 热血",
-            colors: [Color(hex: 0x2A0E0A), Color(hex: 0x8A2B12), Color(hex: 0xD9571F)]
+            id: "19994514082125376",
+            name: "树皮",
+            desc: "多彩花卉 · 树洞",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_09_file/19994512537835072_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_09_file/19994512537835072.mp4")
         ),
         VehicleTheme(
-            id: "g-steel",
-            name: "钢灰",
-            desc: "石墨 · 冷静",
-            colors: [Color(hex: 0x14181D), Color(hex: 0x333B45), Color(hex: 0x5A6673)]
+            id: "20041224813696064",
+            name: "蓝天",
+            desc: "DeepSeek拟人 · Q版",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_17_file/20041193258964032_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_17_file/20041193258964032.mp4")
+        ),
+        VehicleTheme(
+            id: "20058657591612992",
+            name: "暗调",
+            desc: "二次元 · 原神",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_20_file/20058655908124224_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_20_file/20058655908124224.mp4")
+        ),
+        VehicleTheme(
+            id: "19999230980478016",
+            name: "奶蛙",
+            desc: "3D渲染 · 国风",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_10_file/19999228594050112_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_10_file/19999228594050112.mp4")
+        ),
+        VehicleTheme(
+            id: "20119234849035328",
+            name: "积云",
+            desc: "二次元风景 · 孤树",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_12_01_file/20119233599198272_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_12_01_file/20119233599198272.mp4")
+        ),
+        VehicleTheme(
+            id: "20099872884479552",
+            name: "白玫瑰",
+            desc: "Denia · 二次元",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_28_file/20099869742749248_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_28_file/20099869742749248.mp4")
+        ),
+        VehicleTheme(
+            id: "20085808715290176",
+            name: "山坡",
+            desc: "动漫场景 · 卡通形象",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_25_file/20085802634466880_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_25_file/20085802634466880.mp4")
+        ),
+        VehicleTheme(
+            id: "20080160480318528",
+            name: "剑客",
+            desc: "二次元 · 冷峻",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_24_file/20080157594310208_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_24_file/20080157594310208.mp4")
+        ),
+        VehicleTheme(
+            id: "20114393992549952",
+            name: "标语",
+            desc: "人民有信仰 · 党徽",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_30_file/20114388547491392_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_30_file/20114388547491392.mp4")
+        ),
+        VehicleTheme(
+            id: "19994563181958720",
+            name: "治愈",
+            desc: "仰拍视角 · 夏日",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_09_file/19994560478402112_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_09_file/19994560478402112.mp4")
+        ),
+        VehicleTheme(
+            id: "17350028719345024",
+            name: "海浪",
+            desc: "海景 · 海边休闲",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_07_30_file/17349970275978624_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_07_30_file/17349970275978624.mp4")
+        ),
+        VehicleTheme(
+            id: "17603706209619328",
+            name: "雨夜",
+            desc: "城市街道 · 樱花",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_09_13_file/17603631453228416_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_09_13_file/17603631453228416.mp4")
+        ),
+        VehicleTheme(
+            id: "17316142863142272",
+            name: "嘘",
+            desc: "文字环绕 · 日向雏田",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_07_24_file/17316054854192512_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_07_24_file/17316054854192512.mp4")
+        ),
+        VehicleTheme(
+            id: "17944275928993152",
+            name: "机甲",
+            desc: "机动战士 · 机械",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_11_12_file/17944210915446144_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_11_12_file/17944210915446144.mp4")
+        ),
+        VehicleTheme(
+            id: "20121864283182144",
+            name: "暗黑",
+            desc: "二次元少女 · 原神",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_12_02_file/20121857629049920_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_12_02_file/20121857629049920.mp4")
+        ),
+        VehicleTheme(
+            id: "20041224814744640",
+            name: "宇宙",
+            desc: "deepseek · Q版",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_17_file/20041209403298880_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_17_file/20041209403298880.mp4")
+        ),
+        VehicleTheme(
+            id: "18302660491070848",
+            name: "剑光",
+            desc: "光影 · 发光武器",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_01_14_file/18302658823376256_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_01_14_file/18302658823376256.mp4")
+        ),
+        VehicleTheme(
+            id: "20040034153419840",
+            name: "二次元",
+            desc: "冬日暖阳 · 冬日雪景",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_17_file/20040002649216064_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_17_file/20040002649216064.mp4")
+        ),
+        VehicleTheme(
+            id: "20123668177179712",
+            name: "泪痣",
+            desc: "动漫少女 · 十字架耳饰",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_12_02_file/20123625729315904_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_12_02_file/20123625729315904.mp4")
+        ),
+        VehicleTheme(
+            id: "19439962905072512",
+            name: "旗帜",
+            desc: "中国国旗 · 五星红旗",
+            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
+            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_08_03_file/19439930291606400_s240q80.webp"),
+            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_08_03_file/19439930291606400.mp4")
         ),
         VehicleTheme(
             id: "19910204705690688",
@@ -80,14 +232,6 @@ enum VehicleThemeCatalog {
             colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
             posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_05_22_file/19027183998751616_s240q80.webp"),
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_05_22_file/19027183998751616.mp4")
-        ),
-        VehicleTheme(
-            id: "17815999759895936",
-            name: "五条悟",
-            desc: "咒术回战 · 蓝眼",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_10_20_file/17815907003452800_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_10_20_file/17815907003452800.mp4")
         ),
         VehicleTheme(
             id: "19932199181571136",
@@ -170,36 +314,12 @@ enum VehicleThemeCatalog {
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_09_17_file/19694818000393088.mp4")
         ),
         VehicleTheme(
-            id: "19977684595267136",
-            name: "猫耳少女",
-            desc: "居家 · 软萌",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_06_file/19977569594267200_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_06_file/19977569594267200.mp4")
-        ),
-        VehicleTheme(
             id: "17440900285189504",
             name: "白发红瞳",
             desc: "眨眼 · 灵眸",
             colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
             posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_08_15_file/17440897608437120_s240q80.webp"),
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_08_15_file/17440897608437120.mp4")
-        ),
-        VehicleTheme(
-            id: "17468477806202240",
-            name: "懒羊羊",
-            desc: "卧室 · 雨天",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_08_20_file/17468467847024000_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_08_20_file/17468467847024000.mp4")
-        ),
-        VehicleTheme(
-            id: "17469705038777728",
-            name: "紫眸少女",
-            desc: "暗紫 · 黑长直",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_08_20_file/17469703159139712_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_08_20_file/17469703159139712.mp4")
         ),
         VehicleTheme(
             id: "17429951965482368",
@@ -210,44 +330,12 @@ enum VehicleThemeCatalog {
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_08_13_file/17429942183382400.mp4")
         ),
         VehicleTheme(
-            id: "20003130825004608",
-            name: "精灵教堂",
-            desc: "丁达尔光 · 蓝白",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_11_11_file/20003127123596864_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_11_11_file/20003127123596864.mp4")
-        ),
-        VehicleTheme(
-            id: "17731785862139264",
-            name: "赤瞳",
-            desc: "斩赤红之瞳 · 红眼",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_10_05_file/17731782620990848_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_10_05_file/17731782620990848.mp4")
-        ),
-        VehicleTheme(
-            id: "18012877372968320",
-            name: "蜡笔小新",
-            desc: "风间彻 · 小伙伴",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_11_24_file/18012839448333696_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_11_24_file/18012839448333696.mp4")
-        ),
-        VehicleTheme(
             id: "17900783299841408",
             name: "海绵宝宝",
             desc: "月下 · 篝火野营",
             colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
             posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_11_04_file/17900700706917760_s240q80.webp"),
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_11_04_file/17900700706917760.mp4")
-        ),
-        VehicleTheme(
-            id: "17437385162280320",
-            name: "吉伊卡哇",
-            desc: "夏季泳池 · 气泡",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_08_14_file/17437380057156992_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_08_14_file/17437380057156992.mp4")
         ),
         VehicleTheme(
             id: "17562640137178496",
@@ -266,14 +354,6 @@ enum VehicleThemeCatalog {
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_09_27_file/17683817619574144.mp4")
         ),
         VehicleTheme(
-            id: "17565398639496576",
-            name: "利威尔兵长",
-            desc: "进击的巨人 · 绿瞳",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_09_06_file/17565330613128576_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_09_06_file/17565330613128576.mp4")
-        ),
-        VehicleTheme(
             id: "18793775318551936",
             name: "风铃公主",
             desc: "鬼刀 · 国漫",
@@ -282,28 +362,12 @@ enum VehicleThemeCatalog {
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_04_11_file/18793670881955200.mp4")
         ),
         VehicleTheme(
-            id: "18086586563677568",
-            name: "罗峰",
-            desc: "吞噬星空 · 机甲",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_12_07_file/18086582063779200_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_12_07_file/18086582063779200.mp4")
-        ),
-        VehicleTheme(
             id: "17900783298792832",
             name: "红眼光效",
             desc: "暗黑 · 霓虹",
             colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
             posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2025_11_04_file/17900694833909120_s240q80.webp"),
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2025_11_04_file/17900694833909120.mp4")
-        ),
-        VehicleTheme(
-            id: "18851589117365632",
-            name: "萧炎",
-            desc: "斗破苍穹 · 异火",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_04_21_file/18851585676135808_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_04_21_file/18851585676135808.mp4")
         ),
         VehicleTheme(
             id: "20027266056868928",
@@ -330,14 +394,6 @@ enum VehicleThemeCatalog {
             videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_07_05_file/19275695366493056.mp4")
         ),
         VehicleTheme(
-            id: "18850213490445696",
-            name: "蒙面武士",
-            desc: "刺客 · 黑白",
-            colors: [Color(hex: 0x0B1A16), Color(hex: 0x1E3A4A)],
-            posterURL: URL(string: "https://img.haowallpaper.com/cache_file/2026_04_21_file/18850209382780288_s240q80.webp"),
-            videoURL: URL(string: "https://img.haowallpaper.com/pre_cache_file/2026_04_21_file/18850209382780288.mp4")
-        ),
-        VehicleTheme(
             id: "17603706208308608",
             name: "蜡笔小新",
             desc: "荷塘 · 夏日",
@@ -359,7 +415,7 @@ enum VehicleThemeCatalog {
 }
 
 /// 当前主题（UserDefaults 持久化）
-/// 命名空间：video / photo / a-xxx（动态）/ 空或主题 id（静态 / 云端视频）
+/// 命名空间：video / photo / 空（默认）/ 云端视频主题 id
 @MainActor
 final class ThemeStore: ObservableObject {
     static let videoID = "video"
@@ -372,7 +428,14 @@ final class ThemeStore: ObservableObject {
     private static let key = "jihe.vehicle.backdrop"
 
     init() {
-        selectedID = UserDefaults.standard.string(forKey: Self.key) ?? ""
+        let stored = UserDefaults.standard.string(forKey: Self.key) ?? ""
+        // 程序动态（a-）和内置渐变（w- / g-）已下线，旧选择回到默认
+        if stored.hasPrefix("a-") || stored.hasPrefix("w-") || stored.hasPrefix("g-") {
+            selectedID = ""
+            UserDefaults.standard.set("", forKey: Self.key)
+        } else {
+            selectedID = stored
+        }
     }
 
     var current: VehicleTheme { VehicleThemeCatalog.theme(id: selectedID) }
@@ -382,12 +445,6 @@ final class ThemeStore: ObservableObject {
         case Self.videoID: return .video
         case Self.photoID: return .photo
         default:
-            if let kind = AnimatedBackdropKind(rawValue: selectedID) {
-                return .animated(kind)
-            }
-            if let wallpaper = WallpaperCatalog.item(id: selectedID) {
-                return .builtin(wallpaper)
-            }
             return .theme(VehicleThemeCatalog.theme(id: selectedID))
         }
     }
@@ -405,8 +462,6 @@ final class ThemeStore: ObservableObject {
         switch selection {
         case .video: return "我的视频"
         case .photo: return "我的照片"
-        case .animated(let kind): return kind.name
-        case .builtin(let wallpaper): return wallpaper.name
         case .theme(let theme): return theme.name
         }
     }

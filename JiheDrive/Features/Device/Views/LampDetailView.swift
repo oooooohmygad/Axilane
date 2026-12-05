@@ -80,9 +80,6 @@ struct LampDetailView: View {
                     if store.authStatusText != nil || store.unconfirmedHint != nil {
                         lampHintBanner
                     }
-                    if settling {
-                        settleCard
-                    }
                     groupCard
                     colorCard
                         .disabled(!canControl)
@@ -131,8 +128,14 @@ struct LampDetailView: View {
             }
             .sheet(isPresented: $showDiagnostics) { diagnosticsSheet }
             .sheet(isPresented: $showGroupPicker) { groupPickerSheet }
+            .overlay {
+                if settling {
+                    settleCover
+                        .transition(.opacity)
+                }
+            }
             .overlay(alignment: .bottom) {
-                if let toast {
+                if let toast, !settling {
                     ToastView(text: toast)
                         .padding(.bottom, 28)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -201,14 +204,16 @@ struct LampDetailView: View {
                     CircleIconBadge(icon: "paintpalette.fill", color: tint, size: 46)
                         .shadow(color: tint.opacity(0.45), radius: 8)
                     VStack(alignment: .leading, spacing: 3) {
-                        Text(ble.connectedDevice(for: .lamp)?.displayName ?? "未连接灯具")
+                        Text(store.catalogProductName ?? ble.connectedDevice(for: .lamp)?.displayName ?? "未连接灯具")
                             .font(.system(size: 15, weight: .bold))
                             .foregroundStyle(Theme.label)
                             .lineLimit(1)
-                        Text(store.catalogProductName ?? "通用 RGB 灯具")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.secondary)
-                            .lineLimit(1)
+                        if store.catalogProductName != nil, let bleName = ble.connectedDevice(for: .lamp)?.displayName {
+                            Text(bleName)
+                                .font(.system(size: 11, weight: .semibold))
+                                .foregroundStyle(Theme.secondary)
+                                .lineLimit(1)
+                        }
                     }
                     Spacer(minLength: 8)
                     VStack(alignment: .trailing, spacing: 8) {
@@ -233,25 +238,26 @@ struct LampDetailView: View {
         .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 
-    // MARK: - 就绪门控 loading 卡
+    // MARK: - 就绪门控：整页等待，不插在内容顶部
 
-    private var settleCard: some View {
-        HStack(spacing: 12) {
-            ProgressView()
-                .controlSize(.regular)
-            VStack(alignment: .leading, spacing: 3) {
-                Text("正在等待灯具蓝牙模块就绪")
-                    .font(.system(size: 13, weight: .semibold))
+    private var settleCover: some View {
+        ZStack {
+            Theme.groupedBackground
+            VStack(spacing: 16) {
+                ProgressView()
+                    .controlSize(.large)
+                Text("正在等待灯具就绪")
+                    .font(.system(size: 17, weight: .semibold))
                     .foregroundStyle(Theme.label)
-                Text("连接后约需 3.5 秒握手，期间下发指令会被忽略——就绪后自动开放调节")
-                    .font(.system(size: 11))
+                Text("连接后约需 3.5 秒握手\n期间下发指令会被忽略，就绪后自动开放调节")
+                    .font(.system(size: 13))
                     .foregroundStyle(Theme.secondary)
+                    .multilineTextAlignment(.center)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            Spacer(minLength: 0)
+            .padding(.horizontal, 32)
         }
-        .padding(12)
-        .background(Theme.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 
     // MARK: - 多灯同步群控卡
@@ -390,7 +396,7 @@ struct LampDetailView: View {
                             Text("正在扫描附近的速牛灯具…")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Theme.secondary)
-                            Text("只显示可识别的灯具广播名（KVNWC / 速牛命名规则）")
+                            Text("只显示速牛产品目录里的灯")
                                 .font(.system(size: 10.5))
                                 .foregroundStyle(Theme.tertiary)
                         }
@@ -400,18 +406,19 @@ struct LampDetailView: View {
                             Button {
                                 groupStore.connect(candidate)
                                 showGroupPicker = false
-                                showToast("已加入「\(candidate.name)」，等待模块就绪后同步")
+                                showToast("已加入「\(candidate.productName)」，等待模块就绪后同步")
                             } label: {
                                 HStack(spacing: 10) {
                                     CircleIconBadge(icon: "lightbulb.fill", color: Theme.brand, size: 38)
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(candidate.name)
+                                        Text(candidate.productName)
                                             .font(.system(size: 13.5, weight: .semibold))
                                             .foregroundStyle(Theme.label)
                                             .lineLimit(1)
-                                        Text("信号 \(candidate.rssi) dBm · \(LampTransport.detect(name: candidate.name)?.title ?? "未知通道")")
-                                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                        Text("\(candidate.name) · \(candidate.rssi) dBm")
+                                            .font(.system(size: 10.5, weight: .medium))
                                             .foregroundStyle(Theme.secondary)
+                                            .lineLimit(1)
                                     }
                                     Spacer(minLength: 8)
                                     Image(systemName: "chevron.right")

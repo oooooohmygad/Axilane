@@ -15,6 +15,7 @@ struct DeviceTabView: View {
     @ObservedObject private var dashcamStore = DashcamStore.shared
     @ObservedObject private var blueBabeStore = BlueBabeMeterStore.shared
     @ObservedObject private var zxStore = ZxMeterStore.shared
+    @ObservedObject private var dlStore = DLMeterStore.shared
 
     @State private var showScan = false
     @State private var showBLELogs = false
@@ -189,7 +190,7 @@ struct DeviceTabView: View {
 
     /// 主列表里除两类计量模块外的设备（计量模块合并成单条入口）
     private var mainKinds: [DeviceKind] {
-        DeviceKind.allCases.filter { $0 != .meterZX && $0 != .meterBlueBabe }
+        DeviceKind.allCases.filter { !DeviceKind.meterKinds.contains($0) }
     }
 
     /// 已连接的每一类各自跑自己的 Store（多类可同时轮询）。
@@ -248,6 +249,13 @@ struct DeviceTabView: View {
         } else {
             zxStore.deactivate()
         }
+
+        if kinds.contains(.meterDL) {
+            dlStore.attach(ble)
+            dlStore.startPolling()
+        } else {
+            dlStore.deactivate()
+        }
     }
 
     /// 停掉全部 Store 的轮询与回调（连接状态不动）；回到设备页由 syncListPolling 恢复
@@ -259,6 +267,7 @@ struct DeviceTabView: View {
         lampStore.deactivate()
         blueBabeStore.stopPolling()
         zxStore.stopPolling()
+        dlStore.stopPolling()
     }
 
     /// 清除全部蓝牙缓存并断开：BLE 记忆/扫描/日志 + 各设备 Store 缓存
@@ -271,6 +280,7 @@ struct DeviceTabView: View {
         lampStore.clearCache()
         blueBabeStore.clearCache()
         zxStore.clearCache()
+        dlStore.clearCache()
         syncListPolling()
     }
 
@@ -306,7 +316,7 @@ struct DeviceTabView: View {
 
     /// 计量模块单条入口：zx / 蓝宝不分别列出，连接成功后按广播名自动识别并进对应详情
     private var meterGroupCard: some View {
-        let meterKinds: [DeviceKind] = [.meterZX, .meterBlueBabe]
+        let meterKinds: [DeviceKind] = [.meterZX, .meterBlueBabe, .meterDL]
         let connectedKind = meterKinds.first { ble.isConnected($0) }
         let connectedDevice = connectedKind.flatMap { ble.connectedDevice(for: $0) }
         let remembered = meterKinds.compactMap { DeviceBLEManager.savedConnections()[$0]?.name }
@@ -314,7 +324,7 @@ struct DeviceTabView: View {
         let subtitle: String = {
             if let connectedDevice { return connectedDevice.displayName }
             if let remembered { return "上次连接：\(remembered)" }
-            return "XDWL / BlueBabe · 连接后自动识别"
+            return "XDWL / BlueBabe / 达锂 · 连接后自动识别"
         }()
         return AppleCard(padding: 14, onTap: {
             if let connectedKind {
@@ -352,6 +362,22 @@ struct DeviceTabView: View {
         .accessibilityLabel("计量模块")
     }
 
+    /// 灯具在卡片上显示产品名，蓝牙广播名留给详情页副标题。
+    private func deviceFacingName(_ device: BLEDevice?) -> String {
+        guard let device else { return "" }
+        if device.kind == .lamp, let product = LampCatalog.productName(for: device.name), !product.isEmpty {
+            return product
+        }
+        return device.displayName
+    }
+
+    private func rememberedFacingName(_ name: String, kind: DeviceKind) -> String {
+        if kind == .lamp, let product = LampCatalog.productName(for: name), !product.isEmpty {
+            return product
+        }
+        return name
+    }
+
     private func deviceCard(_ kind: DeviceKind) -> some View {
         // 记录仪走 WiFi 直连（DashcamStore），其余按蓝牙连接状态
         let connected = kind == .dashcam ? dashcamStore.isConnected : ble.isConnected(kind)
@@ -361,7 +387,7 @@ struct DeviceTabView: View {
         let accent = kind.accent
         return AppleCard(padding: 14, onTap: {
             if kind == .dashcam {
-                // 不进蓝牙扫描：详情页内自动探测 192.168.1.254 / 192.168.169.1
+                // 不进蓝牙扫描，也不自动探测。进详情后由用户点一键连接。
                 path.append(kind)
                 return
             }
@@ -401,7 +427,9 @@ struct DeviceTabView: View {
                                 StatusPill(text: "已连接", color: Theme.green, pulsing: true)
                             }
                         }
-                        Text(connected ? (device?.displayName ?? kind.detail) : (rememberedName.map { "上次连接：\($0)" } ?? kind.detail))
+                        Text(connected
+                             ? (device.map(deviceFacingName) ?? kind.detail)
+                             : (rememberedName.map { "上次连接：\(rememberedFacingName($0, kind: kind))" } ?? kind.detail))
                             .font(Theme.caption)
                             .foregroundStyle(Theme.secondary)
                             .lineLimit(1)
@@ -437,14 +465,11 @@ struct DeviceTabView: View {
         switch kind {
         case .bms:
             let rt = bmsStore.realtime
-            // SOC 帧未到达时（刚连接）不显示误导性的 0%，只显示已有数据
             let soc = rt?.soc ?? 0
             return AnyView(HStack(spacing: 8) {
-                if soc > 0 {
-                    summaryTile(value: "\(soc)", unit: "%", label: "电量", color: Theme.green)
-                }
-                summaryTile(value: fmt1(rt?.totalVoltage), unit: "V", label: "电压", color: Theme.brand)
-                summaryTile(value: fmt1(rt.map { abs($0.current) }), unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
+                summaryTile(value: "\(soc)", unit: "%", label: "电量", color: Theme.green)
+                summaryTile(value: String(format: "%.1f", rt?.totalVoltage ?? 0), unit: "V", label: "电压", color: Theme.brand)
+                summaryTile(value: String(format: "%.1f", abs(rt?.current ?? 0)), unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
                 summaryTile(value: "\(rt.map { abs($0.power) } ?? 0)", unit: "W", label: "功率", color: Theme.orange)
             })
         case .shilanLight:
@@ -524,6 +549,14 @@ struct DeviceTabView: View {
                 summaryTile(value: t1?.totalVoltage.map { String(format: "%.1f", $0) } ?? "--", unit: "V", label: "电压", color: Theme.brand)
                 summaryTile(value: t1?.totalCurrent.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
                 summaryTile(value: t1?.batteryStatus ?? "--", unit: "", label: "状态", color: Theme.secondary)
+            })
+        case .meterDL:
+            let snap = dlStore.snapshot
+            return AnyView(HStack(spacing: 8) {
+                summaryTile(value: snap?.soc.map { String(format: "%.0f", $0) } ?? "--", unit: "%", label: "电量", color: Color(hex: 0x3B82F6))
+                summaryTile(value: snap?.totalVoltage.map { String(format: "%.1f", $0) } ?? "--", unit: "V", label: "电压", color: Theme.brand)
+                summaryTile(value: snap?.current.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
+                summaryTile(value: snap?.statusText ?? "--", unit: "", label: "状态", color: Theme.secondary)
             })
         }
     }
@@ -752,6 +785,7 @@ struct DeviceTabView: View {
         case .dashcam: DashcamDetailView(store: dashcamStore)
         case .meterZX: BMSDetailView(source: .zxMeter)
         case .meterBlueBabe: BMSDetailView(source: .blueBabe)
+        case .meterDL: BMSDetailView(source: .dlMeter)
         }
     }
 }

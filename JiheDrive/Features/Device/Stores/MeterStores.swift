@@ -6,6 +6,7 @@ struct MeterSnapshot: Identifiable {
     enum Source: String {
         case blueBabe = "蓝宝计量"
         case zx = "zx计量"
+        case dl = "达锂计量"
     }
 
     let id: String

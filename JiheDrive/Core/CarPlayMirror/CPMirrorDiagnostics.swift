@@ -203,6 +203,15 @@ enum CPUserFacing {
         if text.contains("后台没有保活") || text.contains("系统会挂起") {
             return "系统把 App 挂起了，已停止 CarPlay 和仪表投屏。可打开后台画中画或保持屏幕常亮后再启动。"
         }
+        if text.contains("Wi-Fi 已断开") {
+            return "Wi-Fi 已断开，已自动停止 CarPlay。连上网络后可再点启动。"
+        }
+        if text.contains("Wi-Fi 已切换") {
+            return "Wi-Fi 已切换，原来的 CarPlay 会话失效，已自动停止。连上要用的网络后可再点启动。"
+        }
+        if text.contains("连接异常，已自动停止") {
+            return "CarPlay 没有恢复画面，已自动停止。可再点启动。"
+        }
         if text.contains("自动重连未恢复") {
             return "CarPlay 被系统中断（常见于锁屏收回），自动重连没有恢复，已停止投屏和本机 CarPlay。请再点启动。"
         }

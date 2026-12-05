@@ -177,9 +177,10 @@ final class DashcamStore: ObservableObject {
         for candidate in candidateHosts {
             let started = Date()
             // 探测以 HTTP 200 为准：心跳响应体各固件字段不一，不依赖 XML 结构
-            let (_, httpStatus) = await self.command(8888, host: candidate, detailed: detailed)
+            let (response, httpStatus) = await self.command(8888, host: candidate, detailed: detailed)
             let elapsed = Int(Date().timeIntervalSince(started) * 1000)
-            if httpStatus == 200 {
+            // 家里路由器常在 192.168.1.254 回一个网页，HTTP 200 不能当记录仪
+            if httpStatus == 200, Self.isDashcamCGI(response) {
                 if detailed { appendLog("探测 \(candidate)：HTTP 200 ✓（\(elapsed)ms）") }
                 return candidate
             }
@@ -285,7 +286,11 @@ final class DashcamStore: ObservableObject {
         heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
             Task { @MainActor in
                 guard let self, self.isConnected else { return }
-                _ = await self.command(8888)
+                let (response, httpStatus) = await self.command(8888)
+                if httpStatus == 200, !Self.isDashcamCGI(response) {
+                    self.appendLog("当前网络不是记录仪，取消已连接")
+                    self.disconnect()
+                }
             }
         }
         // 状态轮询：电量 8013 + 录像状态 3014
@@ -478,17 +483,23 @@ final class DashcamStore: ObservableObject {
             // 拉流前先让设备开启直播流：
             // Ly 方案走旧 CGI cmd=2015；Qz 方案对 2015 一律回 Status=-1（8888 也一样），
             // Qz 开流序列：enterrecorder → rec=1，之后 RTSP 才监听 554。
+            // 中途被 haltPreview（进设置）打断就停手，避免把设置模式又拉回录像。
+            guard self.liveActive else { return }
             if scheme == "Qz" {
                 let (enter, enterText) = await rawPost("/app/enterrecorder")
+                guard self.liveActive else { return }
                 if !enter { appendLog("进入录像模式失败：\(enterText)") }
                 let (rec, recText) = await rawPost("/app/setparamvalue?param=rec&value=1")
+                guard self.liveActive else { return }
                 if !rec { appendLog("开启直播录像失败：\(recText)") }
             } else {
                 let (res, _) = await self.command(2015, par: 1)
+                guard self.liveActive else { return }
                 if !res.ok {
                     self.appendLog("开启直播流失败（\(res.status)），仍尝试拉流")
                 }
             }
+            guard self.liveActive else { return }
             let client = DashcamRTSPClient(host: self.host)
             client.onLog = { text in Task { @MainActor in self.appendLog("RTSP \(text)") } }
             client.onError = { text in
@@ -510,6 +521,44 @@ final class DashcamStore: ObservableObject {
             client.start()
             self.appendLog("开始拉流 rtsp://\(self.host)")
         }
+    }
+
+    /// 只停本地预览，不给设备发退出命令（进设置页时用，避免和 setting=enter 打架）
+    func haltPreview() {
+        guard liveActive else { return }
+        liveActive = false
+        let client = rtspClient
+        rtspClient = nil
+        client?.stop()
+        decoder.invalidate()
+    }
+
+    /// 官方进设置：先停录像，再 POST /app/setting?param=enter。不在设置模式里改参数，固件不落盘。
+    func beginQzSettings() async {
+        guard scheme == "Qz" else { return }
+        guard !Task.isCancelled else { return }
+        haltPreview()
+        let (stopOK, stopText) = await rawPost("/app/setparamvalue?param=rec&value=0")
+        // 页面已经关掉就别再发 setting=enter，交给 endQzSettings 恢复直播
+        guard !Task.isCancelled else { return }
+        if stopOK {
+            recording = false
+            recordSeconds = nil
+        } else {
+            appendLog("进入设置前停止录像失败：\(stopText)")
+        }
+        let (ok, text) = await rawPost("/app/setting?param=enter", timeout: 20)
+        guard !Task.isCancelled else { return }
+        appendLog(ok ? "已进入设置模式" : "进入设置模式失败：\(text)")
+    }
+
+    /// 官方离开设置：exitrecorder → setting=exit，再回到直播（enterrecorder + 开录像）
+    func endQzSettings() async {
+        guard scheme == "Qz" else { return }
+        _ = await rawPost("/app/exitrecorder")
+        let (ok, text) = await rawPost("/app/setting?param=exit", timeout: 20)
+        appendLog(ok ? "已退出设置模式" : "退出设置模式失败：\(text)")
+        if isConnected { startLive() }
     }
 
     func stopLive(reason: String? = nil) {
@@ -563,13 +612,13 @@ final class DashcamStore: ObservableObject {
     }
 
     /// 直连 HTTP GET（Qz 方案 /app/* JSON 接口），同样过串行闸
-    func rawGet(_ path: String) async -> (ok: Bool, text: String) {
+    func rawGet(_ path: String, timeout: TimeInterval = 10) async -> (ok: Bool, text: String) {
         guard !host.isEmpty else { return (false, "未连接记录仪") }
         await cgiGate.enter()
         defer { cgiGate.leave() }
         guard let url = URL(string: "http://\(host)\(path)") else { return (false, "URL 无效") }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 10
+        request.timeoutInterval = timeout
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
             let status = (response as? HTTPURLResponse)?.statusCode ?? -1
@@ -581,13 +630,13 @@ final class DashcamStore: ObservableObject {
     }
 
     /// 直连 HTTP POST（Qz 方案 /app/setparamvalue 等），同样过串行闸
-    func rawPost(_ path: String) async -> (ok: Bool, text: String) {
+    func rawPost(_ path: String, timeout: TimeInterval = 10) async -> (ok: Bool, text: String) {
         guard !host.isEmpty else { return (false, "未连接记录仪") }
         await cgiGate.enter()
         defer { cgiGate.leave() }
         guard let url = URL(string: "http://\(host)\(path)") else { return (false, "URL 无效") }
         var request = URLRequest(url: url)
-        request.timeoutInterval = 10
+        request.timeoutInterval = timeout
         request.httpMethod = "POST"
         do {
             let (data, response) = try await URLSession.shared.data(for: request)
@@ -614,13 +663,26 @@ final class DashcamStore: ObservableObject {
         return ok
     }
 
-    /// SD 卡格式化（Qz /app/sdformat / Ly 3010&par=1），调用方负责二次确认
+    /// HTTP 200 且 JSON result 缺省或为 0 才算成功（Qz 失败也常回 200 + result≠0）
+    static func jsonAccepted(httpOK: Bool, text: String) -> Bool {
+        guard httpOK else { return false }
+        guard let data = text.data(using: .utf8),
+              let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let result = object["result"] else { return true }
+        if let number = result as? Int { return number == 0 }
+        if let number = result as? NSNumber { return number.intValue == 0 }
+        if let text = result as? String { return text == "0" }
+        return false
+    }
+
+    /// SD 卡格式化（Qz POST /app/sdformat / Ly 3010&par=1），调用方负责二次确认
     func formatSDCard() async -> Bool {
-        var ok = false
+        let ok: Bool
         if scheme == "Qz" {
-            (ok, _) = await rawGet("/app/sdformat")
-        }
-        if !ok {
+            let (posted, text) = await rawPost("/app/sdformat", timeout: 20)
+            ok = Self.jsonAccepted(httpOK: posted, text: text)
+            if !ok { appendLog("SD 卡格式化响应：\(text.prefix(120))") }
+        } else {
             let (res, _) = await command(3010, par: 1)
             ok = res.ok
         }
@@ -629,13 +691,14 @@ final class DashcamStore: ObservableObject {
         return ok
     }
 
-    /// 恢复出厂（Qz /app/reset / Ly 3011），调用方负责二次确认
+    /// 恢复出厂（Qz POST /app/reset / Ly 3011），调用方负责二次确认
     func factoryReset() async -> Bool {
-        var ok = false
+        let ok: Bool
         if scheme == "Qz" {
-            (ok, _) = await rawGet("/app/reset")
-        }
-        if !ok {
+            let (posted, text) = await rawPost("/app/reset", timeout: 20)
+            ok = Self.jsonAccepted(httpOK: posted, text: text)
+            if !ok { appendLog("恢复出厂响应：\(text.prefix(120))") }
+        } else {
             let (res, _) = await command(3011)
             ok = res.ok
         }
@@ -731,6 +794,11 @@ final class DashcamStore: ObservableObject {
         }
         let status = Int(tags["Status"] ?? "") ?? (tags.isEmpty ? -1 : 0)
         return (status, tags)
+    }
+
+    /// 记录仪 CGI 一定带 Cmd 或 Status。普通网页的 html/head 不算。
+    private static func isDashcamCGI(_ response: CGIResponse) -> Bool {
+        response.tags["Cmd"] != nil || response.tags["Status"] != nil
     }
 
     private func appendLog(_ text: String) {

@@ -34,7 +34,10 @@ final class LampGroupStore: NSObject, ObservableObject {
 
     struct Candidate: Identifiable, Equatable {
         let id: UUID
+        /// 蓝牙广播名，连接和通道识别仍用它
         var name: String
+        /// 产品目录名，列表上显示这个
+        var productName: String
         var rssi: Int
     }
 
@@ -111,7 +114,7 @@ final class LampGroupStore: NSObject, ObservableObject {
         stopScan()
         lamps.append(GroupLamp(
             id: candidate.id,
-            name: candidate.name,
+            name: candidate.productName,
             transport: LampTransport.detect(name: candidate.name)
         ))
         central.connect(p)
@@ -262,12 +265,12 @@ extension LampGroupStore: CBCentralManagerDelegate {
             self.peripherals[id] = peripheral
             let advName = (advertisementData[CBAdvertisementDataLocalNameKey] as? String) ?? peripheral.name ?? ""
             if !advName.isEmpty { self.advNames[id] = advName }
-            // 只收录能识别为速牛灯具的广播名（KVNWC / 7 位起名规则），排除主灯与已连接灯
+            // 只收产品目录能对上的速牛灯。通道规则会把任意 7 位名字收进来，这里不要。
             guard let name = self.advNames[id], !name.isEmpty,
-                  LampTransport.detect(name: name) != nil,
+                  let match = LampCatalog.match(for: name),
                   !self.excludedIDs.contains(id),
                   !self.lamps.contains(where: { $0.id == id }) else { return }
-            let candidate = Candidate(id: id, name: name, rssi: RSSI.intValue)
+            let candidate = Candidate(id: id, name: name, productName: match.productName, rssi: RSSI.intValue)
             if let index = self.candidates.firstIndex(where: { $0.id == id }) {
                 self.candidates[index] = candidate
             } else {

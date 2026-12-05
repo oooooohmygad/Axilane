@@ -752,6 +752,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         case .meterBlueBabe:
             // 蓝宝计量模块：FFE0 服务 / FFE1 通知 / FFE2 写入
             preferredNotify = "FFE1"
+        case .meterDL:
+            // 达锂计量：FFE0 服务，通知特征按属性找，写入走带 write 的特征
+            preferredNotify = "FFE1"
         case .dashcam:
             // 记录仪是 WiFi 设备，不会经蓝牙扫描连上；仅补穷举分支
             preferredNotify = "FFE1"
@@ -824,6 +827,15 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             preferred = "FFE2"
         case .meterBlueBabe:
             preferred = "FFE2"
+        case .meterDL:
+            // 达锂的写特征不固定，取服务里第一个可写特征
+            if let notify = session.activeNotify, let chars = notify.service?.characteristics {
+                let writable = chars.filter {
+                    $0.properties.contains(.write) || $0.properties.contains(.writeWithoutResponse)
+                }
+                if let first = writable.first { return first }
+            }
+            preferred = "FFE1"
         case .dashcam:
             // 记录仪是 WiFi 设备，不会经蓝牙扫描连上；仅补穷举分支
             preferred = "FFE1"
@@ -1054,7 +1066,7 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         advertisementData: [String: Any],
         rssi RSSI: NSNumber
     ) {
-        let name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String)
+        var name = (advertisementData[CBAdvertisementDataLocalNameKey] as? String)
             ?? peripheral.name
             ?? ""
         let services = advertisementData[CBAdvertisementDataServiceUUIDsKey] as? [CBUUID]
@@ -1083,6 +1095,9 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
                 }
             }
             return
+        }
+        if kind == .meterDL, name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            name = "达锂计量"
         }
         guard scanKinds.contains(kind) else {
             log("\(kind.shortTitle) 不在当前筛选范围，已隐藏：\(name)")

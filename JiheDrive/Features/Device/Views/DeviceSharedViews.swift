@@ -239,7 +239,7 @@ struct DeviceScanSheet: View {
         switch activeFilter {
         case .all: return nil
         case .kind(let kind): return [kind]
-        case .meterGroup: return [.meterZX, .meterBlueBabe]
+        case .meterGroup: return [.meterZX, .meterBlueBabe, .meterDL]
         }
     }
 
@@ -389,7 +389,7 @@ struct DeviceScanSheet: View {
                 filterChip(.all, title: "全部", icon: "circle.grid.2x2.fill", tint: Theme.brand)
                 // 记录仪走 WiFi 直连不进蓝牙扫描，只列 scannableKinds；
                 // zx / 蓝宝两个计量模块合并成一个入口
-                ForEach(DeviceKind.scannableKinds.filter { $0 != .meterZX && $0 != .meterBlueBabe }) { kind in
+                ForEach(DeviceKind.scannableKinds.filter { !DeviceKind.meterKinds.contains($0) }) { kind in
                     filterChip(.kind(kind), title: kind.shortTitle, icon: kind.icon, tint: kind.accent)
                 }
                 filterChip(.meterGroup, title: "计量模块", icon: "gauge", tint: Color(hex: 0x2BD1A0))
@@ -419,6 +419,22 @@ struct DeviceScanSheet: View {
 
     // MARK: 设备卡
 
+    /// 灯具扫到后标题用产品目录名，和速调试列表一样。
+    private func scanTitle(_ device: BLEDevice) -> String {
+        if device.kind == .lamp, let product = LampCatalog.productName(for: device.name), !product.isEmpty {
+            return product
+        }
+        return device.displayName
+    }
+
+    /// 已经用产品名当标题时，蓝牙名放到副标题。
+    private func scanBleName(_ device: BLEDevice) -> String? {
+        guard device.kind == .lamp,
+              let product = LampCatalog.productName(for: device.name),
+              !product.isEmpty, product != device.name else { return nil }
+        return device.name
+    }
+
     private func deviceCard(_ device: BLEDevice) -> some View {
         let isConnecting = connectingID == device.id
         let accent = device.kind.accent
@@ -439,8 +455,7 @@ struct DeviceScanSheet: View {
             .frame(width: 42, height: 42)
 
             VStack(alignment: .leading, spacing: 4) {
-                // 扫描行标题 = 广播名（不改用户的蓝牙名）；分类收进下面一行
-                Text(device.displayName)
+                Text(scanTitle(device))
                     .font(Theme.headline)
                     .foregroundStyle(Theme.label)
                     .lineLimit(1)
@@ -449,6 +464,10 @@ struct DeviceScanSheet: View {
                         .padding(.horizontal, 7)
                         .padding(.vertical, 2.5)
                         .background(accent.opacity(0.12), in: Capsule())
+                    if let bleName = scanBleName(device) {
+                        Text(bleName)
+                            .lineLimit(1)
+                    }
                     if isConnecting {
                         Label("连接中…", systemImage: "circle.dotted")
                     } else {

@@ -6,8 +6,6 @@ import UIKit
 enum BackdropSelection: Equatable {
     case video
     case photo
-    case animated(AnimatedBackdropKind)
-    case builtin(BuiltInWallpaper)
     case theme(VehicleTheme)
 
     var isDefault: Bool {
@@ -160,12 +158,6 @@ struct HeroStage: View {
                 } else {
                     placeholderBackdrop.overlay(scrim)
                 }
-
-            case .animated(let kind):
-                AnimatedBackdrop(kind: kind).overlay(scrim)
-
-            case .builtin(let wallpaper):
-                BuiltInWallpaperView(wallpaper: wallpaper).overlay(scrim)
 
             case .theme(let theme):
                 if theme.isDefault {

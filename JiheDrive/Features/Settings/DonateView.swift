@@ -28,10 +28,10 @@ struct DonateEntryCard: View {
                     .foregroundStyle(Color(hex: 0xF97316))
                     .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("施舍开发者")
+                    Text("请开发者喝杯咖啡")
                         .font(.system(size: 17))
                         .foregroundStyle(Theme.label)
-                    Text("你们的施舍，是我的动力")
+                    Text("多少随意，都是心意")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.secondary)
                 }
@@ -77,7 +77,7 @@ struct DonateView: View {
                 .padding(.bottom, 28)
             }
             .background(Theme.groupedBackground)
-            .navigationTitle("施舍一下")
+            .navigationTitle("赞赏作者")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -116,10 +116,10 @@ struct DonateView: View {
                     .frame(width: 64, height: 64)
                     .background(Color.white.opacity(0.16), in: Circle())
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
-                Text("施舍开发者 喝杯咖啡")
+                Text("请开发者喝杯咖啡吧")
                     .font(.system(size: 21, weight: .bold))
                     .foregroundStyle(.white)
-                Text("赏一碗，今晚加鸡腿")
+                Text("心意随意，感谢你的支持")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.82))
             }
@@ -132,7 +132,7 @@ struct DonateView: View {
     // MARK: 支持标语（头卡下方一句话）
 
     private var supportSlogan: some View {
-        Text("这 App 就一个人在养。觉得还行，就施舍一下：微信扫码赞赏，或者支付宝直接扔过来。多少都行，主要是个心意。")
+        Text("这个 App 由一个人在业余时间维护。如果它帮到了你，可以请作者喝杯咖啡——不请也完全没关系。")
             .font(.system(size: 12.5))
             .foregroundStyle(Theme.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -164,7 +164,7 @@ struct DonateView: View {
                     Button {
                         openAlipay()
                     } label: {
-                        Label("点按扔过去", systemImage: "arrow.up.right")
+                        Label("立即转账", systemImage: "arrow.up.right")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
@@ -223,7 +223,7 @@ struct DonateView: View {
     /// 点击 = 复制抖音号 + 跳转抖音；不再放 42pt 二维码缩略图（太小扫不出也看不清）。
     private var partnerSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("合作 / 共创伙伴")
+            Text("车友 · 合作伙伴")
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.secondary)
                 .padding(.horizontal, 4)
@@ -299,7 +299,7 @@ struct DonateView: View {
     // MARK: 底部致谢
 
     private var thanksFooter: some View {
-        Text("你们的施舍和赞赏，是我继续更新的动力。")
+        Text("谢谢每一位支持的朋友，这是我继续更新的动力。")
             .font(.system(size: 11))
             .foregroundStyle(Theme.tertiary)
             .multilineTextAlignment(.center)
