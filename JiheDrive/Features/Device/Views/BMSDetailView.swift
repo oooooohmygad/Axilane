@@ -604,6 +604,10 @@ struct BMSDetailView: View {
                         }
                     }
 
+                    if source == .dlMeter {
+                        DLMeterTokenEditor(store: dlStore)
+                    }
+
                     settingsGroup("连接") {
                         settingsRow("设备", deviceName)
                         settingsRow("状态", connected ? "已连接" : "未连接", tint: connected ? Theme.green : Theme.secondary)

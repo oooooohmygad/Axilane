@@ -7,6 +7,7 @@ struct DLMeterDetailView: View {
     var body: some View {
         ScrollView(showsIndicators: false) {
             VStack(alignment: .leading, spacing: 14) {
+                DLMeterTokenEditor(store: store)
                 AppleCard(padding: 14) {
                     VStack(alignment: .leading, spacing: 8) {
                         Text("连接进度")
@@ -58,6 +59,72 @@ struct DLMeterDetailView: View {
         case .handshaking: return "正在和服务器交换密钥，通过后才读电量"
         case .ready: return "密钥已就绪，正在读取实时数据"
         case .failed(let text): return text
+        }
+    }
+}
+
+/// 抓包得到的小程序请求头 token。保存后立刻重新向达锂服务器换密钥。
+struct DLMeterTokenEditor: View {
+    @ObservedObject var store: DLMeterStore
+    @State private var draft = DLMeterProtocol.token
+
+    var body: some View {
+        AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("达锂登录 token")
+                    .font(Theme.headline)
+                    .foregroundStyle(Theme.label)
+                Text("把小程序请求头里的 token 粘贴到这里。换连接密钥时会带上，只保存在本机。")
+                    .font(.system(size: 12))
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                TextField("粘贴 token", text: $draft)
+                    .font(.system(size: 13, design: .monospaced))
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .padding(.horizontal, 12)
+                    .frame(height: 40)
+                    .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                HStack(spacing: 10) {
+                    Button {
+                        if let text = UIPasteboard.general.string {
+                            draft = text.trimmingCharacters(in: .whitespacesAndNewlines)
+                        }
+                    } label: {
+                        Text("粘贴")
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(Theme.label)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Theme.surfaceAlt, in: Capsule())
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
+                    Button {
+                        store.useToken(draft)
+                    } label: {
+                        Text("保存并重试")
+                            .font(.system(size: 13, weight: .bold))
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 14)
+                            .padding(.vertical, 8)
+                            .background(Theme.brand, in: Capsule())
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
+                    .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    Spacer(minLength: 0)
+                    if store.hasToken {
+                        Button {
+                            draft = ""
+                            store.useToken("")
+                        } label: {
+                            Text("清除")
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.red)
+                        }
+                        .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
+                    }
+                }
+            }
         }
     }
 }
