@@ -30,8 +30,6 @@ struct MirrorView: View {
     @State var autoPiPOnBackground = CPDisplayConfig.autoPiPOnBackground
     /// 分辨率/帧率/图标大小属「重启 CarPlay 生效」参数：改动后亮出提示，关弹窗复位
     @State var displayNeedsRestart = false
-    @State private var showStartupHint = false
-    @State private var startupHintTask: Task<Void, Never>?
     @State private var exitButtonVisible = true
     @State private var exitFadeTask: Task<Void, Never>?
     @State private var showVehicleInfo = false
@@ -249,41 +247,12 @@ struct MirrorView: View {
                         }
                     }
                     .clipped()
-                    VStack {
-                        HStack {
-                            StatusPill(
-                                text: controller.phase.label,
-                                color: phaseColor,
-                                pulsing: awaitingPicture
-                            )
-                            Spacer(minLength: 0)
-                        }
-                        .padding(12)
-                        Spacer(minLength: 0)
-                    }
-                    .allowsHitTesting(false)
                 } else {
-                    VStack(spacing: 12) {
-                        ZStack {
-                            Circle()
-                                .fill(phaseColor.opacity(0.16))
-                                .frame(width: 72, height: 72)
-                            Image(systemName: controller.phase.isRunning
-                                  ? "iphone.gen3.radiowaves.left.and.right"
-                                  : "airplayvideo")
-                                .font(.system(size: 28, weight: .semibold))
-                                .foregroundStyle(phaseColor)
-                        }
-                        Text(previewPlaceholderTitle)
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.92))
-                        Text(controller.phase.isRunning
-                             ? "出画后点「全屏」即可直接触控仪表"
-                             : "先连仪表热点，再点下方启动")
-                            .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(.white.opacity(0.55))
-                    }
-                    .padding(.horizontal, 24)
+                    Image(systemName: controller.phase.isRunning
+                          ? "iphone.gen3.radiowaves.left.and.right"
+                          : "airplayvideo")
+                        .font(.system(size: 28, weight: .semibold))
+                        .foregroundStyle(.white.opacity(0.72))
                 }
             }
             .aspectRatio(streamAspect, contentMode: .fit)
@@ -296,11 +265,10 @@ struct MirrorView: View {
 
             if controller.hasVideo {
                 HStack(spacing: 10) {
-                    previewActionButton(icon: "arrow.up.left.and.arrow.down.right",
-                                        title: "全屏", tint: Theme.brand) {
+                    previewActionButton(icon: "arrow.up.left.and.arrow.down.right", title: "全屏") {
                         showFullscreen = true
                     }
-                    previewActionButton(icon: "pip.enter", title: "画中画", tint: Theme.teal) {
+                    previewActionButton(icon: "pip.enter", title: "画中画") {
                         _ = controller.startPictureInPicture()
                     }
                 }
@@ -310,15 +278,15 @@ struct MirrorView: View {
     }
 
     /// 预览下方操作行的宽按钮
-    private func previewActionButton(icon: String, title: String, tint: Color,
+    private func previewActionButton(icon: String, title: String,
                                      action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Label(title, systemImage: icon)
-                .font(.system(size: 14, weight: .bold))
-                .foregroundStyle(tint)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.label)
                 .frame(maxWidth: .infinity)
-                .frame(height: 42)
-                .background(tint.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                .frame(height: 44)
+                .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
         .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
     }
@@ -528,29 +496,8 @@ struct MirrorView: View {
                                pulsing: awaitingPicture)
                 }
 
-                // 进度条只在真正启动中 / 自检失败时显示；停止后收起，避免像还在加载
-                if showLaunchProgress {
-                    PhaseStepTracker(steps: Self.startupSteps,
-                                     completed: startupProgress.completed,
-                                     active: startupProgress.active,
-                                     failed: startupProgress.failed,
-                                     accent: phaseColor)
-
-                    if controller.phase.isRunning, checkFailure == nil {
-                        HStack(alignment: .top, spacing: 8) {
-                            Image(systemName: "info.circle")
-                                .font(.system(size: 13, weight: .semibold))
-                                .foregroundStyle(Theme.brand)
-                            Text(connectionGuide)
-                                .font(Theme.footnote)
-                                .foregroundStyle(Theme.secondary)
-                                .fixedSize(horizontal: false, vertical: true)
-                        }
-                        .padding(10)
-                        .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                    }
-                } else if !controller.hasVideo, !store.resolvedSSID.isEmpty {
-                    Text("将使用「\(store.resolvedSSID)」发起会话")
+                if !controller.hasVideo, !controller.phase.isRunning, !store.resolvedSSID.isEmpty {
+                    Text("将使用「\(store.resolvedSSID)」")
                         .font(.system(size: 12, weight: .medium))
                         .foregroundStyle(Theme.tertiary)
                 }
@@ -567,18 +514,6 @@ struct MirrorView: View {
                     }
                     .padding(10)
                     .background(Theme.orange.opacity(0.12), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                } else if showStartupHint {
-                    HStack(alignment: .top, spacing: 8) {
-                        Image(systemName: "info.circle")
-                            .foregroundStyle(Theme.orange)
-                        Text("手机还没回连。请确认已加入仪表热点、Wi-Fi 名称密码一致，并允许本 App 使用本地网络。")
-                            .font(Theme.caption)
-                            .foregroundStyle(Theme.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
-                    }
-                    .padding(10)
-                    .background(Theme.orange.opacity(0.1))
-                    .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
                 }
 
                 if case .liveFallback = controller.phase {
@@ -623,13 +558,6 @@ struct MirrorView: View {
         }
     }
 
-    /// 停止 / 未启动时不挂进度条；启动中或自检失败才显示，避免停完还像在加载
-    private var showLaunchProgress: Bool {
-        if checkFailure != nil || runningChecks { return true }
-        if controller.hasVideo { return false }
-        return controller.phase.isRunning
-    }
-
     private var launchSubtitle: String {
         if controller.hasVideo { return "本地预览与触控可用" }
         switch controller.phase {
@@ -644,70 +572,6 @@ struct MirrorView: View {
         }
     }
 
-    private var previewPlaceholderTitle: String {
-        if controller.phase.isRunning { return "正在连接，画面就绪后显示在这里" }
-        if case .stopped = controller.phase { return "投屏已停止" }
-        if case .failed = controller.phase { return "异常已停止，可再启动" }
-        return "启动后画面显示在这里"
-    }
-
-    // MARK: - 启动步骤与进度
-
-    static let phaseSteps = ["配件端点", "iAP2 链路", "配件认证", "配件识别", "会话请求", "控制连接", "画面输出"]
-    /// 启动全流程：自检是第 0 步——点启动立即进进度，自检不再挡在按钮前面
-    static let startupSteps = ["自检"] + phaseSteps
-
-    /// 启动进度（相对 startupSteps）：自检中=第 0 步进行中；
-    /// 自检硬性失败=第 0 步染红；之后随引导阶段逐格点亮。
-    private var startupProgress: (completed: Int, active: Int, failed: Bool) {
-        if let checkFailure { return (0, -1, true) }
-        if runningChecks { return (0, 0, false) }
-        switch controller.phase {
-        case .idle, .stopped:
-            return (0, -1, false)
-        default:
-            break
-        }
-        let base = phaseProgress
-        if base.failed { return (0, -1, true) }
-        if base.completed >= Self.phaseSteps.count { return (Self.startupSteps.count, -1, false) }
-        return (base.completed + 1, base.active >= 0 ? base.active + 1 : -1, false)
-    }
-
-    private var phaseProgress: (completed: Int, active: Int, failed: Bool) {
-        switch controller.phase {
-        case .idle, .stopped: return (0, -1, false)
-        case .identityMissing: return (0, -1, true)
-        case .starting: return (0, 0, false)
-        case .transportReady: return (1, 1, false)
-        case .linkConnected: return (2, 2, false)
-        case .authenticated: return (3, 3, false)
-        case .identified: return (4, 4, false)
-        case .sessionRequested, .waitingControl: return (5, 5, false)
-        case .controlConnected: return (6, 6, false)
-        case .localStreaming: return (7, -1, false)
-        case .streaming: return (7, -1, false)
-        case .liveFallback, .failed: return (0, -1, true)
-        }
-    }
-
-    private var connectionGuide: String {
-        if case .identityMissing = controller.phase {
-            return "需要 CarPlay 配件身份，请把身份三件套放入「文件」App 的 JiheDrive/IdentityImport/ 目录。"
-        }
-        if case .failed(let reason) = controller.phase {
-            return reason
-        }
-        if let checkFailure {
-            return "自检未通过，修正上方问题后重新点启动。"
-        }
-        let ssid = store.resolvedSSID
-        if !ssid.isEmpty {
-            return "将使用当前 Wi-Fi「\(ssid)」发起本机 CarPlay。家里路由器或仪表热点都可以；投到仪表需连车机热点。"
-        }
-        return "请先连上家里 Wi-Fi 或仪表热点，并在「Wi-Fi 预设」填写该网络的名称和密码，否则 iPhone 无法回连控制端口。"
-    }
-
     func refreshBMSOverlayBurnIn() {
         BMSOverlayBurnIn.shared.refresh(
             realtime: overlaySource.previewRealtime,
@@ -719,28 +583,10 @@ struct MirrorView: View {
         )
     }
 
-    /// 启动阶段计时：5 秒还没出画面才显示提示；出画/停止后清除
     private func handlePhase(_ phase: CPMirrorController.Phase) {
         switch phase {
-        case .starting, .transportReady, .linkConnected:
-            guard startupHintTask == nil else { return }
-            let task = Task {
-                try? await Task.sleep(nanoseconds: 5_000_000_000)
-                guard !Task.isCancelled else { return }
-                await MainActor.run {
-                    if awaitingPicture { showStartupHint = true }
-                }
-            }
-            startupHintTask = task
         case .localStreaming, .streaming:
             store.noteAutoStartSucceeded()
-            startupHintTask?.cancel()
-            startupHintTask = nil
-            showStartupHint = false
-        case .failed, .stopped, .idle, .identityMissing, .liveFallback:
-            startupHintTask?.cancel()
-            startupHintTask = nil
-            showStartupHint = false
         default:
             break
         }
@@ -757,14 +603,13 @@ struct MirrorView: View {
                     store.commitCastToZeeho()
                     controller.setCastToZeeho(value)
                 }
+            if store.castToZeeho {
             HStack(spacing: 8) {
-                Text(store.castToZeeho
-                     ? (controller.zeehoStatus == "未启用" ? "启动后连仪表网关" : controller.zeehoStatus)
-                     : "只在本机看 CarPlay（家里 Wi-Fi 也可以）")
+                Text(controller.zeehoStatus == "未启用" ? "启动后连仪表" : controller.zeehoStatus)
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(Theme.tertiary)
                 Spacer(minLength: 0)
-                if store.castToZeeho, controller.phase.isRunning,
+                if controller.phase.isRunning,
                    controller.zeehoStatus.contains("失败") || controller.zeehoStatus.contains("已停止") {
                     Button {
                         controller.retryDashboardLink()
@@ -775,6 +620,7 @@ struct MirrorView: View {
                     }
                     .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
                 }
+            }
             }
         }
         .padding(.top, 2)
@@ -985,78 +831,6 @@ struct MirrorView: View {
     }
 
 
-}
-
-// MARK: - 启动步骤追踪器（分段胶囊进度）
-
-/// 展示 CarPlay 引导的 7 个阶段：一排分段胶囊随完成度逐格点亮，
-/// 下方单行文字说明当前步骤——不放一排小圆点，保持干净。
-private struct PhaseStepTracker: View {
-    let steps: [String]
-    let completed: Int
-    let active: Int
-    let failed: Bool
-    let accent: Color
-
-    private var headline: String {
-        if failed { return "连接未完成，可查看下方日志或重试" }
-        if completed >= steps.count { return "连接完成，画面输出中" }
-        let step = active >= 0 && active < steps.count ? steps[active] : steps.first ?? ""
-        let ordinal = active >= 0 ? active + 1 : min(completed + 1, steps.count)
-        return "第 \(ordinal)/\(steps.count) 步 · \(step)"
-    }
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 4) {
-                ForEach(Array(steps.enumerated()), id: \.offset) { index, _ in
-                    Capsule()
-                        .fill(segmentColor(index))
-                        .frame(height: 8)
-                        .frame(maxWidth: .infinity)
-                }
-            }
-
-            HStack(spacing: 6) {
-                if failed {
-                    Image(systemName: "exclamationmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(accent)
-                } else if completed >= steps.count {
-                    Image(systemName: "checkmark.circle.fill")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.green)
-                } else if active >= 0 {
-                    Circle()
-                        .fill(accent)
-                        .frame(width: 6, height: 6)
-                        .opacity(pulsing ? 0.35 : 1)
-                }
-                Text(headline)
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.85)
-            }
-            .font(Theme.caption)
-            .foregroundStyle(failed ? accent : Theme.secondary)
-        }
-        .animation(.easeInOut(duration: 0.3), value: completed)
-        .animation(.easeInOut(duration: 0.3), value: active)
-        .onAppear {
-            withAnimation(.easeInOut(duration: 0.8).repeatForever(autoreverses: true)) {
-                pulsing = true
-            }
-        }
-    }
-
-    @State private var pulsing = false
-
-    private func segmentColor(_ index: Int) -> Color {
-        if index < completed { return Theme.green }
-        if index == active {
-            return failed ? accent : accent.opacity(pulsing ? 0.55 : 1)
-        }
-        return Theme.surfaceAlt
-    }
 }
 
 // MARK: - 分享面板
