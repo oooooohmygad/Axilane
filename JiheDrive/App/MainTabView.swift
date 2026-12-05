@@ -253,19 +253,44 @@ private struct LiquidTabBar: View {
         return all[i]
     }
 
+    /// 滑动悬停命中的 tab：拖动经过哪个亮哪个，松手才切页
+    private var hoverItem: MainTab? {
+        guard let x = dragX else { return nil }
+        return tab(at: x, width: barWidth)
+    }
+
     private func itemButton(_ item: MainTab) -> some View {
         let selected = tab == item
+        let hovered = dragX != nil && hoverItem == item && !selected
         return Button {
             onSelect(item)
         } label: {
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
                 nativeItemLabel(item, selected: selected)
+                    .background {
+                        if hovered {
+                            Capsule(style: .continuous)
+                                .fill(Color.white.opacity(0.28))
+                        }
+                    }
             } else {
                 legacyItemLabel(item, selected: selected)
+                    .background {
+                        if hovered {
+                            Capsule(style: .continuous)
+                                .fill(Color.white.opacity(0.28))
+                        }
+                    }
             }
             #else
             legacyItemLabel(item, selected: selected)
+                .background {
+                    if hovered {
+                        Capsule(style: .continuous)
+                            .fill(Color.white.opacity(0.28))
+                    }
+                }
             #endif
         }
         .buttonStyle(.plain)
@@ -356,7 +381,7 @@ private struct PageTransitioningKey: EnvironmentKey {
 extension Motion {
     /// 详情页收起 Tab 栏等短位移。
     static let page: Animation = .interactiveSpring(response: 0.35, dampingFraction: 0.88, blendDuration: 0.1)
-    /// 底栏液态胶囊：跨格形变，比点按淡入更黏、更慢回弹。
-    static let liquidTab: Animation = .spring(response: 0.52, dampingFraction: 0.78, blendDuration: 0.18)
+    /// 底栏液态胶囊：跟手不黏，玻璃片快速落位（用户反馈 0.52 弹簧拖残影）
+    static let liquidTab: Animation = .spring(response: 0.3, dampingFraction: 0.85, blendDuration: 0.1)
 }
 

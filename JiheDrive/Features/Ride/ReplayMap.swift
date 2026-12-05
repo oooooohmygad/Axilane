@@ -765,6 +765,7 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
     private weak var map: MKMapView?
     /// 画面中心所在 tile 的 zoomScale：3D 下全轨迹统一用它算线宽
     private var centerTileScale: CGFloat = 0
+    private var lastHealAt: TimeInterval = 0
 
     func attach(map: MKMapView) {
         self.map = map
@@ -783,6 +784,19 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
         // （车所在处）的比例，近车 1:1，远端交给透视自然收窄。
         let center = MKMapPoint(map.camera.centerCoordinate)
         if mapRect.intersects(MKMapRect(x: center.x, y: center.y, width: 0, height: 0)) {
+            // 相机大幅变焦（开场全览→追车）后旧缓存失效：新尺度偏差 >30% 时
+            // 采纳并整层重绘，否则已渲染的 tile 还带着旧宽度，轨迹会糊成一大坨
+            if centerTileScale > 0 {
+                let ratio = safe / centerTileScale
+                if ratio > 1.3 || ratio < 0.77 {
+                    let now = ProcessInfo.processInfo.systemUptime
+                    if now - lastHealAt > 0.3 {
+                        lastHealAt = now
+                        centerTileScale = safe
+                        setNeedsDisplay()
+                    }
+                }
+            }
             centerTileScale = safe
         }
         return 6.5 / max(centerTileScale > 0 ? centerTileScale : safe, 0.00001)
@@ -855,9 +869,12 @@ final class ReplayCursorAnnotation: MKPointAnnotation {
 final class ReplayCursorView: MKAnnotationView {
     static let reuseID = "replay-cursor"
     private static let dotSize: CGFloat = 14
-    private static let model3DSize = CGSize(width: 176, height: 128)
+    private static let model3DSize = CGSize(width: 150, height: 110)
     /// GLB 车模默认朝向偏移：setYaw 走 -90° 车头前后反，+90° 才对准轨迹（b62 实测）
     private static let modelYawBias: CLLocationDirection = 90
+    /// 每个模型文件的朝向残差：截图实锤直线行驶车头偏右约 5°（顺时针），
+    /// 正值 = 屏幕上逆时针修正。换模型文件若歪的方向/幅度不同，调这里。
+    private static let modelYawTrim: CLLocationDirection = 5
 
     private let bubble = UILabel()
     private let dot = UIView()
@@ -1038,7 +1055,7 @@ final class ReplayCursorView: MKAnnotationView {
 
     /// 车头对准轨迹方向；气泡不转。追车时不再二次滤波，避免和镜头抢朝向。
     private func pointScene(heading: CLLocationDirection, mapHeading: CLLocationDirection, lock: Bool) {
-        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + Self.modelYawBias
+        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + Self.modelYawBias + Self.modelYawTrim
         SCNTransaction.begin()
         SCNTransaction.animationDuration = lock ? 0 : 0.08
         yawNode?.eulerAngles.y = -Float(wrapped * .pi / 180)
@@ -1046,7 +1063,7 @@ final class ReplayCursorView: MKAnnotationView {
     }
 
     private func pointGLB(heading: CLLocationDirection, mapHeading: CLLocationDirection, lock: Bool) {
-        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + Self.modelYawBias
+        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + Self.modelYawBias + Self.modelYawTrim
         // 车模在 model-viewer 里做 3D 姿态旋转（JS 内插值）；
         // 不能旋转 WebView 本身：透视画面整体 2D 转会侧躺，且带 transform 设 frame 会来回改 bounds
         web?.setYaw(wrapped)
