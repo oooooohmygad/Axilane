@@ -239,6 +239,8 @@ enum DLMeterProtocol {
         guard input.count % 16 == 0 else { return nil }
         var output = Data(count: input.count + 16)
         var moved = 0
+        // 先取快照再进闭包：mutable 访问期间读 output.count 会触发独占访问冲突
+        let outCount = output.count
         let status = input.withUnsafeBytes { inputBuf in
             output.withUnsafeMutableBytes { outputBuf in
                 key.withUnsafeBytes { keyBuf in
@@ -250,7 +252,7 @@ enum DLMeterProtocol {
                             keyBuf.baseAddress, key.count,
                             ivBuf.baseAddress,
                             inputBuf.baseAddress, input.count,
-                            outputBuf.baseAddress, output.count,
+                            outputBuf.baseAddress, outCount,
                             &moved
                         )
                     }
