@@ -232,42 +232,63 @@ final class CPBootstrap {
                 }
             }
             if controlConnected || requested { return }
-            // 实测对照（12-04）：0x4301 带 Wi-Fi 预设（SSID 对错都试过）iPhone 永不回连；
-            // 不带预设只发地址+端口，23ms 即建立控制连接（mirror-2026-12-02.log 16:24 实锤）。
-            // 8 秒后用同一地址再发一次，绝不改成环回地址。
+            // 同机 CarPlay：iPhone 已在当前 Wi-Fi 上（b336 成功版原样恢复）。
+            // 1) 用本机 LAN IP、不带入网——家里路由也能出画；再带 SSID/密码会让
+            //    iOS 重连（尤其写死 5G 信道 36），en0 掉线，7000 永远等不到。
+            // 2) 2s/4.5s/8s 补发：4.5s 带「带入网但不写信道」，仪表热点才需要；
+            //    8s 兜底换 127.0.0.1。
             let lan = configuration.address
-            try requestSession(configuration, address: lan)
+            try requestSession(configuration, address: lan, includeWiFi: false)
             if !requested {
-                schedule(after: 8) { [weak self] in
-                    guard let self, self.active, !self.controlConnected else { return }
-                    do {
-                        let live = self.configuration ?? CPInfo.Configuration.default(deviceID: "")
-                        try self.requestSession(live, address: live.address)
-                    } catch {
-                        self.stage("跳过该次 StartSession：\(error.localizedDescription)")
+                let retries: [(TimeInterval, String, Bool)] = [
+                    (2.0, lan, false),
+                    (4.5, lan, true),
+                    (8.0, "127.0.0.1", false),
+                ]
+                for item in retries {
+                    schedule(after: item.0) { [weak self] in
+                        guard let self, self.active, !self.controlConnected else { return }
+                        do {
+                            let live = self.configuration ?? CPInfo.Configuration.default(deviceID: "")
+                            let target = item.1.isEmpty ? live.address : item.1
+                            try self.requestSession(live, address: target, includeWiFi: item.2)
+                        } catch {
+                            self.stage("跳过该次 StartSession：\(error.localizedDescription)")
+                        }
                     }
                 }
             }
             requested = true
             stage(.sessionRequested)
-            stage("已请求在 \(lan.isEmpty ? "本机" : lan):\(configuration.port) 启动 CarPlay")
+            stage("已请求在 \(lan.isEmpty ? "本机" : lan):\(configuration.port) 启动 CarPlay（当前 Wi-Fi，不强制入网）")
         default:
             stage(String(format: "未处理的配件消息 0x%04X", message.id))
         }
     }
 
     private func requestSession(_ configuration: CPInfo.Configuration,
-                                address: String) throws {
+                                address: String,
+                                includeWiFi: Bool) throws {
         let target = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else {
             throw CPError.malformed("本机地址为空，暂不发 CarPlay 会话（等 Wi-Fi 地址恢复）")
         }
-        stage("StartSession \(target):\(configuration.port)（不入网）")
+        var wifiInfo: CPIAP2.WiFiInfo?
+        if includeWiFi {
+            guard let wifi = CPWiFiDefaults.validated() else {
+                throw CPError.malformed(CPWiFiDefaults.validationError() ?? "Wi-Fi 预设无效")
+            }
+            if wifi.password.isEmpty {
+                stage("未保存当前网密码，StartSession 不带入网（避免把家里 Wi-Fi 当成开放网络）")
+            } else {
+                wifiInfo = CPIAP2.WiFiInfo(ssid: wifi.ssid, password: wifi.password, channel: wifi.channel)
+            }
+        }
+        stage("StartSession \(target):\(configuration.port)\(includeWiFi ? "（带入网）" : "（不入网）")")
         try send(CPIAP2.carPlayStartSession(address: target,
                                             port: configuration.port,
                                             deviceID: configuration.deviceID,
-                                            wifi: nil,
-                                            serviceName: configuration.name))
+                                            wifi: wifiInfo))
     }
 }
 

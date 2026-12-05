@@ -163,7 +163,8 @@ enum CPIAP2 {
     }
 
     /// 0x4301 CarPlay StartSession：告知 iPhone 到 address:port 建立 CarPlay 控制。
-    static func carPlayStartSession(address: String, port: UInt16, deviceID: String, wifi: WiFiInfo?, serviceName: String = "Ride智行") throws -> Message {
+    /// param 4 必须是空串——b336（12-04 16:24 成功版）实锤，非空 serviceName 会让 iOS 不回连。
+    static func carPlayStartSession(address: String, port: UInt16, deviceID: String, wifi: WiFiInfo?) throws -> Message {
         let portBytes = Data([0, 0, UInt8(truncatingIfNeeded: port >> 8), UInt8(truncatingIfNeeded: port)])
         func string(_ id: UInt16, _ value: String) -> Parameter {
             Parameter(id: id, value: Data(value.utf8) + Data([0]))
@@ -185,8 +186,7 @@ enum CPIAP2 {
             fields.append(Parameter(id: 1, value: group1))
         }
         fields += [
-            Parameter(id: 2, value: portBytes), string(3, deviceID),
-            string(4, serviceName),
+            Parameter(id: 2, value: portBytes), string(3, deviceID), string(4, ""),
             string(5, "509.11"),
         ]
         return Message(id: 0x4301, parameters: fields)
