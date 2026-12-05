@@ -164,7 +164,9 @@ struct MirrorView: View {
             controller.resumeFromBackground()
             startAutoStartWatcherIfNeeded()
             controller.syncAutoPictureInPicturePolicy()
-        case .inactive: controller.willResignActive()
+        case .inactive:
+            controller.willResignActive()
+            if autoPiPOnBackground { controller.prepareBackgroundPiP() }
         case .background:
             // 自动画中画兜底：系统没从内联画面接管时主动拉起一次
             controller.handleSceneGoingBackground()
@@ -212,10 +214,8 @@ struct MirrorView: View {
 
     // MARK: - 预览区（第一交互面）
 
-    /// 画面宽高比（跟随 CarPlay 设置里的分辨率档位）
-    private var streamAspect: CGFloat {
-        CGFloat(CPDisplayConfig.width) / CGFloat(CPDisplayConfig.height)
-    }
+    /// 预览框固定 1024:480。投屏分辨率只改仪表输出，不改这块的大小。
+    private var streamAspect: CGFloat { 1024.0 / 480.0 }
 
     /// 出画前是同尺寸舞台；出画后卡片可点按转发触控，全屏 / 画中画在画面下方。
     @ViewBuilder
@@ -488,13 +488,16 @@ struct MirrorView: View {
                         Text(launchSubtitle)
                             .font(.system(size: 12.5, weight: .medium))
                             .foregroundStyle(Theme.secondary)
-                            .fixedSize(horizontal: false, vertical: true)
+                            .lineLimit(1)
+                            .frame(height: 16, alignment: .leading)
                     }
                     Spacer(minLength: 0)
                     StatusPill(text: controller.phase.label,
                                color: phaseColor,
                                pulsing: awaitingPicture)
                 }
+
+                startButton
 
                 if !controller.hasVideo, !controller.phase.isRunning, !store.resolvedSSID.isEmpty {
                     Text("将使用「\(store.resolvedSSID)」")
@@ -531,10 +534,9 @@ struct MirrorView: View {
                 }
 
                 dashboardCastRow
-
-                startButton
             }
         }
+        .transaction { $0.animation = nil }
     }
 
     /// 阶段配色：出画=绿，失败/缺身份=红，回退=橙，其余=蓝
@@ -658,6 +660,7 @@ struct MirrorView: View {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
+            .contentShape(Rectangle())
             .background(
                 RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous)
                     .fill(controller.phase.isRunning ? AnyShapeStyle(Theme.red) : AnyShapeStyle(Theme.brand))

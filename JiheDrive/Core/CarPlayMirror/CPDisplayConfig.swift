@@ -138,11 +138,18 @@ enum CPDisplayConfig {
         set { UserDefaults.standard.set(newValue.rawValue, forKey: fpsKey) }
     }
 
-    /// 实际声明给 iOS 的宽高。
-    /// 「仪表 32:15」钉死极核同款尺寸：以前本机能出画就是 1024×480；
-    /// 用 720P 预算去乘 32:15 会算出 1402×656，iPhone 握手后立刻 TEARDOWN、本机预览全黑。
-    static var width: Int { declaredSize.width }
-    static var height: Int { declaredSize.height }
+    /// 本机 CarPlay 会话和手机预览固定用这一档。
+    /// 设置里的分辨率 / 比例只改仪表投屏输出，不改这里。
+    static let sessionWidth = 1024
+    static let sessionHeight = 480
+
+    /// 声明给 iOS、以及预览触控坐标系。始终是本机会话尺寸。
+    static var width: Int { sessionWidth }
+    static var height: Int { sessionHeight }
+
+    /// 送到仪表的编码尺寸。由分辨率档和画面比例算出。
+    static var castWidth: Int { declaredSize.width }
+    static var castHeight: Int { declaredSize.height }
 
     private static var declaredSize: (width: Int, height: Int) {
         if aspect == .dash3215 {

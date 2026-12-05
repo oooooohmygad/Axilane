@@ -134,16 +134,18 @@ struct DeviceDetailActiveKey: PreferenceKey {
     }
 }
 
-/// 底部 Tab：iOS 26 用系统 Liquid Glass，更早系统用同一布局的薄材质。
-/// 选中玻璃滑到下一项。页面直接切换，不跟着翻页。
+/// 底部 Tab：一条玻璃框在四项之间滑动。页面直接切换，不跟着翻。
 private struct LiquidTabBar: View {
     let tab: MainTab
     let onSelect: (MainTab) -> Void
-    @Namespace private var tabGlass
 
-    /// 滑过去再停住，不回弹。
+    /// 玻璃框滑过去再停住。
     private var slide: Animation {
-        .spring(response: 0.38, dampingFraction: 0.9)
+        .spring(response: 0.34, dampingFraction: 0.86)
+    }
+
+    private var selectedIndex: Int {
+        MainTab.allCases.firstIndex(of: tab) ?? 0
     }
 
     var body: some View {
@@ -169,7 +171,6 @@ private struct LiquidTabBar: View {
         .frame(maxWidth: 420)
         .padding(.horizontal, 16)
         .padding(.bottom, 8)
-        .animation(slide, value: tab)
     }
     #endif
 
@@ -180,7 +181,6 @@ private struct LiquidTabBar: View {
             .frame(maxWidth: 420)
             .padding(.horizontal, 16)
             .padding(.bottom, 8)
-            .animation(slide, value: tab)
     }
 
     private var tabRow: some View {
@@ -189,6 +189,31 @@ private struct LiquidTabBar: View {
                 itemButton(item)
             }
         }
+        .background(alignment: .leading) {
+            GeometryReader { geo in
+                let count = CGFloat(MainTab.allCases.count)
+                let slot = geo.size.width / max(count, 1)
+                selectionFrame
+                    .frame(width: max(slot - 6, 1), height: max(geo.size.height - 8, 1))
+                    .offset(x: CGFloat(selectedIndex) * slot + 3, y: 4)
+                    .animation(slide, value: selectedIndex)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var selectionFrame: some View {
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            shape.fill(Color.primary.opacity(0.06))
+                .glassEffect(.regular.interactive(), in: shape)
+        } else {
+            shape.fill(.regularMaterial)
+        }
+        #else
+        shape.fill(.regularMaterial)
+        #endif
     }
 
     private func itemButton(_ item: MainTab) -> some View {
@@ -196,45 +221,11 @@ private struct LiquidTabBar: View {
         return Button {
             onSelect(item)
         } label: {
-            #if compiler(>=6.2)
-            if #available(iOS 26.0, *) {
-                nativeLabel(item, selected: selected)
-            } else {
-                legacyLabel(item, selected: selected)
-            }
-            #else
-            legacyLabel(item, selected: selected)
-            #endif
+            tabLabel(item, selected: selected)
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(selected ? AccessibilityTraits.isSelected : AccessibilityTraits())
         .accessibilityLabel(item.title)
-    }
-
-    #if compiler(>=6.2)
-    @available(iOS 26.0, *)
-    @ViewBuilder
-    private func nativeLabel(_ item: MainTab, selected: Bool) -> some View {
-        let label = tabLabel(item, selected: selected)
-        if selected {
-            label
-                .glassEffect(.regular.interactive(), in: Capsule())
-                .glassEffectID("main-tab", in: tabGlass)
-        } else {
-            label
-        }
-    }
-    #endif
-
-    private func legacyLabel(_ item: MainTab, selected: Bool) -> some View {
-        tabLabel(item, selected: selected)
-            .background {
-                if selected {
-                    Capsule(style: .continuous)
-                        .fill(.regularMaterial)
-                        .matchedGeometryEffect(id: "main-tab", in: tabGlass)
-                }
-            }
     }
 
     private func tabLabel(_ item: MainTab, selected: Bool) -> some View {

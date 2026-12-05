@@ -67,7 +67,8 @@ struct CPPreviewView: View {
             interactive: interactive,
             onTouches: interactive ? { controller.touches($0) } : { _ in },
             onKeyframeNeeded: { controller.requestKeyFrame() },
-            fillsScreen: fillsScreen)
+            fillsScreen: fillsScreen,
+            onBecameInline: { controller.pip.adoptInline($0) })
             .clipped()
     }
 }
@@ -80,6 +81,7 @@ struct PreviewUIViewRepresentable: UIViewRepresentable {
     let onTouches: ([(id: Int, x: Double, y: Double, down: Bool)]) -> Void
     let onKeyframeNeeded: () -> Void
     var fillsScreen: Bool = false
+    var onBecameInline: ((AVSampleBufferDisplayLayer) -> Void)?
 
     func makeUIView(context: Context) -> CPDisplaySurface {
         let view = CPDisplaySurface()
@@ -88,6 +90,8 @@ struct PreviewUIViewRepresentable: UIViewRepresentable {
         view.onKeyframeNeeded = onKeyframeNeeded
         view.onTap = onTap
         view.fillsScreen = fillsScreen
+        view.onBecameInline = onBecameInline
+        view.claimInline()
         context.coordinator.hub = hub
         context.coordinator.paused = paused
         if !paused {
@@ -104,6 +108,8 @@ struct PreviewUIViewRepresentable: UIViewRepresentable {
         view.onKeyframeNeeded = onKeyframeNeeded
         view.onTap = onTap
         view.fillsScreen = fillsScreen
+        view.onBecameInline = onBecameInline
+        if !paused { view.claimInline() }
         if paused != context.coordinator.paused {
             context.coordinator.paused = paused
             // reset 一律排进解码队列：状态/层只在该队列访问，主线程不动
@@ -198,6 +204,7 @@ final class CPDisplaySurface: UIView {
     var onKeyframeNeeded: (() -> Void)?
     var onDecodeError: ((String) -> Void)?
     var onTap: (() -> Void)?
+    var onBecameInline: ((AVSampleBufferDisplayLayer) -> Void)?
     /// true = 触摸转发 CarPlay（预览区拖动优先于页面滚动）；false = 纯展示
     var forwardsTouches = true
     /// true = 画面铺满容器（裁切溢出），显示层与触控换算都按 aspect fill；
@@ -270,6 +277,16 @@ final class CPDisplaySurface: UIView {
     @objc private func handleTap(_ recognizer: UITapGestureRecognizer) {
         guard recognizer.state == .ended else { return }
         onTap?()
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        claimInline()
+    }
+
+    func claimInline() {
+        guard window != nil else { return }
+        onBecameInline?(displayLayer)
     }
 
     deinit {

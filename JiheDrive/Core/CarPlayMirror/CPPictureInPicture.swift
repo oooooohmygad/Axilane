@@ -26,10 +26,13 @@ final class CPVideoSurface: NSObject {
             ?? scenes.first?.keyWindow
             ?? scenes.flatMap({ $0.windows }).first
         guard let window else { return }
-        let host = UIView(frame: CGRect(x: -4, y: -4, width: 2, height: 2))
+        // 系统要求画中画源在窗口里且有实际尺寸。2×2 屏外层永远不会变成可启动。
+        let host = UIView(frame: CGRect(x: 0, y: 0, width: 320, height: 150))
         host.isUserInteractionEnabled = false
+        host.alpha = 0.02
         host.layer.addSublayer(displayLayer)
-        displayLayer.frame = CGRect(x: 0, y: 0, width: 2, height: 2)
+        displayLayer.videoGravity = .resizeAspect
+        displayLayer.frame = host.bounds
         window.addSubview(host)
         hostView = host
     }
@@ -149,6 +152,8 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
     /// 是否接受系统回调里的启动（stop 后置 false，防止已停止还会弹窗）
     private var acceptsStarts = true
     private var startDeadline: DispatchWorkItem?
+    /// 当前当作「内联画面」的预览层。系统从这块可见画面切画中画。
+    private weak var inlineLayer: AVSampleBufferDisplayLayer?
 
     var onLog: ((String) -> Void)?
     var onStopped: (() -> Void)?
@@ -197,6 +202,20 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
         controller.canStartPictureInPictureAutomaticallyFromInline = enabled
     }
 
+    /// 把画中画源换成屏幕上正在显示的预览层。
+    /// 源必须是可见的内联画面，回桌面时系统才会把它收成画中画。
+    func adoptInline(_ layer: AVSampleBufferDisplayLayer) {
+        guard !isActive, !isStarting, inlineLayer !== layer, let controller else { return }
+        inlineLayer = layer
+        controller.contentSource = AVPictureInPictureController.ContentSource(
+            sampleBufferDisplayLayer: layer,
+            playbackDelegate: self)
+        possibleObservation?.invalidate()
+        possibleObservation = controller.observe(\.isPictureInPicturePossible, options: [.new]) { [weak self] _, _ in
+            DispatchQueue.main.async { [weak self] in self?.sourceMayBeReady() }
+        }
+    }
+
     /// 退后台时调用：只登记等待，绝不主动 startPictureInPicture——
     /// iOS 自己拥有 Home 手势转场，由系统从内联画面自动启动。
     func awaitAutomaticStart() {
@@ -218,8 +237,9 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
 
     /// 系统允许且画面就绪时真正发起启动（仅前台；后台发起会被拒）。
     func sourceMayBeReady() {
+        let state = UIApplication.shared.applicationState
         guard waitingForReadiness, let controller, controller.isPictureInPicturePossible,
-              UIApplication.shared.applicationState == .active else { return }
+              state != .background else { return }
         waitingForReadiness = false
         isStarting = true
         setStartDeadline(after: 4, message: "系统画中画 4 秒内没有启动")

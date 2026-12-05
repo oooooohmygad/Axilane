@@ -569,17 +569,26 @@ struct ReplayMap: UIViewRepresentable {
             let frame = lastTickTime > 0 ? min(0.1, now - lastTickTime) : (link.duration > 0 ? link.duration : 1.0 / 60.0)
             lastTickTime = now
             if cinematicEnabled {
-                let turnK = min(1, 1 - exp(-frame / 0.14))
-                let zoomK = min(1, 1 - exp(-frame / 0.28))
+                let turnK = min(1, 1 - exp(-frame / 0.18))
+                let zoomK = min(1, 1 - exp(-frame / 0.36))
                 _ = blendHeading(to: lastCourse, k: turnK)
                 let camera = chaseShot(at: target, speed: displaySpeed, snap: false, blend: zoomK)
+                if let marker, let view = map.view(for: marker) as? ReplayCursorView {
+                    applyCursor(view, speed: displaySpeed, heading: displayHeading, map: map)
+                }
+                let moved = hypot(map.camera.centerCoordinate.latitude - camera.centerCoordinate.latitude,
+                                  map.camera.centerCoordinate.longitude - camera.centerCoordinate.longitude)
+                var turned = abs(map.camera.heading - camera.heading)
+                if turned > 180 { turned = 360 - turned }
+                // 位移太小就不改镜头，避免每帧重投影把播放卡一下
+                guard moved > 0.000004 || turned > 0.35
+                        || abs(map.camera.centerCoordinateDistance - camera.centerCoordinateDistance) > 8 else {
+                    return
+                }
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
                 map.camera = camera
                 CATransaction.commit()
-                if let marker, let view = map.view(for: marker) as? ReplayCursorView {
-                    applyCursor(view, speed: displaySpeed, heading: lastCourse, map: map)
-                }
                 return
             }
 
@@ -814,17 +823,14 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
         overlay.boundingMapRect.intersects(mapRect)
     }
 
-    /// 屏幕上 6.5 点。必须用当前瓦片自己的 zoomScale，已画和后加载才一样粗。
-    private func coreWidth(zoomScale: MKZoomScale) -> CGFloat {
-        6.5 / max(zoomScale, 0.00001)
-    }
-
     override func draw(_ mapRect: MKMapRect, zoomScale: MKZoomScale, in context: CGContext) {
         guard let route = overlay as? ReplayTrackOverlay else { return }
         let coords = route.coordinates
         guard coords.count > 1 else { return }
 
-        let core = coreWidth(zoomScale: zoomScale)
+        // 全轨迹共用画面中心的线宽。远处瓦片的 zoomScale 更小，
+        // 再除一次会把还没跑到的路段画成一条宽带。
+        let core = 4.5 * max(mapPointsPerScreenPoint, 0.00001)
         let points = coords.map { point(for: MKMapPoint($0)) }
 
         func connected(_ index: Int) -> Bool {
@@ -833,8 +839,8 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
 
         context.setShouldAntialias(true)
         context.setAllowsAntialiasing(true)
-        context.setLineCap(.round)
-        context.setLineJoin(.round)
+        context.setLineCap(.butt)
+        context.setLineJoin(.bevel)
 
         var i = 0
         while i < coords.count - 1 {

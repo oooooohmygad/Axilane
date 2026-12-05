@@ -128,13 +128,40 @@ extension MirrorView {
                 .presentationDragIndicator(.visible)
         }    }
 
-    /// 画面参数卡：分辨率 / 帧率 / 外观 / 图标大小。
-    /// chip 点选式选择器（整行均分、选中高亮、即时生效项带小注），
-    /// 不用 segmented（部分系统版本崩溃案例）。
+    /// 投屏尺寸：只改送到仪表的编码宽高和帧率。本机预览框固定，不读这些档位。
     private var displayConfigCard: some View {
         AppleCard(padding: 14) {
             VStack(alignment: .leading, spacing: 14) {
-                settingsIconTitle("画面", icon: "rectangle.ratio.16.to.9", tint: Theme.brand)
+                settingsIconTitle("投屏尺寸", icon: "rectangle.ratio.16.to.9", tint: Theme.brand)
+                Text("只改变送到仪表的画面。手机上的预览大小固定，不会跟着变。")
+                    .font(.system(size: 11, weight: .medium))
+                    .foregroundStyle(Theme.tertiary)
+                    .fixedSize(horizontal: false, vertical: true)
+
+                chipRow("分辨率", tint: Theme.brand,
+                        items: CPDisplayConfig.Resolution.allCases.map(\.rawValue),
+                        currentIndex: CPDisplayConfig.Resolution.allCases
+                            .firstIndex(of: CPDisplayConfig.resolution) ?? 1) { index in
+                    CPDisplayConfig.resolution = CPDisplayConfig.Resolution.allCases[index]
+                    controller.applyCastOutputSize()
+                }
+                chipRow("画面比例", tint: Theme.indigo,
+                        items: CPDisplayConfig.AspectRatio.allCases.map(\.rawValue),
+                        currentIndex: CPDisplayConfig.AspectRatio.allCases
+                            .firstIndex(of: CPDisplayConfig.aspect) ?? 0) { index in
+                    CPDisplayConfig.aspect = CPDisplayConfig.AspectRatio.allCases[index]
+                    controller.applyCastOutputSize()
+                }
+                Text("仪表输出 \(CPDisplayConfig.castWidth) × \(CPDisplayConfig.castHeight)")
+                    .font(.system(size: 11, weight: .medium, design: .rounded))
+                    .foregroundStyle(Theme.tertiary)
+                chipRow("投屏帧率", tint: Theme.green,
+                        items: CPDisplayConfig.ZeehoFPS.allCases.map { "\($0.rawValue)" },
+                        currentIndex: CPDisplayConfig.ZeehoFPS.allCases
+                            .firstIndex(of: CPDisplayConfig.zeehoFPS) ?? 0) { index in
+                    CPDisplayConfig.zeehoFPS = CPDisplayConfig.ZeehoFPS.allCases[index]
+                    controller.applyCastOutputSize()
+                }
 
                 chipRow("外观", tint: Theme.teal,
                         items: CPDisplayConfig.Appearance.allCases.map(\.title),
@@ -145,59 +172,19 @@ extension MirrorView {
                     controller.applyCarPlayAppearance()
                 }
 
-                DisclosureGroup {
-                    VStack(alignment: .leading, spacing: 14) {
-                        chipRow("分辨率", tint: Theme.brand,
-                                items: CPDisplayConfig.Resolution.allCases.map(\.rawValue),
-                                currentIndex: CPDisplayConfig.Resolution.allCases
-                                    .firstIndex(of: CPDisplayConfig.resolution) ?? 1) { index in
-                            CPDisplayConfig.resolution = CPDisplayConfig.Resolution.allCases[index]
-                            displayNeedsRestart = true
-                        }
-                        chipRow("画面比例", tint: Theme.indigo,
-                                items: CPDisplayConfig.AspectRatio.allCases.map(\.rawValue),
-                                currentIndex: CPDisplayConfig.AspectRatio.allCases
-                                    .firstIndex(of: CPDisplayConfig.aspect) ?? 0) { index in
-                            CPDisplayConfig.aspect = CPDisplayConfig.AspectRatio.allCases[index]
-                            displayNeedsRestart = true
-                        }
-                        Text("\(CPDisplayConfig.width) × \(CPDisplayConfig.height)")
-                            .font(.system(size: 11, weight: .medium, design: .rounded))
-                            .foregroundStyle(Theme.tertiary)
-                        chipRow("帧率", tint: Theme.green,
-                                items: CPDisplayConfig.FPS.allCases.map(\.title),
-                                currentIndex: CPDisplayConfig.FPS.allCases
-                                    .firstIndex(of: CPDisplayConfig.fps) ?? 0) { index in
-                            CPDisplayConfig.fps = CPDisplayConfig.FPS.allCases[index]
-                            displayNeedsRestart = true
-                        }
-                        chipRow("图标大小", tint: Theme.orange,
-                                items: CPDisplayConfig.IconSize.allCases.map(\.title),
-                                circleSizes: [13, 10, 8, 6],
-                                currentIndex: CPDisplayConfig.IconSize.allCases
-                                    .firstIndex(of: CPDisplayConfig.iconSize) ?? 1) { index in
-                            CPDisplayConfig.iconSize = CPDisplayConfig.IconSize.allCases[index]
-                            displayNeedsRestart = true
-                        }
-                    }
-                    .padding(.top, 8)
-                } label: {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("分辨率 / 帧率 / 图标")
-                            .font(.system(size: 14, weight: .semibold))
-                            .foregroundStyle(Theme.label)
-                        Text("\(CPDisplayConfig.resolution.rawValue) · \(CPDisplayConfig.aspect.rawValue) · \(CPDisplayConfig.fps.title)")
-                            .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(Theme.tertiary)
-                    }
+                chipRow("主屏图标", tint: Theme.orange,
+                        items: CPDisplayConfig.IconSize.allCases.map(\.title),
+                        currentIndex: CPDisplayConfig.IconSize.allCases
+                            .firstIndex(of: CPDisplayConfig.iconSize) ?? 1) { index in
+                    CPDisplayConfig.iconSize = CPDisplayConfig.IconSize.allCases[index]
+                    displayNeedsRestart = true
                 }
-                .tint(Theme.secondary)
 
                 if displayNeedsRestart {
                     HStack(spacing: 8) {
                         Image(systemName: "arrow.triangle.2.circlepath")
                             .font(.system(size: 12, weight: .bold))
-                        Text("画面参数已修改 · 重启 CarPlay 后生效")
+                        Text("主屏图标已修改，重新启动 CarPlay 后生效")
                             .font(.system(size: 12, weight: .semibold))
                         Spacer(minLength: 0)
                     }

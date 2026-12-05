@@ -46,9 +46,11 @@ final class CPVideoTranscoder {
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
+        width = CPDisplayConfig.castWidth
+        height = CPDisplayConfig.castHeight
         encodeLock.unlock()
         discardEncoder(stale)
-        MirrorLogStore.append("投屏参数：\(Int(fps))fps · \(bitrate / 1_000_000)Mbps · \(CPDisplayConfig.zeehoProfile.title)")
+        MirrorLogStore.append("投屏参数：\(width)×\(height) · \(Int(fps))fps · \(bitrate / 1_000_000)Mbps · \(CPDisplayConfig.zeehoProfile.title)")
     }
 
     /// 按协商结果切换输出尺寸（如极核其他尺寸仪表）。下一次编码前生效，

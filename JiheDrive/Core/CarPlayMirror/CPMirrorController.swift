@@ -148,18 +148,25 @@ final class CPMirrorController: ObservableObject {
         let image = UIGraphicsImageRenderer(size: CGSize(width: pixel, height: pixel),
                                             format: format).image { context in
             let rect = CGRect(x: 0, y: 0, width: pixel, height: pixel)
-            // 品牌蓝圆底
-            UIColor(red: 0.10, green: 0.45, blue: 0.95, alpha: 1).setFill()
-            context.cgContext.fillEllipse(in: rect.insetBy(dx: 2, dy: 2))
-            let config = UIImage.SymbolConfiguration(pointSize: CGFloat(pixel) * 0.42, weight: .semibold)
-            guard let glyph = UIImage(systemName: "bolt.car.fill",
-                                      withConfiguration: config)?
-                .withTintColor(.white, renderingMode: .alwaysOriginal) else { return }
-            let glyphSize = glyph.size
-            glyph.draw(in: CGRect(
-                x: (CGFloat(pixel) - glyphSize.width) / 2,
-                y: (CGFloat(pixel) - glyphSize.height) / 2,
-                width: glyphSize.width, height: glyphSize.height))
+            if let mark = UIImage(named: "BrandMark") ?? UIImage(named: "AppIcon") {
+                mark.draw(in: rect)
+            } else {
+                UIColor(red: 0.06, green: 0.16, blue: 0.31, alpha: 1).setFill()
+                context.fill(rect)
+                let radius = CGFloat(pixel) * 0.28
+                let width = CGFloat(pixel) * 0.11
+                func ring(_ center: CGPoint, _ color: UIColor) {
+                    let path = UIBezierPath(arcCenter: center, radius: radius,
+                                             startAngle: 0, endAngle: .pi * 2, clockwise: true)
+                    path.lineWidth = width
+                    color.setStroke()
+                    path.stroke()
+                }
+                ring(CGPoint(x: CGFloat(pixel) * 0.40, y: CGFloat(pixel) * 0.54),
+                     UIColor(white: 0.90, alpha: 1))
+                ring(CGPoint(x: CGFloat(pixel) * 0.62, y: CGFloat(pixel) * 0.46),
+                     UIColor(red: 0.25, green: 0.78, blue: 0.95, alpha: 1))
+            }
         }
         return Self.standardPNGData(from: image)
     }
@@ -710,10 +717,13 @@ final class CPMirrorController: ObservableObject {
                 if self.localVideoReceived { self.setPhase(.streaming) }
             case .ready:
                 self.zeehoStatus = "协商完成"
-                // 媒体协商完成：按仪表实际上报尺寸切换转码输出，适配极核各尺寸屏幕
+                // 投屏尺寸只听设置。仪表上报的分辨率记进日志，不拿来改本机预览。
                 let size = link.outputSize
-                self.transcoder.setOutputSize(width: size.width, height: size.height)
-                self.zeehoSpecText = "\(link.negotiatedName) \(size.width)×\(size.height) · H.264"
+                let castW = CPDisplayConfig.castWidth
+                let castH = CPDisplayConfig.castHeight
+                self.transcoder.setOutputSize(width: castW, height: castH)
+                self.zeehoSpecText = "投屏 \(castW)×\(castH) · 仪表 \(size.width)×\(size.height)"
+                self.appendLog("仪表协商 \(link.negotiatedName) \(size.width)×\(size.height)，按设置输出 \(castW)×\(castH)")
             case .failed(let reason):
                 self.zeehoStatus = "失败：\(reason)"
                 // 失败后允许再次拉起（出画兜底 / 手动重试）
@@ -999,6 +1009,7 @@ final class CPMirrorController: ObservableObject {
     func startPictureInPicture() -> Bool {
         // 先标记想要画中画：转码器解码门控放行，首次启动才拿得到画面
         pipWanted = true
+        pip.startFeed()
         requestKeyFrame()
         let started = pip.start()
         appendLog(started ? "已请求画中画悬浮窗，就绪后自动弹出" : "画中画暂未就绪（画面输出后才能启动）")
@@ -1014,8 +1025,10 @@ final class CPMirrorController: ObservableObject {
     func prepareBackgroundPiP() {
         guard phase.isRunning, hasVideo else { return }
         pipWanted = true
+        pip.startFeed()
+        requestKeyFrame()
         pip.setAutomatic(true)
-        pip.awaitAutomaticStart()
+        if !pip.isActive { _ = pip.start() }
     }
 
     /// 回前台：取消等待系统自动启动的标记。
@@ -1156,6 +1169,17 @@ final class CPMirrorController: ObservableObject {
 
     /// 显示层/转码器需要重新同步时，请系统立即编码一个关键帧。
     func requestKeyFrame() { receiver?.requestKeyFrame() }
+
+    /// 把设置里的分辨率、比例、帧率写进仪表编码器。不改本机预览框。
+    func applyCastOutputSize() {
+        transcoder.configureCastSettings()
+        let width = CPDisplayConfig.castWidth
+        let height = CPDisplayConfig.castHeight
+        if castToZeeho {
+            zeehoSpecText = "投屏 \(width)×\(height)"
+        }
+        appendLog("投屏尺寸 \(width)×\(height) @ \(CPDisplayConfig.zeehoFPS.rawValue)fps，预览保持 \(CPDisplayConfig.sessionWidth)×\(CPDisplayConfig.sessionHeight)")
+    }
 
     /// 应用 CarPlay 白天/夜间外观（跟随系统 = 不覆盖，白天/夜间 = 命令覆盖）。
     /// 接收端会记住最新状态并对之后新建的媒体会话自动生效。
