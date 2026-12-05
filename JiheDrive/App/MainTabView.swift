@@ -43,6 +43,8 @@ struct MainTabView: View {
     @EnvironmentObject private var appearance: AppearanceStore
     @State private var tab: MainTab = .vehicle
     /// 设备详情页已推入：隐藏悬浮 Tab 栏，把横滑还给系统返回手势
+    /// 横滑翻页进行中的实时偏移（nil = 没在拖页）；拖动时 tab 栏亮起对应玻璃
+    @State private var pageDrag: CGFloat?
     @State private var detailActive = false
     /// 「我的」页挂载开关：车辆/设备/CarPlay 三页常驻（3D·主题视频·BLE·投屏不卸不重载），
     /// 「我的」切走后延迟卸载、切回时重新挂载（积分/资料每次进入都是新的）
@@ -55,6 +57,8 @@ struct MainTabView: View {
 
     private var tabs: [MainTab] { MainTab.allCases }
 
+    private var tabIndex: Int { tabs.firstIndex(of: tab) ?? 0 }
+
     var body: some View {
         GeometryReader { geo in
             let w = max(geo.size.width, 1)
@@ -62,17 +66,19 @@ struct MainTabView: View {
             ZStack(alignment: .bottom) {
                 Theme.groupedBackground.ignoresSafeArea()
 
-                // 叠放、不横滑。车辆/设备/CarPlay 常驻，只切可见性。
-                ZStack {
+                // 四页 HStack 横滑：跟手拖动翻页，tab 玻璃片同步亮起；点按 tab 弹簧滑页
+                HStack(spacing: 0) {
                     ForEach(tabs, id: \.id) { item in
                         page(item, width: w)
                     }
                 }
                 .frame(width: w, height: geo.size.height, alignment: .top)
+                .offset(x: -CGFloat(tabIndex) * w + (pageDrag ?? 0))
+                .simultaneousGesture(pageSwipe(width: w))
                 .animation(nil, value: appearance.resolvedScheme)
 
                 if !detailActive {
-                    LiquidTabBar(tab: tab, onSelect: selectTab)
+                    LiquidTabBar(tab: tab, externalHover: dragHoverCandidate(width: w), onSelect: selectTab)
                         .transition(.move(edge: .bottom).combined(with: .opacity))
                 }
             }
@@ -122,10 +128,55 @@ struct MainTabView: View {
         }
     }
 
-    /// 底栏胶囊用弹簧；页面硬切（用户要求：无过渡动画）。
+    /// 切 Tab：页面弹簧滑动，玻璃片同步滑位；短冻视频/3D 防合成抢占。
     private func selectTab(_ item: MainTab) {
         guard item != tab else { return }
-        tab = item
+        withAnimation(Motion.liquidTab) { tab = item }
+        holdPageTransitionFreeze(nanoseconds: 350_000_000)
+    }
+
+    /// 页面横滑拖动：跟手，轴向判定不抢竖向滚动；松手按位移/速度决定翻页。
+    private func pageSwipe(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 14, coordinateSpace: .local)
+            .onChanged { value in
+                guard !detailActive else { return }
+                let t = value.translation.width
+                if pageDrag == nil {
+                    // 明显横向才进入翻页拖动，否则是列表竖向滚动
+                    guard abs(t) > 14, abs(t) > abs(value.translation.height) * 1.2 else { return }
+                }
+                let idx = tabIndex
+                var d = t
+                // 首页右拖 / 末页左拖给阻尼
+                if (idx == 0 && d > 0) || (idx == tabs.count - 1 && d < 0) { d *= 0.35 }
+                pageDrag = d
+                holdPageTransitionFreeze(nanoseconds: 600_000_000)
+            }
+            .onEnded { value in
+                guard pageDrag != nil else { return }
+                pageDrag = nil
+                let idx = tabIndex
+                let t = value.translation.width
+                let projected = value.predictedEndTranslation.width
+                let distanceHit = abs(t) > width * 0.22
+                let flickHit = abs(projected) > width * 0.35
+                var target = tab
+                if (t < 0 || projected < 0), idx < tabs.count - 1, distanceHit || flickHit {
+                    target = tabs[idx + 1]
+                } else if (t > 0 || projected > 0), idx > 0, distanceHit || flickHit {
+                    target = tabs[idx - 1]
+                }
+                withAnimation(Motion.liquidTab) { tab = target }
+                holdPageTransitionFreeze(nanoseconds: 350_000_000)
+            }
+    }
+
+    /// 拖页进行中亮起的 tab（按当前页面位置取最近项），驱动 tab 栏 hover 玻璃。
+    private func dragHoverCandidate(width: CGFloat) -> MainTab? {
+        guard let d = pageDrag, width > 1 else { return nil }
+        let p = Double(tabIndex) - Double(d) / Double(width)
+        let i = min(max(Int(p.rounded()), 0), tabs.count - 1)
+        return tabs[i]
     }
 
     @ViewBuilder
@@ -135,7 +186,7 @@ struct MainTabView: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .frame(width: width)
             .background(Theme.groupedBackground)
-            .opacity(current ? 1 : 0)
+            // 相邻页保持可见（横滑要露出）；命中只给当前页，防止拖到屏外内容上
             .allowsHitTesting(current)
     }
 
@@ -169,6 +220,8 @@ struct DeviceDetailActiveKey: PreferenceKey {
 /// 部署 iOS 17：glassEffect 用材质+matchedGeometry 模拟；iOS 26+ 走系统液态玻璃。
 private struct LiquidTabBar: View {
     let tab: MainTab
+    /// 页面横滑拖动时从外部传入的 hover 命中项（nil = 没在拖页）
+    let externalHover: MainTab?
     let onSelect: (MainTab) -> Void
     @Namespace private var tabGlass
     @State private var barWidth: CGFloat = 1
@@ -268,7 +321,8 @@ private struct LiquidTabBar: View {
 
     private func itemButton(_ item: MainTab) -> some View {
         let selected = tab == item
-        let hovered = dragX != nil && hoverItem == item && !selected
+        // 两个 hover 来源：本栏拖动命中（dragX）与页面横滑位置（externalHover）
+        let hovered = !selected && (hoverItem == item || externalHover == item)
         return Button {
             onSelect(item)
         } label: {

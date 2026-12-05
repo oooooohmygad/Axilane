@@ -81,6 +81,8 @@ struct ReplayMap: UIViewRepresentable {
         private var lineColors: [ObjectIdentifier: UIColor] = [:]
         private var lineWidths: [ObjectIdentifier: CGFloat] = [:]
         private var routeOverlay: ReplayTrackOverlay?
+        private weak var trackRenderer: ReplayTrackRenderer?
+        private var lastCameraHealAt: TimeInterval = 0
         private var marker: ReplayCursorAnnotation?
         private var didFit = false
         private var didZoomFollow = false
@@ -230,6 +232,17 @@ struct ReplayMap: UIViewRepresentable {
             if cameraMissesRoute(mapView) {
                 scheduleOverview(map: mapView, pitched: cinematicEnabled)
             }
+        }
+
+        /// 3D 相机动画期间（开场全览→追车变焦、跟车横移）逐帧失效轨迹渲染缓存：
+        /// MKOverlayRenderer 的 tile 内容只在被要求时重绘，相机变焦时旧宽度的
+        /// tile 会糊「一瞬间」；节流 60ms 触发 setNeedsDisplay 让宽度跟住镜头。
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            guard mapView.camera.pitch > 1 else { return }
+            let now = ProcessInfo.processInfo.systemUptime
+            guard now - lastCameraHealAt > 0.06 else { return }
+            lastCameraHealAt = now
+            trackRenderer?.setNeedsDisplay()
         }
 
         func update(map: MKMapView, progress: Double, follow: Bool, cinematic: Bool) {
@@ -585,6 +598,7 @@ struct ReplayMap: UIViewRepresentable {
             if overlay is ReplayTrackOverlay {
                 let renderer = ReplayTrackRenderer(overlay: overlay)
                 renderer.attach(map: mapView)
+                trackRenderer = renderer
                 return renderer
             }
             guard let line = overlay as? MKPolyline else {
