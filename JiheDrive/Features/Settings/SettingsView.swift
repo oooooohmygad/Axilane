@@ -82,17 +82,18 @@ struct SettingsView: View {
             MirrorLogStore.append(turningOn ? "调试模式已开启：全部日志开始落盘"
                                             : "调试模式已关闭：全部日志停止落盘")
         } label: {
-            Image(systemName: debugMode.isEnabled ? "ladybug.fill" : "ladybug")
-                .font(.system(size: 14, weight: .semibold))
+            Text(debugMode.isEnabled ? "调试开" : "调试")
+                .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(debugMode.isEnabled ? .white : Theme.secondary)
-                .frame(width: 36, height: 36)
+                .padding(.horizontal, 12)
+                .frame(height: 36)
                 .background(
                     debugMode.isEnabled ? Theme.brand : Theme.surfaceAlt,
-                    in: Circle()
+                    in: Capsule()
                 )
         }
         .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
-        .accessibilityLabel(debugMode.isEnabled ? "调试模式已开" : "调试模式已关")
+        .accessibilityLabel(debugMode.isEnabled ? "调试模式已开，点按关闭" : "调试模式已关，点按开启")
     }
 
     /// 外观切换：右上角图标显示当前模式，点开菜单三选（跟随系统/浅色/深色）

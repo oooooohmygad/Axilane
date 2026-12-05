@@ -168,8 +168,6 @@ private struct LiquidTabBar: View {
                 .padding(4)
                 .glassEffect(.regular, in: Capsule())
         }
-        .frame(maxWidth: 420)
-        .padding(.horizontal, 16)
         .padding(.bottom, 8)
     }
     #endif
@@ -178,8 +176,6 @@ private struct LiquidTabBar: View {
         tabRow
             .padding(4)
             .background(Capsule(style: .continuous).fill(.ultraThinMaterial))
-            .frame(maxWidth: 420)
-            .padding(.horizontal, 16)
             .padding(.bottom, 8)
     }
 
@@ -189,27 +185,25 @@ private struct LiquidTabBar: View {
                 itemButton(item)
             }
         }
-        .background {
-            GeometryReader { geo in
-                let count = CGFloat(MainTab.allCases.count)
-                let slot = geo.size.width / max(count, 1)
-                let x = slot * (CGFloat(selectedIndex) + 0.5)
-                selectionLens
-                    .frame(width: 40, height: 40)
-                    .position(x: x, y: 18)
-                    .animation(slide, value: selectedIndex)
-            }
+        .background(alignment: .leading) {
+            selectionLens
+                .frame(width: Self.slot - 8, height: Self.rowHeight - 8)
+                .offset(x: CGFloat(selectedIndex) * Self.slot + 4, y: 4)
+                .animation(slide, value: selectedIndex)
         }
     }
 
-    /// 只罩住图标的一小块玻璃，在图标之间滑，不铺满整栏。
+    /// 整条按内容收窄。玻璃盖住当前这一项（图标加文字），在项与项之间滑。
+    private static let slot: CGFloat = 76
+    private static let rowHeight: CGFloat = 50
+
     @ViewBuilder
     private var selectionLens: some View {
+        let shape = RoundedRectangle(cornerRadius: 18, style: .continuous)
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            Circle()
-                .fill(.clear)
-                .glassEffect(.regular.interactive(), in: Circle())
+            shape.fill(.clear)
+                .glassEffect(.regular.interactive(), in: shape)
         } else {
             lensMaterial
         }
@@ -219,9 +213,12 @@ private struct LiquidTabBar: View {
     }
 
     private var lensMaterial: some View {
-        Circle()
+        RoundedRectangle(cornerRadius: 18, style: .continuous)
             .fill(.thinMaterial)
-            .overlay(Circle().strokeBorder(Color.white.opacity(0.85), lineWidth: 0.8))
+            .overlay(
+                RoundedRectangle(cornerRadius: 18, style: .continuous)
+                    .strokeBorder(Color.white.opacity(0.85), lineWidth: 0.8)
+            )
             .shadow(color: Color.black.opacity(0.08), radius: 6, y: 2)
     }
 
@@ -247,8 +244,7 @@ private struct LiquidTabBar: View {
                 .lineLimit(1)
         }
         .foregroundStyle(selected ? Color.primary : Color.secondary)
-        .frame(maxWidth: .infinity)
-        .frame(height: 48)
+        .frame(width: Self.slot, height: Self.rowHeight)
         .contentShape(Rectangle())
     }
 }

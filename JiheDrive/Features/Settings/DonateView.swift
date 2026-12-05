@@ -28,10 +28,10 @@ struct DonateEntryCard: View {
                     .foregroundStyle(Color(hex: 0xF97316))
                     .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("支持开发者")
+                    Text("施舍开发者")
                         .font(.system(size: 17))
                         .foregroundStyle(Theme.label)
-                    Text("请开发者喝杯咖啡 · 微信 / 支付宝 / 抖音")
+                    Text("你们的施舍，是我的动力")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.secondary)
                 }
@@ -77,7 +77,7 @@ struct DonateView: View {
                 .padding(.bottom, 28)
             }
             .background(Theme.groupedBackground)
-            .navigationTitle("支持开发者")
+            .navigationTitle("施舍一下")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -116,10 +116,10 @@ struct DonateView: View {
                     .frame(width: 64, height: 64)
                     .background(Color.white.opacity(0.16), in: Circle())
                     .overlay(Circle().strokeBorder(Color.white.opacity(0.25), lineWidth: 1))
-                Text("支持开发者")
+                Text("施舍开发者 喝杯咖啡")
                     .font(.system(size: 21, weight: .bold))
                     .foregroundStyle(.white)
-                Text("一杯咖啡，一份支持 ☕")
+                Text("赏一碗，今晚加鸡腿")
                     .font(.system(size: 12, weight: .medium))
                     .foregroundStyle(.white.opacity(0.82))
             }
@@ -132,7 +132,7 @@ struct DonateView: View {
     // MARK: 支持标语（头卡下方一句话）
 
     private var supportSlogan: some View {
-        Text("JiheDrive 由开发者独立维护。如果它帮到了你，请开发者喝杯咖啡——每一笔打赏都是持续更新迭代的动力。")
+        Text("这 App 就一个人在养。觉得还行，就施舍一下：微信扫码赞赏，或者支付宝直接扔过来。多少都行，主要是个心意。")
             .font(.system(size: 12.5))
             .foregroundStyle(Theme.secondary)
             .fixedSize(horizontal: false, vertical: true)
@@ -145,7 +145,7 @@ struct DonateView: View {
     private var qrGrid: some View {
         HStack(spacing: 12) {
             qrCard(
-                title: "微信赞赏",
+                title: "微信赞赏码",
                 tint: Color(hex: 0x22C55E),
                 icon: "weixin",
                 qrName: "DonateWechatQR",
@@ -164,7 +164,7 @@ struct DonateView: View {
                     Button {
                         openAlipay()
                     } label: {
-                        Label("点按直跳转账", systemImage: "arrow.up.right")
+                        Label("点按扔过去", systemImage: "arrow.up.right")
                             .font(.system(size: 10, weight: .bold))
                             .foregroundStyle(.white)
                             .padding(.horizontal, 10)
@@ -299,7 +299,7 @@ struct DonateView: View {
     // MARK: 底部致谢
 
     private var thanksFooter: some View {
-        Text("感谢每一位支持开发者的朋友 ☕ 你的每次打赏与反馈，都让这个 App 变得更好。")
+        Text("你们的施舍和赞赏，是我继续更新的动力。")
             .font(.system(size: 11))
             .foregroundStyle(Theme.tertiary)
             .multilineTextAlignment(.center)
