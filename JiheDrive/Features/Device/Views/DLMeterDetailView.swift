@@ -63,7 +63,7 @@ struct DLMeterDetailView: View {
     }
 }
 
-/// 抓包得到的小程序请求头 token。保存后立刻重新向达锂服务器换密钥。
+/// 抓包得到的请求头登录 token。保存后立刻重新向达锂服务器换密钥。
 struct DLMeterTokenEditor: View {
     @ObservedObject var store: DLMeterStore
     @State private var draft = DLMeterProtocol.token
@@ -74,7 +74,7 @@ struct DLMeterTokenEditor: View {
                 Text("达锂登录 token")
                     .font(Theme.headline)
                     .foregroundStyle(Theme.label)
-                Text("把小程序请求头里的 token 粘贴到这里。换连接密钥时会带上，只保存在本机。")
+                Text("把抓包工具里请求头的 token 粘贴到这里。换连接密钥时会带上，只保存在本机。")
                     .font(.system(size: 12))
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)

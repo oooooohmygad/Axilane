@@ -22,6 +22,9 @@ final class DLMeterStore: ObservableObject {
     @Published private(set) var isPolling = false
     @Published private(set) var logs: [String] = []
 
+    /// 本机是否已保存登录 token。
+    var hasToken: Bool { !DLMeterProtocol.token.isEmpty }
+
     private weak var ble: DeviceBLEManager?
     private let pollLoop = DevicePollLoop()
     private var rxBuffer = Data()
@@ -72,6 +75,16 @@ final class DLMeterStore: ObservableObject {
         lastError = nil
         logs = []
         resetLink()
+    }
+
+    /// 保存登录 token 并立即重新协商（换连接密钥时带上新 token）。
+    func useToken(_ text: String) {
+        DLMeterProtocol.token = text
+        appendLog(DLMeterProtocol.token.isEmpty ? "已清除登录 token，重新协商" : "已保存登录 token，重新协商")
+        resetLink()
+        if ble?.isConnected(.meterDL) == true {
+            startPolling()
+        }
     }
 
     // MARK: 握手

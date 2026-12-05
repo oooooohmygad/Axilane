@@ -7,6 +7,19 @@ enum DLMeterProtocol {
     static let appID = "wx2cc6591df42a48a9"
     static let apiBase = "https://bmssoc2.p.hiiyun.com/api/"
 
+    /// 服务器请求头登录 token（本机 UserDefaults 持久化，随密钥协商请求带上）。
+    static var token: String {
+        get { UserDefaults.standard.string(forKey: "dlMeter.token") ?? "" }
+        set {
+            let trimmed = newValue.trimmingCharacters(in: .whitespacesAndNewlines)
+            if trimmed.isEmpty {
+                UserDefaults.standard.removeObject(forKey: "dlMeter.token")
+            } else {
+                UserDefaults.standard.set(trimmed, forKey: "dlMeter.token")
+            }
+        }
+    }
+
     struct Frame {
         var function: UInt8
         var content: Data
@@ -269,6 +282,8 @@ enum DLMeterProtocol {
         request.httpMethod = "POST"
         request.timeoutInterval = 8
         request.setValue("application/x-www-form-urlencoded;charset=UTF-8", forHTTPHeaderField: "Content-Type")
+        let token = Self.token
+        if !token.isEmpty { request.setValue(token, forHTTPHeaderField: "token") }
         var body = ["appid": appID]
         for (key, value) in fields { body[key] = value }
         request.httpBody = body
