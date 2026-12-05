@@ -68,7 +68,7 @@ struct MainTabView: View {
     private var root: some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            systemTabView.tabBarMinimizeBehavior(.never)
+            tabView.tabBarMinimizeBehavior(.never)
         } else {
             legacyRoot
         }
