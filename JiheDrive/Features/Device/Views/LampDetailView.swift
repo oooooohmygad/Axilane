@@ -2,7 +2,7 @@ import SwiftUI
 import UIKit
 
 /// 速牛灯具调试页（仅通用 RGB 调试）：
-/// 主灯状态卡（就绪 loading 门控）→ 多灯同步群控 → 颜色调节（HSV 色轮 + 预设）
+/// 多灯同步群控 → 颜色调节（HSV 色轮 + 预设）。顶部状态卡已去掉，断开在导航栏。
 /// → 亮度/速度 → 模式库（3 列紧凑网格）→ 底部命令状态条。
 /// 通用控制走 80/81/82/85 命令映射；主灯指令成功后同帧经 mirrorSink 广播给群控灯。
 struct LampDetailView: View {
@@ -79,7 +79,6 @@ struct LampDetailView: View {
                     if settling {
                         lampSkeleton
                     } else {
-                        heroCard
                         if store.authStatusText != nil || store.unconfirmedHint != nil {
                             lampHintBanner
                         }
@@ -102,6 +101,13 @@ struct LampDetailView: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
+                    Button {
+                        ble.disconnect(.lamp)
+                    } label: {
+                        Image(systemName: "link.slash")
+                    }
+                    .accessibilityLabel("断开")
+                    .disabled(!connected)
                     Button {
                         showDiagnostics = true
                     } label: {
@@ -176,64 +182,6 @@ struct LampDetailView: View {
             try? await Task.sleep(nanoseconds: 1_600_000_000)
             withAnimation(Motion.quick) { toast = nil }
         }
-    }
-
-    // MARK: - 主灯状态卡（随所选颜色着色的 hero 卡 + 就绪徽标）
-
-    private var heroCard: some View {
-        let tint = store.deviceColor.map {
-            Color(red: Double($0.r) / 255, green: Double($0.g) / 255, blue: Double($0.b) / 255)
-        } ?? Theme.brand
-        let phase = connected ? store.readyPhase : LampStore.ReadyPhase.idle
-        let phaseColor: Color = {
-            switch phase {
-            case .ready: return Theme.green
-            case .settling: return Theme.orange
-            case .idle: return Theme.secondary
-            }
-        }()
-        return AppleCard(padding: 0) {
-            ZStack(alignment: .leading) {
-                LinearGradient(
-                    colors: [tint.opacity(0.30), tint.opacity(0.10), Theme.surfaceAlt.opacity(0)],
-                    startPoint: .topLeading, endPoint: .bottomTrailing
-                )
-                HStack(spacing: 12) {
-                    CircleIconBadge(icon: "paintpalette.fill", color: tint, size: 46)
-                        .shadow(color: tint.opacity(0.45), radius: 8)
-                    VStack(alignment: .leading, spacing: 3) {
-                        Text(store.catalogProductName ?? ble.connectedDevice(for: .lamp)?.displayName ?? "未连接灯具")
-                            .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(Theme.label)
-                            .lineLimit(1)
-                        if store.catalogProductName != nil, let bleName = ble.connectedDevice(for: .lamp)?.displayName {
-                            Text(bleName)
-                                .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Theme.secondary)
-                                .lineLimit(1)
-                        }
-                    }
-                    Spacer(minLength: 8)
-                    VStack(alignment: .trailing, spacing: 8) {
-                        StatusPill(text: phase.title, color: phaseColor, pulsing: phase == .ready)
-                        Button {
-                            ble.disconnect(.lamp)
-                        } label: {
-                            Text("断开")
-                                .font(.system(size: 12, weight: .bold))
-                                .foregroundStyle(Theme.red)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Theme.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-                        }
-                        .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
-                        .disabled(!connected)
-                    }
-                }
-                .padding(14)
-            }
-        }
-        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
     }
 
     // MARK: - 就绪前骨架：不显示顶部状态卡

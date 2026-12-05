@@ -59,6 +59,10 @@ struct LampFrame {
 }
 
 enum LampProtocol {
+    /// 极核 AE4/5 前位置灯二代：NWC3154=154、NWC3400=400、NWC3430=430。
+    /// 广播名是 KVNWC，通道会收成 UQ，但这三款只认标准校验。
+    static let frontPositionGen2IDs: Set<Int> = [154, 400, 430]
+
     // MARK: 组帧
 
     /// 标准 5A A5 帧（2760 / FFF0 / 旧版认证）：
@@ -95,6 +99,19 @@ enum LampProtocol {
         out[size - 2] = 0x5B
         out[size - 1] = 0xB5
         return Data(out)
+    }
+
+    /// 把已组好的 5A A5 帧改成标准校验（含命令字节）。
+    /// 前位置灯二代会丢掉 UQ 校验帧；已经是标准校验时结果不变。
+    static func withStandardChecksum(_ data: Data) -> Data {
+        var frame = [UInt8](data)
+        let size = frame.count
+        guard size >= 14, frame[0] == 0x5A, frame[1] == 0xA5,
+              frame[size - 2] == 0x5B, frame[size - 1] == 0xB5 else { return data }
+        var sum: UInt32 = 0
+        for index in 2..<(size - 3) { sum &+= UInt32(frame[index]) }
+        frame[size - 3] = UInt8(sum & 0xFF)
+        return Data(frame)
     }
 
     /// 网页端 UQ 透明帧（KVNWC）：

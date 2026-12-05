@@ -24,6 +24,7 @@ final class LampGroupStore: NSObject, ObservableObject {
         let id: UUID
         var name: String
         var transport: LampTransport?
+        var productId: Int?
         var phase: Phase = .connecting
         var error: String = ""
         /// 灯具回包回显（同主灯 TLV 规则）
@@ -115,7 +116,8 @@ final class LampGroupStore: NSObject, ObservableObject {
         lamps.append(GroupLamp(
             id: candidate.id,
             name: candidate.productName,
-            transport: LampTransport.detect(name: candidate.name)
+            transport: LampTransport.detect(name: candidate.name),
+            productId: LampCatalog.match(for: candidate.name)?.productId
         ))
         central.connect(p)
     }
@@ -144,10 +146,17 @@ final class LampGroupStore: NSObject, ObservableObject {
 
     // MARK: - 同步下发
 
-    /// 主灯同帧广播：仅转发给「已同步」的群控灯（帧已由 LampStore 组好，逐台原样透传）
+    /// 主灯同帧广播：仅转发给「已同步」的群控灯。
+    /// 前位置灯二代只认标准校验。主灯是 logo 等 UQ 灯时帧是 UQ 校验，原样转发会被前位置灯丢掉。
     func broadcast(_ data: Data) {
         for lamp in lamps where lamp.phase == .ready {
-            enqueue(lamp.id, data)
+            let frame: Data
+            if let productId = lamp.productId, LampProtocol.frontPositionGen2IDs.contains(productId) {
+                frame = LampProtocol.withStandardChecksum(data)
+            } else {
+                frame = data
+            }
+            enqueue(lamp.id, frame)
         }
     }
 

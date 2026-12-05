@@ -87,8 +87,6 @@ struct MainTabView: View {
             ZStack {
                 ForEach(MainTab.allCases) { item in
                     pageHost(item)
-                        .opacity(item == tab ? 1 : 0)
-                        .allowsHitTesting(item == tab)
                         .accessibilityHidden(item != tab)
                 }
             }
@@ -139,6 +137,12 @@ struct MainTabView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(Theme.groupedBackground)
+        // 残影根治（b361 实机教训）：iOS 26 TabView 缓存离屏 tab 时，页面里的外部 CALayer
+        // （LoopingVideoView 的 AVPlayerLayer、CPPreviewView 的 AVSampleBufferDisplayLayer）
+        // 不跟随 UIKit 容器隐藏，帧内容会叠到其他页上。SwiftUI opacity 写进宿主 layer 的
+        // opacity，CALayer 合成对整棵子树生效（含外部 layer）→ 非当前页整体透明。
+        .opacity(tab == item ? 1 : 0)
+        .allowsHitTesting(tab == item)
     }
 
     /// 车辆页顶部是深色主视觉铺到状态栏，图标文字要白色才看得清；
