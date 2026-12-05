@@ -13,7 +13,7 @@ final class CPReceiver {
     private var configuration: CPInfo.Configuration = .default(deviceID: "")
     private var identity: CPAccessoryIdentity?
     private var generation = UUID()
-    /// `_tds-carkit._tcp` 用 NetService。`_airplay._tcp` 挂在监听器上，和 CarWithin 一样跟 7000 绑在一起。
+    /// `_tds-carkit._tcp` 用 NetService。`_airplay._tcp` 挂在监听器上，跟 7000 端口绑在一起。
     private var discoveryServices: [NetService] = []
     /// 本地网络未授权时，AirPlay 改回独立 NetService，避免把 TCP 监听一起关掉。
     private var airPlayOnListener = true
@@ -495,7 +495,7 @@ final class CPReceiver {
         log("正在通过 _airplay._tcp / _tds-carkit._tcp 发布 \(name) @ \(port)")
     }
 
-    /// 与 CarWithin 的 `_airplay._tcp` 文本记录一致，deviceid 必须和 StartSession 相同。
+    /// `_airplay._tcp` 文本记录：deviceid 必须和 StartSession 相同。
     private static func airPlayTXT(_ configuration: CPInfo.Configuration) -> [String: String] {
         var txt = [
             "deviceid": configuration.deviceID,

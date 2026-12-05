@@ -257,7 +257,7 @@ final class CPBootstrap {
         }
     }
 
-    /// 有线地址 + 当前 Wi-Fi。信道没填时用 36，这是 CarWithin 的默认可兼容信道。
+    /// 有线地址 + 当前 Wi-Fi。信道没填时用 36（通用兼容信道）。
     private func requestSession(_ configuration: CPInfo.Configuration, address: String) throws {
         let target = address.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !target.isEmpty else {

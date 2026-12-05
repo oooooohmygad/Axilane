@@ -62,7 +62,7 @@ struct MainTabView: View {
             }
     }
 
-    /// 双轨：iOS 26+ 走系统 TabView（Liquid Glass 液态滑动玻璃，Motexa 同款）；
+    /// 双轨：iOS 26+ 走系统 TabView（Liquid Glass 液态滑动玻璃）；
     /// iOS 17~25 走自绘玻璃胶囊 LiquidTabBar（滑动拉伸效果，系统在老版本没有玻璃能力）。
     @ViewBuilder
     private var root: some View {

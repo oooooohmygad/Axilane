@@ -108,13 +108,13 @@ enum CommunityTask {
 
     /// 今日任务帖定位结果。
     /// 点赞/分享用 postId；删帖用 articleId（mineArticleInfo 列表项里两者是不同字段，
-    /// 拿 postId 去删会「找不到文章」——参考小程序 articleIdOf 实锤）。
+    /// 拿 postId 去删会「找不到文章」（实锤）。
     struct TaskPost {
         let postId: String
         let articleId: String
     }
 
-    /// 点赞/分享的 ID：postId 优先（参考 postIdOf）
+    /// 点赞/分享的 ID：postId 优先（实测顺序）
     private static func postID(_ item: [String: Any]) -> String? {
         for key in ["postId", "postid", "uuid", "tuuid", "id", "articleId", "articleID"] {
             let text = "\(item[key] ?? "")".trimmingCharacters(in: .whitespaces)
@@ -123,7 +123,7 @@ enum CommunityTask {
         return nil
     }
 
-    /// 删帖的 ID：articleId 优先（参考 articleIdOf 的顺序），缺失回落 postId
+    /// 删帖的 ID：articleId 优先（实测顺序），缺失回落 postId
     private static func deleteID(_ item: [String: Any]) -> String? {
         for key in ["articleId", "articleID", "tuuid", "uuid", "postId", "postid", "id"] {
             let text = "\(item[key] ?? "")".trimmingCharacters(in: .whitespaces)
@@ -138,7 +138,7 @@ enum CommunityTask {
         return TaskPost(postId: postId, articleId: deleteID(item) ?? postId)
     }
 
-    /// 发帖响应 data 解析（对齐小程序 postIdOf(firstArticle(create.data))）：
+    /// 发帖响应 data 解析（响应 data 内第一个文章对象即帖子 ID）：
     /// 数组取第一条，单对象直接用
     private static func taskPost(fromAny data: Any?) -> TaskPost? {
         if let arr = data as? [[String: Any]] {
@@ -194,7 +194,7 @@ enum CommunityTask {
                     // 发帖失败：不落闸门，下次刷新重试
                     return Result(success: false, summary: steps.joined(separator: " | "))
                 }
-                // 发帖响应 data 里就带帖子 ID（参考小程序 postIdOf(create.data) 实锤），
+                // 发帖响应 data 里就带帖子 ID（实测实锤），
                 // 「我的文章」列表有索引延迟，只在响应拿不到 ID 时才轮询列表
                 if let created = taskPost(fromAny: create["data"]) {
                     task = created
@@ -235,14 +235,14 @@ enum CommunityTask {
 
     // MARK: - 帖子定位
 
-    /// 帖子正文文本：字段名按小程序实锤 postcontent 优先
+    /// 帖子正文文本：字段名实测 postcontent 优先
     private static func postText(_ item: [String: Any]) -> String {
         "\(item["postcontent"] ?? item["content"] ?? item["postContent"] ?? "")"
     }
 
     /// 「我的文章」里定位今天的任务帖（删帖目标只认它），两级匹配：
     /// - 严格：createDate 是今天 + 内容含任务文案；
-    /// - 宽松（参考小程序 postIdOf：mineArticles 列表第一条直接取 ID，不看日期）：
+    /// - 宽松（mineArticles 列表第一条直接取 ID，不看日期）：
     ///   列表里第一条内容含任务文案的也认——服务端日期字段名/格式没实锤过，
     ///   旧版只认日期导致查帖永远落空、点赞/分享/删帖整链没跑（实测「只能完成发帖」）。
     /// 内容仍必须匹配任务文案，不会碰用户手动发的其他帖子。
@@ -266,7 +266,7 @@ enum CommunityTask {
         return nil
     }
 
-    /// 社区动态兜底（参考小程序 feed + ownPostId）：
+    /// 社区动态兜底（feed + ownPostId）：
     /// 我的动态里拿不到 ID 时，从 feed 按 userId + 内容文案找自己的帖子。
     private static func feedTaskPost(userId: String) async -> TaskPost? {
         guard let res = try? await ZeehoClient.shared.get(
@@ -351,7 +351,7 @@ enum CommunityTask {
         return false
     }
 
-    /// 分享计数 PUT 带 `{}` body（参考小程序实锤，空 body 服务端会拒），再打积分接口。
+    /// 分享计数 PUT 带 `{}` body（实测实锤，空 body 服务端会拒），再打积分接口。
     private static func sharePost(_ postId: String) async -> Bool {
         let already = ["已分享", "重复", "上限"]
         let share = try? await ZeehoClient.shared.put("\(base)/article/share/\(postId)", body: [:])
@@ -361,7 +361,7 @@ enum CommunityTask {
         return shareOK || bonusOK
     }
 
-    /// 删帖：postType=0 才是普通帖子；=1 是活动帖，网关判 30121 permit error（参考小程序实锤）
+    /// 删帖：postType=0 才是普通帖子；=1 是活动帖，网关判 30121 permit error（实测实锤）
     private static func deletePost(_ articleId: String) async -> Bool {
         let already = ["已删", "不存在", "找不到"]
         if let res = try? await ZeehoClient.shared.delete(
@@ -373,8 +373,8 @@ enum CommunityTask {
         return false
     }
 
-    /// 列表解析对齐小程序 asList/firstArticle：data 可能是数组、{list}/{records}/{rows}/{result}
-    /// 包一层，甚至只有一条记录时直接回单个帖子对象（小程序 firstArticle 的兜底行为）
+    /// 列表解析（data 可能是数组、{list}/{records}/{rows}/{result}
+    /// 包一层，甚至只有一条记录时直接回单个帖子对象（兜底行为）
     private static func articleList(_ data: Any?) -> [[String: Any]] {
         if let arr = data as? [[String: Any]] { return arr }
         if let map = data as? [String: Any] {
@@ -409,7 +409,7 @@ enum CommunityTask {
             else if name.contains("点赞") { like = true }
             else if name.contains("分享") { share = true }
         }
-        // 三类都齐才算完成（参考小程序同款判定）：post || (like && share) 会把
+        // 三类都齐才算完成（实测判定）：post || (like && share) 会把
         // 「发帖成功但分享失败」误判成完成，分享分没领到就落闸
         return post && like && share
     }

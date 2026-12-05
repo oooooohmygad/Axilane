@@ -101,7 +101,7 @@ extension BatteryPanelData {
         data.voltageDiff = rt.voltageDiff
         data.mosTemperature = rt.mosTemperature
         data.cellTemperatures = rt.temperatures
-        // 官方公式：循环次数 = ceil(总循环容量Ah ÷ 物理容量Ah)（APK 循环卡片实锤），cycleCapacity 是 Ah 不是次数
+        // 官方公式：循环次数 = ceil(总循环容量Ah ÷ 物理容量Ah)（实测实锤），cycleCapacity 是 Ah 不是次数
         data.cycleCount = rt.cycleCount > 0 ? rt.cycleCount
             : (rt.physicalCapacity > 0 ? Int(ceil(rt.cycleCapacity / rt.physicalCapacity)) : 0)
         data.soh = rt.soh

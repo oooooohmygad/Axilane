@@ -1,6 +1,6 @@
 import Foundation
 
-/// 达锂计量模块。连上后按小程序顺序协商：取连接密钥 → 功能码 00 → 共享密钥 → 读原理图 → 设备地址 → 校验 UID，通过后每秒读功能码 05。
+/// 达锂计量模块。连上后按固定顺序协商：取连接密钥 → 功能码 00 → 共享密钥 → 读原理图 → 设备地址 → 校验 UID，通过后每秒读功能码 05。
 @MainActor
 final class DLMeterStore: ObservableObject {
     static let shared = DLMeterStore()

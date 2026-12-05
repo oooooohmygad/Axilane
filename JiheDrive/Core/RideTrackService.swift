@@ -336,7 +336,7 @@ enum RideTrackService {
             return MonthDay(date: date, mileage: mileage, minutes: minutes)
         }
         if !parsed.isEmpty { return parsed }
-        // 共享车月汇总常为空，改用当月 ridetrack_v2 按天汇总（Z-Link 同样走轨迹）
+        // 共享车月汇总常为空，改用当月 ridetrack_v2 按天汇总（同样走轨迹接口）
         return await monthFromTracks(vin: vin, month: month)
     }
 

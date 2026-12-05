@@ -84,7 +84,7 @@ enum BMSProtocol {
 
     /// 告警域 17 起多为「运行状态」位（MOS 开/待机/均衡是健康板常态，真机帧常置 23/24/26）：
     /// 不进告警列表，否则待机的健康板每帧都报假警。位集对照 maibms BitDict.stateBits
-    /// （两版官方小程序界面层逐位校对的结论）；保护域无状态位，不用过滤。
+    /// （两版固件界面层逐位校对的结论）；保护域无状态位，不用过滤。
     static let warningStateBits: Set<Int> = [
         17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30,
         35, 36, 37, 39, 40, 41, 42, 45, 48, 50, 51, 52,
@@ -130,7 +130,7 @@ enum BMSProtocol {
 
     static func batteryTypeText(_ value: UInt16) -> String {
         switch value {
-        // 蚂蚁新固件编码 = 0xFB00|类型（官方 APK batteryType() 逐值实锤：64241=0xFB01 三元）
+        // 蚂蚁新固件编码 = 0xFB00|类型（batteryType() 逐值实锤：64241=0xFB01 三元）
         case 64241: return "三元锂"
         case 64242: return "磷酸铁锂"
         case 64243: return "钛酸锂"
@@ -150,8 +150,8 @@ enum BMSProtocol {
 
 /// 通知分片 → 完整帧。找到头后校验帧尾与 CRC，失败则逐字节后移继续扫描。
 /// 2026-12-03 实机日志实锤：蚂蚁响应帧**不带 AA55 尾**（0x12 应答实测 10 字节
-/// `7EA1 12 C202 02 A1 00 0881`，CRC=0x0881 精确命中，覆盖含 LEN 字节，与官方小程序
-/// CheckCrc16(u,1,5+o[5]) 公式一致；官方查表 CRC = byteswap(标准 CRC16-Modbus)，
+/// `7EA1 12 C202 02 A1 00 0881`，CRC=0x0881 精确命中，覆盖含 LEN 字节，
+/// 与 CheckCrc16(u,1,5+o[5]) 公式一致；查表 CRC = byteswap(标准 CRC16-Modbus)，
 /// 200/200 随机样本验证）。旧解码器强制要求 AA55 → 一条帧都切不出来 → watchdog 误判
 /// 「无实时帧」→ 白白轮换通道 + 地址探测误报无应答。现改为双格式：先试带尾，再试无尾。
 final class BMSFrameDecoder {

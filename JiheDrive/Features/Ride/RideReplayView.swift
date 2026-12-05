@@ -4,7 +4,7 @@ import SceneKit
 import SwiftUI
 import UIKit
 
-/// 轨迹回放：Z-Link 弱化底图 + 自有速度着色轨迹，默认全览、不自动播。
+/// 轨迹回放：弱化底图 + 自有速度着色轨迹，默认全览、不自动播。
 struct RideReplayView: View {
     let vehicle: Vehicle
     let tracks: [RideTrack]

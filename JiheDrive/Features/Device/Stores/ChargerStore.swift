@@ -211,7 +211,7 @@ final class ChargerStore: ObservableObject {
         ble.registerDataHandler("charger") { [weak self] data in
             Task { @MainActor in self?.feed(data) }
         }
-        appendLog("充电机协议：蚂蚁 3.0.2（APK 内嵌协议表 / 帧头 7E\(String(format: "%02X", address)) / CRC 小端）")
+        appendLog("充电机协议：蚂蚁 3.0.2（帧头 7E\(String(format: "%02X", address)) / CRC 小端）")
     }
 
     func deactivate() {

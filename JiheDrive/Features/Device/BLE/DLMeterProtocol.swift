@@ -1,7 +1,7 @@
 import Foundation
 import CommonCrypto
 
-/// 达锂计量模块（小程序 bmssoc，广播厂商标记 dlkjmk）。
+/// 达锂计量模块（广播厂商标记 dlkjmk）。
 /// 帧头 5A A5，发出前每个不超过 4 字节的字段做字节翻转，功能码 00 明文，其余整帧 AES-128-CBC 零填充。
 enum DLMeterProtocol {
     static let appID = "wx2cc6591df42a48a9"

@@ -95,7 +95,7 @@ struct BlueBabeTable2 {
 enum BlueBabeMeterProtocol {
     /// 默认匹配码 [6,6,6,6,6,6] —— 原始数值字节 0x06（非 ASCII 0x36！
     /// 官方校验每个字节 ≤ 9，ASCII 编码会直接被拒并回 0x12 匹配码错误。
-    /// 依据：小程序原版 9723C9D4...js 第 14 行 p=[6,6,6,6,6,6] + V() 无偏移拼接；
+    /// 依据：默认匹配码 p=[6,6,6,6,6,6] + 无偏移拼接（原版实现逐位校对实锤）；
     /// 安卓版 bluebabe_protocol.dart 第 31/59 行 charCodeAt-0x30 同口径）
     static let defaultMatchCode: [UInt8] = [0x06, 0x06, 0x06, 0x06, 0x06, 0x06]
 

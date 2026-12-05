@@ -158,11 +158,11 @@ enum CPIAP2 {
     struct WiFiInfo {
         let ssid: String
         let password: String
-        /// 1–196。没填时会话里用 36，和 CarWithin 的默认可兼容信道一致。
+        /// 1–196。没填时会话里用 36（通用兼容信道）。
         let channel: UInt8
     }
 
-    /// 0x4301 与 CarWithin `AccessoryMessages.startSession` 一致：
+    /// 0x4301 StartSession 布局：
     /// 有线地址和无线参数一起发，信道必须是 1–196，参数 4 留空。
     /// 只发无线组、或把 AirPlay 公钥填进参数 4，iOS 只回 9 字节 ACK。
     static func carPlayStartSession(address: String, port: UInt16, deviceID: String, wifi: WiFiInfo) throws -> Message {
