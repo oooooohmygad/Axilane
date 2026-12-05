@@ -784,13 +784,13 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
         // （车所在处）的比例，近车 1:1，远端交给透视自然收窄。
         let center = MKMapPoint(map.camera.centerCoordinate)
         if mapRect.intersects(MKMapRect(x: center.x, y: center.y, width: 0, height: 0)) {
-            // 相机大幅变焦（开场全览→追车）后旧缓存失效：新尺度偏差 >30% 时
-            // 采纳并整层重绘，否则已渲染的 tile 还带着旧宽度，轨迹会糊成一大坨
+            // 相机大幅变焦（开场全览→追车）后旧缓存失效：新尺度偏差 >15% 时
+            // 立即采纳并整层重绘，否则已渲染的 tile 还带着旧宽度，轨迹会糊成一大坨
             if centerTileScale > 0 {
                 let ratio = safe / centerTileScale
-                if ratio > 1.3 || ratio < 0.77 {
+                if ratio > 1.15 || ratio < 0.87 {
                     let now = ProcessInfo.processInfo.systemUptime
-                    if now - lastHealAt > 0.3 {
+                    if now - lastHealAt > 0.15 {
                         lastHealAt = now
                         centerTileScale = safe
                         setNeedsDisplay()
@@ -874,7 +874,7 @@ final class ReplayCursorView: MKAnnotationView {
     private static let modelYawBias: CLLocationDirection = 90
     /// 每个模型文件的朝向残差：截图实锤直线行驶车头偏右约 5°（顺时针），
     /// 正值 = 屏幕上逆时针修正。换模型文件若歪的方向/幅度不同，调这里。
-    private static let modelYawTrim: CLLocationDirection = 5
+    private static let modelYawTrim: CLLocationDirection = 8
 
     private let bubble = UILabel()
     private let dot = UIView()

@@ -133,6 +133,7 @@ final class CPBootstrap {
     private func receive(_ data: Data) {
         guard active else { return }
         stage("收到本机 iAP2 数据（\(data.count) 字节）")
+        if data.count <= 16 { stage("iAP2 小包 hex：\(data.hexString)") }
         do {
             for event in try parser.append(data) {
                 switch event {

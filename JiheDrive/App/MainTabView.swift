@@ -207,10 +207,17 @@ private struct LiquidTabBar: View {
             .background {
                 Capsule(style: .continuous)
                     .fill(.ultraThinMaterial)
-            }
-            .overlay {
-                Capsule(style: .continuous)
-                    .strokeBorder(Color.white.opacity(0.55), lineWidth: 0.8)
+                    // 顶部镜面内高光（Liquid Glass：上亮下暗的玻璃厚度感）
+                    .overlay {
+                        LinearGradient(colors: [.white.opacity(0.30), .clear],
+                                       startPoint: .top, endPoint: .center)
+                            .clipShape(Capsule(style: .continuous))
+                            .allowsHitTesting(false)
+                    }
+                    .overlay {
+                        Capsule(style: .continuous)
+                            .strokeBorder(Color.white.opacity(0.25), lineWidth: 1)
+                    }
             }
             .shadow(color: Color.black.opacity(0.16), radius: 20, x: 0, y: 8)
             .shadow(color: Color.black.opacity(0.06), radius: 3, x: 0, y: 1)
@@ -268,29 +275,35 @@ private struct LiquidTabBar: View {
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
                 nativeItemLabel(item, selected: selected)
+                    .scaleEffect(hovered ? 1.02 : 1)
                     .background {
                         if hovered {
                             Capsule(style: .continuous)
-                                .fill(Color.white.opacity(0.28))
+                                .fill(Color.white.opacity(0.40))
                         }
                     }
+                    .animation(.easeOut(duration: 0.25), value: hovered)
             } else {
                 legacyItemLabel(item, selected: selected)
+                    .scaleEffect(hovered ? 1.02 : 1)
                     .background {
                         if hovered {
                             Capsule(style: .continuous)
-                                .fill(Color.white.opacity(0.28))
+                                .fill(Color.white.opacity(0.40))
                         }
                     }
+                    .animation(.easeOut(duration: 0.25), value: hovered)
             }
             #else
             legacyItemLabel(item, selected: selected)
+                .scaleEffect(hovered ? 1.02 : 1)
                 .background {
                     if hovered {
                         Capsule(style: .continuous)
-                            .fill(Color.white.opacity(0.28))
+                            .fill(Color.white.opacity(0.40))
                     }
                 }
+                .animation(.easeOut(duration: 0.25), value: hovered)
             #endif
         }
         .buttonStyle(.plain)
@@ -318,15 +331,30 @@ private struct LiquidTabBar: View {
         tabLabel(item, selected: selected)
             .background {
                 if selected {
+                    // 选中片：白 0.6 级亮度 + 顶部镜面渐变 + 微高光点（CSDN Liquid Glass 规范）
                     Capsule(style: .continuous)
                         .fill(.regularMaterial)
                         .overlay {
                             Capsule(style: .continuous)
-                                .fill(Color.white.opacity(0.42))
+                                .fill(Color.white.opacity(0.55))
+                        }
+                        .overlay(alignment: .top) {
+                            LinearGradient(colors: [.white.opacity(0.55), .clear],
+                                           startPoint: .top, endPoint: .center)
+                                .clipShape(Capsule(style: .continuous))
+                                .allowsHitTesting(false)
+                        }
+                        .overlay(alignment: .topLeading) {
+                            Circle()
+                                .fill(Color.white.opacity(0.65))
+                                .frame(width: 16, height: 16)
+                                .blur(radius: 5)
+                                .offset(x: 12, y: 2)
+                                .allowsHitTesting(false)
                         }
                         .overlay {
                             Capsule(style: .continuous)
-                                .strokeBorder(Color.white.opacity(0.65), lineWidth: 0.7)
+                                .strokeBorder(Color.white.opacity(0.75), lineWidth: 0.8)
                         }
                         .shadow(color: Color.black.opacity(0.10), radius: 8, y: 2)
                         .matchedGeometryEffect(id: "main-tab-selection", in: tabGlass)
