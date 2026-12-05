@@ -11,7 +11,7 @@
 	<key>CFBundleShortVersionString</key>
 	<string>1.6.6</string>
 	<key>CFBundleVersion</key>
-	<string>350</string>
+	<string>351</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSAppTransportSecurity</key>

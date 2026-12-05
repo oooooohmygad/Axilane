@@ -72,7 +72,7 @@ struct MainTabView: View {
                         page(item, width: w)
                     }
                 }
-                .frame(width: w, height: geo.size.height, alignment: .top)
+                .frame(width: w, height: geo.size.height, alignment: .topLeading)
                 .offset(x: -CGFloat(tabIndex) * w + (pageDrag ?? 0))
                 .simultaneousGesture(pageSwipe(width: w))
                 .animation(nil, value: appearance.resolvedScheme)

@@ -2,13 +2,15 @@ import SwiftUI
 import UIKit
 
 /// 速牛灯具调试页（仅通用 RGB 调试）：
-/// 产品卡（目录识别出的产品名 + 通道 + 断开）→ 颜色调节（HSV 色轮 + 预设）
-/// → 亮度/速度（0–255）→ 模式库（按产品目录，每产品独立数据，点按即下发）
-/// → 底部命令状态条。通用控制走 80/81/82/85 命令映射。
+/// 主灯状态卡（就绪 loading 门控）→ 多灯同步群控 → 颜色调节（HSV 色轮 + 预设）
+/// → 亮度/速度 → 模式库（3 列紧凑网格）→ 底部命令状态条。
+/// 通用控制走 80/81/82/85 命令映射；主灯指令成功后同帧经 mirrorSink 广播给群控灯。
 struct LampDetailView: View {
     @EnvironmentObject private var ble: DeviceBLEManager
     @ObservedObject var store: LampStore
+    @StateObject private var groupStore = LampGroupStore()
     @State private var showDiagnostics = false
+    @State private var showGroupPicker = false
     @State private var brightness: Double = 0.5
     @State private var speed: Double = 0.5
     @State private var hue: Double = 0
@@ -29,6 +31,9 @@ struct LampDetailView: View {
     private enum LevelKind { case brightness, speed }
 
     private var connected: Bool { ble.isConnected(.lamp) }
+    /// 就绪门控：连接 + 通道识别 + 3.5s 模块握手全部完成才开放调节
+    private var canControl: Bool { store.canControl }
+    private var settling: Bool { connected && store.readyPhase == .settling }
 
     private var currentColor: Color {
         Color(hue: hue / 360, saturation: saturation, brightness: 1)
@@ -70,17 +75,21 @@ struct LampDetailView: View {
     var body: some View {
         withEchoSync(
             ScrollView(showsIndicators: true) {
-                VStack(spacing: 8) {
-                    productCard
+                VStack(spacing: 10) {
+                    heroCard
                     if store.authStatusText != nil || store.unconfirmedHint != nil {
                         lampHintBanner
                     }
+                    if settling {
+                        settleCard
+                    }
+                    groupCard
                     colorCard
-                    levelSliderCard(icon: "sun.max.fill", title: "灯光亮度", value: $brightness,
-                                    caption: "0–255；设备回报值会自动同步到滑块", kind: .brightness)
-                    levelSliderCard(icon: "forward.end.fill", title: "模式速度", value: $speed,
-                                    caption: "0–255；设备回报值会自动同步到滑块", kind: .speed)
+                        .disabled(!canControl)
+                    levelsCard
+                        .disabled(!canControl)
                     modeCard
+                        .disabled(!canControl)
                     commandStatusBar
                 }
                 .padding(.horizontal, 14)
@@ -102,11 +111,26 @@ struct LampDetailView: View {
             }
             .onAppear {
                 store.attach(ble)
+                // 群控镜像：主灯每条指令成功后同帧广播给已就绪的群控灯
+                store.mirrorSink = { [weak groupStore] frame in groupStore?.broadcast(frame) }
+                var excluded = Set<UUID>()
+                if let id = ble.connectedDevice(for: .lamp)?.id { excluded.insert(id) }
+                groupStore.excludedIDs = excluded
             }
             .onDisappear {
                 store.deactivate()
+                groupStore.stopScan()
+            }
+            .onChange(of: connected) { _, isOn in
+                if isOn {
+                    store.armSettleIfNeeded()
+                } else {
+                    store.connectionLost()
+                    groupStore.stopScan()
+                }
             }
             .sheet(isPresented: $showDiagnostics) { diagnosticsSheet }
+            .sheet(isPresented: $showGroupPicker) { groupPickerSheet }
             .overlay(alignment: .bottom) {
                 if let toast {
                     ToastView(text: toast)
@@ -153,6 +177,269 @@ struct LampDetailView: View {
         }
     }
 
+    // MARK: - 主灯状态卡（随所选颜色着色的 hero 卡 + 就绪徽标）
+
+    private var heroCard: some View {
+        let tint = store.deviceColor.map {
+            Color(red: Double($0.r) / 255, green: Double($0.g) / 255, blue: Double($0.b) / 255)
+        } ?? Theme.brand
+        let phase = connected ? store.readyPhase : LampStore.ReadyPhase.idle
+        let phaseColor: Color = {
+            switch phase {
+            case .ready: return Theme.green
+            case .settling: return Theme.orange
+            case .idle: return Theme.secondary
+            }
+        }()
+        return AppleCard(padding: 0) {
+            ZStack(alignment: .leading) {
+                LinearGradient(
+                    colors: [tint.opacity(0.30), tint.opacity(0.10), Theme.surfaceAlt.opacity(0)],
+                    startPoint: .topLeading, endPoint: .bottomTrailing
+                )
+                HStack(spacing: 12) {
+                    CircleIconBadge(icon: "paintpalette.fill", color: tint, size: 46)
+                        .shadow(color: tint.opacity(0.45), radius: 8)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(ble.connectedDevice(for: .lamp)?.displayName ?? "未连接灯具")
+                            .font(.system(size: 15, weight: .bold))
+                            .foregroundStyle(Theme.label)
+                            .lineLimit(1)
+                        Text(store.catalogProductName ?? "通用 RGB 灯具")
+                            .font(.system(size: 11, weight: .semibold))
+                            .foregroundStyle(Theme.secondary)
+                            .lineLimit(1)
+                    }
+                    Spacer(minLength: 8)
+                    VStack(alignment: .trailing, spacing: 8) {
+                        StatusPill(text: phase.title, color: phaseColor, pulsing: phase == .ready)
+                        Button {
+                            ble.disconnect(.lamp)
+                        } label: {
+                            Text("断开")
+                                .font(.system(size: 12, weight: .bold))
+                                .foregroundStyle(Theme.red)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Theme.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                        }
+                        .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
+                        .disabled(!connected)
+                    }
+                }
+                .padding(14)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: Theme.cardRadius, style: .continuous))
+    }
+
+    // MARK: - 就绪门控 loading 卡
+
+    private var settleCard: some View {
+        HStack(spacing: 12) {
+            ProgressView()
+                .controlSize(.regular)
+            VStack(alignment: .leading, spacing: 3) {
+                Text("正在等待灯具蓝牙模块就绪")
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.label)
+                Text("连接后约需 3.5 秒握手，期间下发指令会被忽略——就绪后自动开放调节")
+                    .font(.system(size: 11))
+                    .foregroundStyle(Theme.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(12)
+        .background(Theme.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    // MARK: - 多灯同步群控卡
+
+    private var groupCard: some View {
+        AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 6) {
+                    Image(systemName: "lightbulb.2.fill")
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(Theme.brand)
+                    Text("多灯同步")
+                        .font(.system(size: 15, weight: .bold))
+                        .foregroundStyle(Theme.label)
+                    Spacer()
+                    if !groupStore.lamps.isEmpty {
+                        Text("\(groupStore.readyCount)/\(groupStore.lamps.count) 已同步")
+                            .font(.system(size: 11, weight: .bold))
+                            .foregroundStyle(groupStore.readyCount == groupStore.lamps.count ? Theme.green : Theme.orange)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Theme.surfaceAlt, in: Capsule())
+                    }
+                }
+
+                if groupStore.lamps.isEmpty {
+                    Button {
+                        showGroupPicker = true
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(systemName: "plus.circle.fill")
+                                .font(.system(size: 16, weight: .semibold))
+                                .foregroundStyle(Theme.brand)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("添加同款灯具")
+                                    .font(.system(size: 13, weight: .semibold))
+                                    .foregroundStyle(Theme.brand)
+                                Text("扫描附近的速牛灯具加入群控，颜色/亮度/模式与主灯同步下发")
+                                    .font(.system(size: 10.5))
+                                    .foregroundStyle(Theme.tertiary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(12)
+                        .background(
+                            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                                .strokeBorder(Theme.brand.opacity(0.35), style: StrokeStyle(lineWidth: 1.2, dash: [5, 4]))
+                        )
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+                } else {
+                    ForEach(groupStore.lamps) { lamp in
+                        groupLampRow(lamp)
+                    }
+                    Button {
+                        showGroupPicker = true
+                    } label: {
+                        Label("继续添加", systemImage: "plus.circle.fill")
+                            .font(.system(size: 13, weight: .semibold))
+                            .frame(maxWidth: .infinity)
+                            .frame(height: 38)
+                            .foregroundStyle(Theme.brand)
+                            .background(Theme.brand.opacity(0.08), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+                }
+            }
+        }
+    }
+
+    private func groupLampRow(_ lamp: LampGroupStore.GroupLamp) -> some View {
+        let dotColor = lamp.echoColor.map {
+            Color(red: Double($0.r) / 255, green: Double($0.g) / 255, blue: Double($0.b) / 255)
+        } ?? Theme.tertiary
+        let phaseColor: Color = {
+            switch lamp.phase {
+            case .ready: return Theme.green
+            case .failed: return Theme.red
+            default: return Theme.orange
+            }
+        }()
+        return HStack(spacing: 10) {
+            Circle()
+                .fill(dotColor)
+                .frame(width: 14, height: 14)
+                .overlay(Circle().strokeBorder(Theme.separator.opacity(0.6), lineWidth: 1))
+                .shadow(color: dotColor.opacity(0.4), radius: 4)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(lamp.name)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.label)
+                    .lineLimit(1)
+                Text(lamp.error.isEmpty ? lamp.phase.title : "\(lamp.phase.title) · \(lamp.error)")
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(phaseColor)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if lamp.phase == .settling || lamp.phase == .connecting {
+                ProgressView()
+                    .controlSize(.mini)
+            } else {
+                Image(systemName: lamp.phase == .ready ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
+                    .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(phaseColor)
+            }
+            Button {
+                groupStore.remove(lamp.id)
+            } label: {
+                Image(systemName: "minus.circle.fill")
+                    .font(.system(size: 19))
+                    .foregroundStyle(Theme.red.opacity(0.55))
+            }
+            .buttonStyle(PressableStyle(scale: 0.88, brightness: 0))
+            .accessibilityLabel("移除 \(lamp.name)")
+        }
+        .padding(.vertical, 5)
+    }
+
+    // MARK: - 群控选灯弹窗
+
+    private var groupPickerSheet: some View {
+        NavigationStack {
+            ScrollView(showsIndicators: false) {
+                VStack(spacing: 10) {
+                    if !groupStore.powerReady {
+                        Label("蓝牙未就绪，请确认系统蓝牙已开启后重试", systemImage: "antenna.radiowaves.left.and.right.slash")
+                            .font(.system(size: 12, weight: .semibold))
+                            .foregroundStyle(Theme.secondary)
+                            .frame(maxWidth: .infinity, minHeight: 80)
+                    } else if groupStore.candidates.isEmpty {
+                        VStack(spacing: 10) {
+                            ProgressView()
+                                .controlSize(.regular)
+                            Text("正在扫描附近的速牛灯具…")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(Theme.secondary)
+                            Text("只显示可识别的灯具广播名（KVNWC / 速牛命名规则）")
+                                .font(.system(size: 10.5))
+                                .foregroundStyle(Theme.tertiary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 140)
+                    } else {
+                        ForEach(groupStore.candidates) { candidate in
+                            Button {
+                                groupStore.connect(candidate)
+                                showGroupPicker = false
+                                showToast("已加入「\(candidate.name)」，等待模块就绪后同步")
+                            } label: {
+                                HStack(spacing: 10) {
+                                    CircleIconBadge(icon: "lightbulb.fill", color: Theme.brand, size: 38)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(candidate.name)
+                                            .font(.system(size: 13.5, weight: .semibold))
+                                            .foregroundStyle(Theme.label)
+                                            .lineLimit(1)
+                                        Text("信号 \(candidate.rssi) dBm · \(LampTransport.detect(name: candidate.name)?.title ?? "未知通道")")
+                                            .font(.system(size: 10.5, weight: .medium, design: .monospaced))
+                                            .foregroundStyle(Theme.secondary)
+                                    }
+                                    Spacer(minLength: 8)
+                                    Image(systemName: "chevron.right")
+                                        .font(.system(size: 12, weight: .semibold))
+                                        .foregroundStyle(Theme.tertiary)
+                                }
+                                .padding(12)
+                                .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                            }
+                            .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+                            .disabled(groupStore.lamps.contains(where: { $0.id == candidate.id }))
+                        }
+                    }
+                }
+                .padding(.horizontal, 16)
+                .padding(.vertical, 12)
+            }
+            .background(Theme.groupedBackground)
+            .navigationTitle("附近的灯具")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) { Button("完成") { showGroupPicker = false } }
+            }
+            .onAppear { groupStore.startScan() }
+            .onDisappear { groupStore.stopScan() }
+        }
+    }
+
     // MARK: - 状态提示条（GAUT/NAUT 认证状态 + 指令无回报警示）
 
     /// 「连上调不了」的原因提示：灯具推送的认证状态 + 指令无回报警示
@@ -176,46 +463,6 @@ struct LampDetailView: View {
         .background(Theme.orange.opacity(0.09), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
     }
 
-    // MARK: - 产品卡（产品 + 通道 + 状态 + 断开；无大标题行）
-
-    /// 产品卡：目录识别出的产品名（未命中显示通用 RGB）+ 通道 + 断开
-    private var productCard: some View {
-        AppleCard(padding: 12) {
-            HStack(spacing: 12) {
-                CircleIconBadge(icon: "paintpalette.fill", color: Theme.brand, size: 44)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(store.catalogProductName ?? "通用 RGB 灯具")
-                        .font(.system(size: 14, weight: .bold))
-                        .foregroundStyle(Theme.label)
-                        .lineLimit(1)
-                    if store.catalogProductName != nil {
-                        Text("已识别产品")
-                            .font(.system(size: 11, weight: .semibold))
-                            .foregroundStyle(Theme.green)
-                    }
-                }
-                Spacer(minLength: 8)
-                StatusPill(
-                    text: connected ? "已连接" : "未连接",
-                    color: connected ? Theme.green : Theme.secondary,
-                    pulsing: connected
-                )
-                Button {
-                    ble.disconnect(.lamp)
-                } label: {
-                    Text("断开")
-                        .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.red)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 8)
-                        .background(Theme.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
-                }
-                .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
-                .disabled(!connected)
-            }
-        }
-    }
-
     // MARK: - 颜色调节（紧凑色轮 + 实时色块）
 
     private var colorCard: some View {
@@ -235,7 +482,7 @@ struct LampDetailView: View {
                 // 左色轮右色块：色轮不再撑满整卡
                 HStack(alignment: .center, spacing: 16) {
                     hsvWheel
-                        .frame(width: 200, height: 200)
+                        .frame(width: 190, height: 190)
 
                     VStack(spacing: 10) {
                         // 本机选择色 / 设备回显色 并排展示
@@ -243,7 +490,7 @@ struct LampDetailView: View {
                             VStack(spacing: 4) {
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                                     .fill(currentColor)
-                                    .frame(width: 64, height: 64)
+                                    .frame(width: 60, height: 60)
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                                             .strokeBorder(.white, lineWidth: 3)
@@ -256,7 +503,7 @@ struct LampDetailView: View {
                             VStack(spacing: 4) {
                                 RoundedRectangle(cornerRadius: 14, style: .continuous)
                                     .fill(echoColor)
-                                    .frame(width: 64, height: 64)
+                                    .frame(width: 60, height: 60)
                                     .overlay(
                                         RoundedRectangle(cornerRadius: 14, style: .continuous)
                                             .strokeBorder(Theme.separator.opacity(0.6), lineWidth: 2)
@@ -361,24 +608,34 @@ struct LampDetailView: View {
         }
     }
 
-    // MARK: - 亮度 / 速度滑条卡
+    // MARK: - 亮度 / 速度（单卡双滑条）
 
-    /// 亮度/速度滑条：标题 + 设备回报徽标一行，滑条通栏好拖；
-    /// 松手即下发（拖动期间 300ms 节流合并），不再挤在半行里难操作
-    private func levelSliderCard(icon: String, title: String, value: Binding<Double>,
-                                 caption: String, kind: LevelKind) -> some View {
-        let deviceValue: Int?
-        if kind == .brightness {
-            deviceValue = store.deviceBrightness
-        } else {
-            deviceValue = store.deviceSpeed
+    private var levelsCard: some View {
+        AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 12) {
+                sectionHeader("亮度与速度", icon: "slider.horizontal.3", color: Theme.brand)
+                levelRow(icon: "sun.max.fill", title: "灯光亮度", value: $brightness,
+                         deviceValue: store.deviceBrightness,
+                         dragging: $brightnessDragging, kind: .brightness)
+                Divider()
+                levelRow(icon: "forward.end.fill", title: "模式速度", value: $speed,
+                         deviceValue: store.deviceSpeed,
+                         dragging: $speedDragging, kind: .speed)
+            }
         }
-        return AppleCard(padding: 14) {
-            VStack(alignment: .leading, spacing: 10) {
+    }
+
+    /// 单行滑条：标题 + 设备回报徽标 + 当前值，滑条通栏好拖；
+    /// 松手即下发（拖动期间 300ms 节流合并）
+    private func levelRow(icon: String, title: String, value: Binding<Double>,
+                          deviceValue: Int?, dragging: Binding<Bool>, kind: LevelKind) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(Theme.brand)
+                .frame(width: 22)
+            VStack(alignment: .leading, spacing: 5) {
                 HStack(spacing: 8) {
-                    Image(systemName: icon)
-                        .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(Theme.brand)
                     Text(title)
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.label)
@@ -391,40 +648,21 @@ struct LampDetailView: View {
                             .padding(.vertical, 3)
                             .background(Theme.green.opacity(0.10), in: Capsule())
                     }
-                    Button {
-                        showToast(caption)
-                    } label: {
-                        Image(systemName: "info.circle")
-                            .font(.system(size: 15, weight: .semibold))
-                            .foregroundStyle(Theme.tertiary)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel(caption)
-
                     Text("\(Int(value.wrappedValue * 255))")
                         .font(.system(size: 15, weight: .bold, design: .rounded))
                         .foregroundStyle(Theme.label)
                         .monospacedDigit()
-                        .frame(width: 42, alignment: .trailing)
+                        .frame(width: 40, alignment: .trailing)
                 }
-
                 Slider(value: value, in: 0...1) { editing in
-                    switch kind {
-                    case .brightness: brightnessDragging = editing
-                    case .speed: speedDragging = editing
-                    }
+                    dragging.wrappedValue = editing
                     if !editing { scheduleLevelSend(kind, immediate: true) }
                 }
                 .tint(Theme.brand)
-                .disabled(!connected)
                 .onChange(of: value.wrappedValue) { _, _ in
-                    guard kind == .brightness ? brightnessDragging : speedDragging else { return }
+                    guard dragging.wrappedValue else { return }
                     scheduleLevelSend(kind)
                 }
-
-                Text(caption)
-                    .font(.system(size: 10.5))
-                    .foregroundStyle(Theme.tertiary)
             }
         }
     }
@@ -503,8 +741,8 @@ struct LampDetailView: View {
                         .padding(.vertical, 1)
                     }
 
-                    // 当前分组的模式网格：色块动画预览 + 名称
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 7), count: 2), spacing: 7) {
+                    // 当前分组的模式网格：3 列紧凑（此前 2 列块太宽），色块动画预览 + 名称
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 6), count: 3), spacing: 6) {
                         ForEach(activeGroupModes) { mode in
                             libraryModeTile(mode)
                         }
@@ -524,7 +762,7 @@ struct LampDetailView: View {
         libraryGroups.first { $0.id == activeGroupKey }?.modes ?? []
     }
 
-    /// 模式格：色块动画预览 + 名称 + 编号，点按即下发；设备回报的当前模式号也会高亮
+    /// 模式格（3 列紧凑）：色块动画预览 + 名称，点按即下发；设备回报的当前模式号也会高亮
     private func libraryModeTile(_ mode: LampLibraryMode) -> some View {
         let selected = appliedModeId == mode.id
             || (store.deviceMode != nil && mode.number == store.deviceMode)
@@ -537,33 +775,28 @@ struct LampDetailView: View {
                           : "下发失败：\(store.lastError)")
             }
         } label: {
-            VStack(spacing: 7) {
+            VStack(alignment: .leading, spacing: 5) {
                 LampModePreviewChip(visual: mode.visual)
-                    .frame(height: 26)
+                    .frame(height: 16)
                 Text(mode.displayName)
-                    .font(.system(size: 12, weight: .semibold))
+                    .font(.system(size: 10.5, weight: .semibold))
                     .foregroundStyle(selected ? Theme.brand : Theme.label)
                     .lineLimit(1)
                     .truncationMode(.tail)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                Text("编号 \(mode.no)")
-                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(selected ? Theme.brand : Theme.tertiary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .padding(8)
+            .padding(6)
             .frame(maxWidth: .infinity, alignment: .leading)
             .background(
                 selected ? Theme.brand.opacity(0.10) : Theme.surfaceAlt,
-                in: RoundedRectangle(cornerRadius: 12, style: .continuous)
+                in: RoundedRectangle(cornerRadius: 9, style: .continuous)
             )
             .overlay(
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
+                RoundedRectangle(cornerRadius: 9, style: .continuous)
                     .strokeBorder(selected ? Theme.brand.opacity(0.55) : Theme.separator.opacity(0.5), lineWidth: 1)
             )
         }
         .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
-        .disabled(!connected)
     }
 
     // MARK: - 底部命令状态条
@@ -573,9 +806,7 @@ struct LampDetailView: View {
             Image(systemName: store.lastError.isEmpty ? "checkmark.circle.fill" : "exclamationmark.circle.fill")
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(store.lastError.isEmpty ? Theme.green : Theme.red)
-            Text(store.lastError.isEmpty
-                 ? (connected ? "设备已就绪，可以开始调试" : "未连接设备")
-                 : store.lastError)
+            Text(statusText)
                 .font(.system(size: 12, weight: .semibold))
                 .foregroundStyle(store.lastError.isEmpty ? Theme.secondary : Theme.red)
                 .fixedSize(horizontal: false, vertical: true)
@@ -583,6 +814,17 @@ struct LampDetailView: View {
         }
         .padding(12)
         .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+    }
+
+    private var statusText: String {
+        if !store.lastError.isEmpty { return store.lastError }
+        if settling { return "主灯模块就绪中，调节即将开放" }
+        if canControl {
+            return groupStore.readyCount > 0
+                ? "主灯已就绪 · 群控 \(groupStore.readyCount) 台同步"
+                : "设备已就绪，可以开始调试"
+        }
+        return connected ? "等待灯具模块就绪" : "未连接设备"
     }
 
     // MARK: - 发送合并（拖动期间 250-300ms 一拍，到点发最新值）
@@ -594,7 +836,7 @@ struct LampDetailView: View {
         Task {
             try? await Task.sleep(nanoseconds: 250_000_000)
             colorSendScheduled = false
-            guard connected else { return }
+            guard canControl else { return }
             let c = rgb
             await store.setColor(red: c.r, green: c.g, blue: c.b)
         }
@@ -602,7 +844,7 @@ struct LampDetailView: View {
 
     /// 亮度/速度：拖动期间 300ms 一拍；松手立即发最终值
     private func scheduleLevelSend(_ kind: LevelKind, immediate: Bool = false) {
-        guard connected else { return }
+        guard canControl else { return }
         if immediate {
             levelSendScheduled = false
             switch kind {
@@ -618,7 +860,7 @@ struct LampDetailView: View {
         Task {
             try? await Task.sleep(nanoseconds: 300_000_000)
             levelSendScheduled = false
-            guard connected else { return }
+            guard canControl else { return }
             switch kind {
             case .brightness:
                 await store.setGeneric(LampProtocol.GenericCommand.brightness, value: Int(brightness * 255))
@@ -648,6 +890,8 @@ struct LampDetailView: View {
                                            value: store.catalogProductName ?? "未匹配目录")
                                 StatusTile(icon: "square.grid.2x2.fill", title: "模式库",
                                            value: "\(store.libraryModes.count) 个")
+                                StatusTile(icon: "lightbulb.2.fill", title: "群控同步",
+                                           value: "\(groupStore.readyCount) 台")
                                 StatusTile(icon: "number", title: "调试协议", value: "通用 RGB")
                             }
                         }

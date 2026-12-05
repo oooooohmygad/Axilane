@@ -43,6 +43,53 @@ final class LampStore: ObservableObject {
     /// 回执等待锁：上一条指令未完成前不再下发
     private var commandBusy = false
 
+    // MARK: 就绪门控（loading）
+    // 速调试同款规则（SETTLE_MS=3500）：灯具连接后 BLE 模块需要约 3.5s 握手，
+    // 期间指令会被静默忽略——「连上就调=丢帧、等几秒再调=正常」的根因之一。
+    /// 就绪阶段：idle=未连接 / settling=模块握手中（UI 显示 loading 并禁用调节）/ ready=可调节
+    @Published private(set) var readyPhase: ReadyPhase = .idle
+    /// 主灯指令成功后的镜像出口：群控模式下由页面转发同一帧给 LampGroupStore 广播
+    var mirrorSink: ((Data) -> Void)?
+    private var settleTask: Task<Void, Never>?
+
+    enum ReadyPhase: Equatable {
+        case idle, settling, ready
+        var title: String {
+            switch self {
+            case .idle: return "未连接"
+            case .settling: return "模块就绪中"
+            case .ready: return "已就绪"
+            }
+        }
+    }
+
+    /// 可调节 = 已连接 + 通道已识别 + 模块握手完成
+    var canControl: Bool {
+        readyPhase == .ready && transport != nil && ble?.isConnected(.lamp) == true
+    }
+
+    /// 连接建立（或进页时已连接）后启动 3.5s 模块握手等待
+    func armSettleIfNeeded() {
+        guard ble?.isConnected(.lamp) == true else { return }
+        guard readyPhase == .idle else { return }
+        readyPhase = .settling
+        settleTask?.cancel()
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: 3_500_000_000)
+            guard !Task.isCancelled, let self else { return }
+            guard self.readyPhase == .settling else { return }
+            self.readyPhase = .ready
+            self.appendLog("灯具模块就绪（3.5s 握手完成），开放调节")
+        }
+    }
+
+    /// 主灯断开时回落到未就绪，重连后再重新握手
+    func connectionLost() {
+        settleTask?.cancel()
+        settleTask = nil
+        readyPhase = .idle
+    }
+
     func attach(_ ble: DeviceBLEManager) {
         self.ble = ble
         transport = ble.connectedDevice(for: .lamp)?.lampTransport ?? LampTransport.detect(name: ble.connectedDevice(for: .lamp)?.name ?? "")
@@ -69,12 +116,16 @@ final class LampStore: ObservableObject {
             Task { @MainActor in self?.feed(data) }
         }
         appendLog("灯具通道：\(transport?.title ?? "未识别")")
+        // 页面往返不重复握手：armSettleIfNeeded 只在 idle（首次连接）时启动 3.5s 等待
+        armSettleIfNeeded()
     }
 
     func deactivate() {
         ble?.unregisterDataHandler("lamp")
         ackWatchdog?.cancel()
         ackWatchdog = nil
+        // 不在此处回落就绪态：灯具连接仍在，页面往返不重复握手；
+        // 真正断开由视图 onChange(connected) 调 connectionLost() 回落
     }
 
     /// 清空缓存数据（日志/错误），不动产品识别结果
@@ -91,6 +142,12 @@ final class LampStore: ObservableObject {
         guard let ble, ble.isConnected(.lamp) else { return }
         guard let transport else {
             lastError = "未识别灯具通道，请在扫描列表手动按灯具打开"
+            return
+        }
+        // 模块握手未完成时不下发：速调试 SETTLE_MS=3500 同款规则，
+        // 就绪前指令会被灯具静默忽略（loading 门控的第二道保险）
+        guard readyPhase == .ready else {
+            lastError = "灯具模块就绪中，请稍候约 3.5 秒再调节"
             return
         }
         // 上一条还在等写回执时短暂等待（最长 1.2s）而不是直接拒绝——
@@ -137,16 +194,21 @@ final class LampStore: ObservableObject {
         commandBusy = true
         defer { commandBusy = false }
         do {
-            // 带响应写入：无响应写在部分灯具上会静默丢帧，
-            // 造成「有时可调有时不可调」；失败再重试一次
+            // UQ/紧凑通道按官方实现走无响应写（速调试 WRITE_TYPE_NO_RESPONSE +
+            // Flutter「固件透传模块按 writeWithoutResponse 处理」同款）；
+            // 强制带响应写在只声明无响应属性的特征上会整帧失败。
+            // DeviceBLEManager 自适应：特征无 writeWithoutResponse 属性时自动回退带响应。
+            let useResponseWrite = !(transport == .uq || transport == .compact)
             do {
-                try await ble.write(frame, kind: .lamp, useResponse: true)
+                try await ble.write(frame, kind: .lamp, useResponse: useResponseWrite)
             } catch {
-                try await ble.write(frame, kind: .lamp, useResponse: true)
+                try await ble.write(frame, kind: .lamp, useResponse: useResponseWrite)
             }
             appendLog("\(label)：\(frame.hexString)")
             lastError = ""
             startAckWatchdog()
+            // 群控镜像：同一帧同步给所有已就绪的群控灯
+            mirrorSink?(frame)
         } catch {
             lastError = error.localizedDescription
             appendLog("发送失败：\(error.localizedDescription)")
@@ -287,6 +349,8 @@ final class LampStore: ObservableObject {
     // 回显按两级兜底：设备回报 > 本地记忆（上次下发值，重进详情页时恢复）。
 
     private struct LampEchoCache: Codable {
+        /// 旧版缓存没有该字段，解码失败自动作废重写
+        var hasColor: Bool
         var r: Int
         var g: Int
         var b: Int
@@ -320,11 +384,16 @@ final class LampStore: ObservableObject {
     }
 
     private func persistEcho() {
-        guard let color = deviceColor else { return }
-        let cache = LampEchoCache(r: color.r, g: color.g, b: color.b,
-                                  brightness: deviceBrightness ?? 0,
-                                  speed: deviceSpeed ?? 0,
-                                  mode: deviceMode ?? 0)
+        // 亮度/速度=0 是合法值（全暗/停转），不再以 >0 为门槛——
+        // 只调亮度不调颜色的场景此前完全不会落档
+        let cache = LampEchoCache(
+            hasColor: deviceColor != nil,
+            r: deviceColor?.r ?? 0,
+            g: deviceColor?.g ?? 0,
+            b: deviceColor?.b ?? 0,
+            brightness: deviceBrightness ?? 0,
+            speed: deviceSpeed ?? 0,
+            mode: deviceMode ?? 0)
         if let data = try? JSONEncoder().encode(cache) {
             UserDefaults.standard.set(data, forKey: echoCacheKey)
         }
@@ -333,9 +402,11 @@ final class LampStore: ObservableObject {
     private func restoreEchoCache() {
         guard let data = UserDefaults.standard.data(forKey: echoCacheKey),
               let cache = try? JSONDecoder().decode(LampEchoCache.self, from: data) else { return }
-        deviceColor = LampRGBState(r: cache.r, g: cache.g, b: cache.b)
-        if cache.brightness > 0 { deviceBrightness = cache.brightness }
-        if cache.speed > 0 { deviceSpeed = cache.speed }
+        if cache.hasColor {
+            deviceColor = LampRGBState(r: cache.r, g: cache.g, b: cache.b)
+        }
+        deviceBrightness = cache.brightness
+        deviceSpeed = cache.speed
         if cache.mode > 0 { deviceMode = cache.mode }
         echoSource = "上次下发（本地记忆）"
         appendLog("已恢复上次灯光设置（本地记忆）")
