@@ -13,9 +13,10 @@ final class CPReceiver {
     private var configuration: CPInfo.Configuration = .default(deviceID: "")
     private var identity: CPAccessoryIdentity?
     private var generation = UUID()
-    /// 发现服务（与 `_airplay._tcp` 一起构成发现层）
-    /// 注意：不要挂在 NWListener.service 上——Bonjour 授权失败会把整个 TCP 监听一起 failed。
+    /// `_tds-carkit._tcp` 用 NetService。`_airplay._tcp` 挂在监听器上，和 CarWithin 一样跟 7000 绑在一起。
     private var discoveryServices: [NetService] = []
+    /// 本地网络未授权时，AirPlay 改回独立 NetService，避免把 TCP 监听一起关掉。
+    private var airPlayOnListener = true
     /// TCP 已就绪后，后续的 Bonjour/权限错误只记日志，不再杀掉接收端。
     private var tcpReady = false
     // forceKeyFrame 状态：250ms 节流合并多个恢复方，未收到关键帧前每秒重发。
@@ -211,16 +212,19 @@ final class CPReceiver {
     private func listen(port: UInt16?, identity: CPAccessoryIdentity) {
         let generation = self.generation
         do {
-            // 纯 TCP 监听：Bonjour 改用独立 NetService。
-            // 日志里 -65555 NoAuth 就是把 _airplay._tcp 挂在 NWListener.service 上，
-            // 本地网络未授权时整个 7000 监听被 failed，iPhone 永远回连不上。
-            let params = NWParameters.tcp
-            params.allowLocalEndpointReuse = true
-            // 家里 Wi-Fi 必须走 en0。打开 peer-to-peer 时 iOS 会改走 AWDL，
-            // StartSession 里的局域网地址只有链路 ACK，7000 永远没有连接。
-            params.includePeerToPeer = false
-            let candidate = try NWListener(using: params,
+            // 默认 TCP，不打开 peer-to-peer。AirPlay 服务挂在这个监听器上。
+            let candidate = try NWListener(using: .tcp,
                                            on: port.flatMap(NWEndpoint.Port.init(rawValue:)) ?? .any)
+            if airPlayOnListener {
+                candidate.service = NWListener.Service(
+                    name: configuration.name,
+                    type: "_airplay._tcp",
+                    txtRecord: NWTXTRecord(Self.airPlayTXT(configuration)))
+                )
+                candidate.serviceRegistrationUpdateHandler = { [weak self] change in
+                    self?.log("Bonjour 注册状态：\(change)")
+                }
+            }
             candidate.stateUpdateHandler = { [weak self, weak candidate] state in
                 guard let self, let candidate,
                       self.generation == generation, self.listener === candidate else { return }
@@ -244,6 +248,12 @@ final class CPReceiver {
                         self.listener = nil
                         self.tcpReady = false
                         self.listen(port: nil, identity: identity)
+                    } else if !self.tcpReady, self.airPlayOnListener, Self.localNetworkDenied(error) {
+                        self.airPlayOnListener = false
+                        self.log("本地网络未授权，AirPlay 改为独立发布，TCP 继续监听")
+                        candidate.cancel()
+                        self.listener = nil
+                        self.listen(port: port, identity: identity)
                     } else if self.tcpReady {
                         // TCP 已在听：Bonjour/权限类失败不能掐死接收端，否则 0x4301 发出去也没人接
                         self.log("发现服务/网络权限告警（TCP \(candidate.port?.rawValue ?? 0) 仍在监听）：\(error.localizedDescription)")
@@ -475,26 +485,38 @@ final class CPReceiver {
         tds.publish()
         discoveryServices.append(tds)
 
-        var airplayTXT: [String: Data] = [
-            "deviceid": Data(deviceID.utf8),
-            "features": Data("0x5A7FFFF7,0x1E".utf8),
-            "flags": Data("0x4".utf8),
-            "model": Data("JiheDrive1,1".utf8),
-            "srcvers": Data("509.11".utf8),
-            "protovers": Data("1.1".utf8),
-            "vv": Data("2".utf8),
-            "acl": Data("0".utf8),
-            "pi": Data(CPAirPlayIdentity.identifier.utf8),
+        if !airPlayOnListener {
+            let records = Self.airPlayTXT(configuration).mapValues { Data($0.utf8) }
+            let airplay = NetService(domain: "local.", type: "_airplay._tcp",
+                                     name: name, port: Int32(port))
+            airplay.setTXTRecord(NetService.data(fromTXTRecord: records))
+            airplay.publish()
+            discoveryServices.append(airplay)
+        }
+        log("正在通过 _airplay._tcp / _tds-carkit._tcp 发布 \(name) @ \(port)")
+    }
+
+    /// 与 CarWithin 的 `_airplay._tcp` 文本记录一致，deviceid 必须和 StartSession 相同。
+    private static func airPlayTXT(_ configuration: CPInfo.Configuration) -> [String: String] {
+        var txt = [
+            "deviceid": configuration.deviceID,
+            "features": "0x5A7FFFF7,0x1E",
+            "flags": "0x4",
+            "model": "JiheDrive1,1",
+            "srcvers": "509.11",
+            "protovers": "1.1",
+            "vv": "2",
+            "pi": CPAirPlayIdentity.identifier,
         ]
         if let pk = CPAirPlayIdentity.publicKeyHex {
-            airplayTXT["pk"] = Data(pk.utf8)
+            txt["pk"] = pk
         }
-        let airplay = NetService(domain: "local.", type: "_airplay._tcp",
-                                 name: name, port: Int32(port))
-        airplay.setTXTRecord(NetService.data(fromTXTRecord: airplayTXT))
-        airplay.publish()
-        discoveryServices.append(airplay)
-        log("正在通过 _airplay._tcp / _tds-carkit._tcp 发布 \(name) @ \(port)")
+        return txt
+    }
+
+    private static func localNetworkDenied(_ error: NWError) -> Bool {
+        let text = String(describing: error)
+        return text.contains("-65555") || text.contains("NoAuth")
     }
 
     private func fail(_ message: String) {

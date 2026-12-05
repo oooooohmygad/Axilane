@@ -48,26 +48,33 @@ struct MainTabView: View {
     /// 「我的」切走后延迟卸载、切回时重新挂载（积分/资料每次进入都是新的）
     @State private var settingsMounted = false
     @State private var settingsUnloadTask: Task<Void, Never>?
+    /// 手指横滑时的跟手偏移；松手后清空，页面和玻璃一起落到目标项。
+    @State private var pageDrag: CGFloat?
 
     private var tabs: [MainTab] { MainTab.allCases }
+    private var tabIndex: Int { tabs.firstIndex(of: tab) ?? 0 }
+    private var slide: Animation { .spring(response: 0.38, dampingFraction: 0.9) }
 
     var body: some View {
-        ZStack(alignment: .bottom) {
-            Theme.groupedBackground.ignoresSafeArea()
+        GeometryReader { geo in
+            let width = max(geo.size.width, 1)
+            ZStack(alignment: .bottom) {
+                Theme.groupedBackground.ignoresSafeArea()
 
-            ZStack {
-                ForEach(tabs, id: \.id) { item in
-                    page(item)
-                        .opacity(item == tab ? 1 : 0)
-                        .allowsHitTesting(item == tab)
-                        .accessibilityHidden(item != tab)
+                HStack(spacing: 0) {
+                    ForEach(tabs, id: \.id) { item in
+                        page(item)
+                            .frame(width: width)
+                            .allowsHitTesting(item == tab && pageDrag == nil)
+                    }
                 }
-            }
-            .animation(nil, value: tab)
-            .animation(nil, value: appearance.resolvedScheme)
+                .offset(x: -CGFloat(tabIndex) * width + (pageDrag ?? 0))
+                .animation(nil, value: appearance.resolvedScheme)
+                .simultaneousGesture(pageSwipe(width: width))
 
-            if !detailActive {
-                LiquidTabBar(tab: tab, onSelect: selectTab)
+                if !detailActive {
+                    LiquidTabBar(tab: tab, onSelect: selectTab)
+                }
             }
         }
         .environment(\.activeMainTab, tab)
@@ -99,7 +106,40 @@ struct MainTabView: View {
 
     private func selectTab(_ item: MainTab) {
         guard item != tab else { return }
-        tab = item
+        withAnimation(slide) { tab = item }
+    }
+
+    /// 横向跟手翻页。松手后页面滑到相邻项，底栏玻璃跟着落下。
+    private func pageSwipe(width: CGFloat) -> some Gesture {
+        DragGesture(minimumDistance: 18, coordinateSpace: .local)
+            .onChanged { value in
+                guard !detailActive else { return }
+                let travel = value.translation.width
+                if pageDrag == nil {
+                    guard abs(travel) > abs(value.translation.height) * 1.4 else { return }
+                }
+                var offset = travel
+                if (tabIndex == 0 && offset > 0) || (tabIndex == tabs.count - 1 && offset < 0) {
+                    offset *= 0.35
+                }
+                pageDrag = offset
+            }
+            .onEnded { value in
+                guard pageDrag != nil else { return }
+                let travel = value.translation.width
+                let predicted = value.predictedEndTranslation.width
+                let commit = abs(travel) > width * 0.22 || abs(predicted) > width * 0.35
+                var target = tab
+                if commit, (travel < 0 || predicted < 0), tabIndex < tabs.count - 1 {
+                    target = tabs[tabIndex + 1]
+                } else if commit, (travel > 0 || predicted > 0), tabIndex > 0 {
+                    target = tabs[tabIndex - 1]
+                }
+                withAnimation(slide) {
+                    pageDrag = nil
+                    tab = target
+                }
+            }
     }
 
     @ViewBuilder
@@ -135,7 +175,7 @@ struct DeviceDetailActiveKey: PreferenceKey {
 }
 
 /// 底部 Tab：iOS 26 用系统 Liquid Glass，更早系统用同一布局的薄材质。
-/// 选中玻璃横向滑到下一项后落下；页面本身不跟着横滑。
+/// 选中玻璃和页面一起滑到下一项后落下。
 private struct LiquidTabBar: View {
     let tab: MainTab
     let onSelect: (MainTab) -> Void

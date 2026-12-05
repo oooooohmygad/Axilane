@@ -158,61 +158,35 @@ enum CPIAP2 {
     struct WiFiInfo {
         let ssid: String
         let password: String
-        /// 0 = 未知。家里路由常是 2.4G，写死 36 会让 iOS 切 5G 信道掉线。
+        /// 1–196。没填时会话里用 36，和 CarWithin 的默认可兼容信道一致。
         let channel: UInt8
     }
 
-    /// 0x4301 CarPlay StartSession：告知 iPhone 到 address:port 建立 CarPlay 控制。
-    ///
-    /// 仪表热点走 `.wired`：带有线 IP，公钥留空（这套在热点上能回连）。
-    /// 家里 Wi-Fi 走 `.infrastructure`：手机已经在这张网上，只发无线属性。
-    /// 有线 IP 会被 iOS 当成 USB 网卡地址，在家里路由上只回链路 ACK、从不连 7000。
-    /// 无线路径的 param 4 用与 Bonjour `pk` 相同的 AirPlay 公钥，信道不写。
-    enum StartRoute {
-        case wired(address: String, wifi: WiFiInfo?)
-        case infrastructure(address: String, wifi: WiFiInfo, publicKey: String)
-    }
-
-    static func carPlayStartSession(port: UInt16, deviceID: String, route: StartRoute) throws -> Message {
+    /// 0x4301 与 CarWithin `AccessoryMessages.startSession` 一致：
+    /// 有线地址和无线参数一起发，信道必须是 1–196，参数 4 留空。
+    /// 只发无线组、或把 AirPlay 公钥填进参数 4，iOS 只回 9 字节 ACK。
+    static func carPlayStartSession(address: String, port: UInt16, deviceID: String, wifi: WiFiInfo) throws -> Message {
+        guard (1...196).contains(Int(wifi.channel)) else {
+            throw CPError.malformed("Wi-Fi 信道必须是 1–196")
+        }
         let portBytes = Data([0, 0, UInt8(truncatingIfNeeded: port >> 8), UInt8(truncatingIfNeeded: port)])
         func string(_ id: UInt16, _ value: String) -> Parameter {
             Parameter(id: id, value: Data(value.utf8) + Data([0]))
         }
-        func wiredGroup(_ address: String) throws -> Parameter {
-            Parameter(id: 0, value: try string(0, address).encoded())
+        func group(_ id: UInt16, _ values: [Parameter]) throws -> Parameter {
+            Parameter(id: id, value: try values.reduce(into: Data()) { $0.append(try $1.encoded()) })
         }
-        func wirelessGroup(_ address: String, _ wifi: WiFiInfo) throws -> Parameter {
-            var inner: [Parameter] = [
+        let fields = [
+            try group(0, [string(0, address)]),
+            try group(1, [
                 string(0, wifi.ssid), string(1, wifi.password),
-            ]
-            if wifi.channel > 0 {
-                inner.append(Parameter(id: 2, value: Data([wifi.channel])))
-            }
-            inner.append(string(3, address))
-            inner.append(Parameter(id: 4, value: Data([wifi.password.isEmpty ? 0 : 2])))
-            let group = try inner.reduce(into: Data()) { $0.append(try $1.encoded()) }
-            return Parameter(id: 1, value: group)
-        }
-
-        let fields: [Parameter]
-        switch route {
-        case .wired(let address, let wifi):
-            var items = [try wiredGroup(address)]
-            if let wifi {
-                items.append(try wirelessGroup(address, wifi))
-            }
-            items += [
-                Parameter(id: 2, value: portBytes), string(3, deviceID), string(4, ""),
-                string(5, "509.11"),
-            ]
-            fields = items
-        case .infrastructure(let address, let wifi, let publicKey):
-            fields = [
-                try wirelessGroup(address, wifi),
-                Parameter(id: 2, value: portBytes), string(3, deviceID), string(4, publicKey),
-                string(5, "509.11"),
-            ]
-        }
+                Parameter(id: 2, value: Data([wifi.channel])),
+                string(3, address),
+                Parameter(id: 4, value: Data([wifi.password.isEmpty ? 0 : 2])),
+            ]),
+            Parameter(id: 2, value: portBytes), string(3, deviceID), string(4, ""),
+            string(5, "509.11"),
+        ]
         return Message(id: 0x4301, parameters: fields)
     }
 }
