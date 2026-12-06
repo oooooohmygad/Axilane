@@ -1,0 +1,167 @@
+#if canImport(NinebotDashCore)
+import SwiftUI
+import NinebotDashCore
+
+/// Settings migration stage: original section names and conditional functions are retained.
+/// Do not expose fake switches for controllers that have not been integrated.
+@MainActor
+struct NativeDashboardSettings: View {
+    @ObservedObject var store: NativeThemeStore
+    @Environment(\.dismiss) private var dismiss
+    @AppStorage("axilane.preview.targetIP") private var savedIP = ""
+    @AppStorage("axilane.preview.targetFps") private var savedFPS = 0
+
+    private var fps: Int {
+        let options = store.model.availableFpsOptions
+        if options.contains(savedFPS) { return savedFPS }
+        return options.min(by: { abs($0 - store.model.recommendedFps) < abs($1 - store.model.recommendedFps) }) ?? 15
+    }
+    private var ip: String { savedIP.isEmpty ? store.model.defaultIP : savedIP }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(alignment: .leading, spacing: BentoTokens.spacing) {
+                    Text("开发预览设置。仪表尺寸、避让区和速度表刻度已接入原生渲染；投屏地址与帧率仅保存配置，其余功能待控制器接入。")
+                        .font(.footnote).foregroundStyle(BentoTokens.secondary)
+                    group("面板外观") {
+                        pending("面板外观", "保留全局 Color Bento 外观，独立面板外观待迁移", "paintbrush")
+                    }
+                    group("功能") {
+                        pending("高德骑行导航", "待接入导航服务及 Key 配置", "location.north.line.fill")
+                        DashboardBatteryStatusCard()
+                        if store.model.brand != .zeeho {
+                            pending("九号车辆蓝牙", "待接入车辆 BLE 配对及凭证", "antenna.radiowaves.left.and.right")
+                            pending("连接车辆蓝牙时打开 App", "待接入快捷指令配置", "bolt.circle.fill")
+                        }
+                        pending("外接控制器", "待接入控制器连接与配置", "cpu")
+                    }
+                    group("仪表与投屏") {
+                        Picker("仪表尺寸", selection: Binding(get: { store.model }, set: { next in
+                            if NinebotDashboardModel.isKnownDefaultIP(savedIP) { savedIP = "" }
+                            savedFPS = 0
+                            store.selectModel(next)
+                        })) {
+                            ForEach(NinebotDashboardModel.groupedByBrand) { group in
+                                Section(group.brand.displayName) {
+                                    ForEach(group.models) { model in
+                                        Text(model.displayName + " · " + model.resolutionText).tag(model)
+                                    }
+                                }
+                            }
+                        }
+                        Text(store.model.pickerSubtitle).font(.caption).foregroundStyle(BentoTokens.secondary)
+                        Toggle("显示仪表避让区", isOn: $store.guides)
+                        Divider()
+                        HStack {
+                            Text("仪表地址")
+                            Spacer()
+                            TextField(store.model.defaultIP, text: $savedIP)
+                                .multilineTextAlignment(.trailing)
+                                .keyboardType(.decimalPad)
+                                .font(.body.monospacedDigit())
+                        }
+                        Text("当前配置：\(ip) · 仅保存，尚未连接").font(.caption).foregroundStyle(BentoTokens.secondary)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("画面帧率")
+                            Picker("画面帧率", selection: Binding(get: { fps }, set: { savedFPS = $0 })) {
+                                ForEach(store.model.availableFpsOptions, id: \.self) { value in
+                                    Text("\(value)").tag(value)
+                                }
+                            }.pickerStyle(.segmented)
+                            Text("仅保存目标帧率；原生预览速率独立，车机上限 \(store.model.maxFps) FPS。")
+                                .font(.caption).foregroundStyle(BentoTokens.secondary)
+                        }
+                        Divider()
+                        pending("锁屏后台保活", "待接入后台投屏会话", "lock.iphone")
+                        pending("省电模式", "待接入心跳、编码及 BLE 降频", "leaf.fill")
+                        if store.model.brand != .zeeho {
+                            pending("连上仪表 Wi-Fi 自动投屏", "需有效车辆蓝牙凭证；待接入检测", "play.circle.fill")
+                        }
+                        pending("防官方投屏抢屏", "待接入投屏保活策略", "shield.lefthalf.filled")
+                    }
+                    group("测速与表盘") {
+                        if store.model.brand != .zeeho {
+                            pending("优先使用车辆蓝牙数据", "待接入车辆 BLE 遥测", "antenna.radiowaves.left.and.right")
+                        }
+                        pending("下雨天气提醒", "待接入高德天气与定位", "cloud.rain")
+                        pending("氮气加速特效", "待接入原厂及算法触发引擎", "bolt.horizontal.fill")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("氮气特效配色").font(.subheadline.weight(.semibold))
+                            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) {
+                                ForEach(NitroColorPreset.allCases) { preset in
+                                    let rgb = preset.swatchRGB
+                                    VStack(spacing: 4) {
+                                        Circle().fill(Color(red: rgb.r / 255, green: rgb.g / 255, blue: rgb.b / 255))
+                                            .frame(width: 12, height: 12)
+                                        Text(preset.shortLabel).font(.caption2)
+                                    }.frame(maxWidth: .infinity)
+                                }
+                            }
+                            Text("上游配色目录 · 尚未启用特效").font(.caption)
+                        }.foregroundStyle(BentoTokens.secondary)
+                        pending("氮气触发方式", NitroTriggerMode.allCases.map(\.shortLabel).joined(separator: " / "), "bolt")
+                        pending("爆闪延迟", "\(NitroBoostConfig.minStrobeDelaySec)–\(NitroBoostConfig.maxStrobeDelaySec) 秒", "timer")
+                        pending("算法氮气蓄力冷却", "算法或自动模式下适用", "flame.fill")
+                        pending("算法触发灵敏度", NitroSensitivity.allCases.map(\.shortLabel).joined(separator: " / "), "waveform.path")
+                        pending("车速灵敏度优化", "待接入 IMU 融合", "gyroscope")
+                        pending("加速跟手度", "轻度 / 标准 / 激进", "speedometer")
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("速度表满刻度（km/h）")
+                            Picker("速度表满刻度", selection: Binding(get: { store.maxScaleKmh }, set: store.setMaxScale)) {
+                                ForEach([60.0, 80, 100, 120], id: \.self) { value in
+                                    Text("\(Int(value))").tag(value)
+                                }
+                            }.pickerStyle(.segmented)
+                            Text("立即应用于原生预览与缩略图").font(.caption).foregroundStyle(BentoTokens.secondary)
+                        }
+                    }
+                    group("网页预览服务") {
+                        pending("网页预览", "待接入局域网服务及日志导出，默认关闭", "globe")
+                        pending("服务端口 / 应用端口并重启预览服务", "仅在服务启用后可用", "network")
+                    }
+                    group("关于") {
+                        LabeledContent("版本", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—")
+                        pending("检查更新", "Axilane 独立发布源未配置", "arrow.triangle.2.circlepath")
+                        pending("GitHub 发布页", "不使用上游 IPA 发布地址", "arrow.up.right.square")
+                        pending("本次更新内容", "待接入自主更新日志", "sparkles")
+                        pending("免费声明与使用步骤", "待接入完整声明与原作者署名", "info.circle")
+                        pending("本机地址", "待接入投屏网络状态", "wifi")
+                    }
+                }.padding(BentoTokens.pageInset)
+            }
+            .background(BentoTokens.canvas)
+            .foregroundStyle(BentoTokens.text)
+            .tint(BentoTokens.coloredInk)
+            .navigationTitle("设置")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
+            }
+        }
+    }
+
+    private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.headline)
+            VStack(alignment: .leading, spacing: 14, content: content)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(BentoTokens.cardInset)
+                .background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: BentoTokens.cardRadius))
+        }
+    }
+
+    private func pending(_ title: String, _ detail: String, _ icon: String) -> some View {
+        HStack(alignment: .center, spacing: 10) {
+            BentoIconBadge(symbol: icon, accent: .lavender)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.subheadline.weight(.medium))
+                Text(detail).font(.caption).foregroundStyle(BentoTokens.secondary)
+            }
+            Spacer(minLength: 4)
+            Text("待接入").font(.caption2).foregroundStyle(BentoTokens.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+#endif

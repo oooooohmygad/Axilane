@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "shared_native_preview_with_live_gps_battery_adapter_written",
+  "status": "native_gallery_and_partial_settings_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -110,6 +110,54 @@
       "imu": "not_integrated",
       "trip": "not_integrated",
       "casting": false
+    },
+    "thumbnails": {
+      "source": "native renderer",
+      "cache": "bounded in-memory LRU 20 entries",
+      "max_width": 360,
+      "scope": "three renderable themes"
+    },
+    "fullscreen": "conditional simulated full-screen preview; no transport",
+    "settings": {
+      "source": "iOSApp/ContentView.swift at pinned upstream commit",
+      "active": [
+        "model",
+        "keepout_guides",
+        "maxScaleKmh"
+      ],
+      "saved_only": [
+        "targetIP",
+        "targetFps"
+      ],
+      "pending": [
+        "panelAppearance",
+        "amapNavigation",
+        "ninebotBLE",
+        "bikeLaunchAutomation",
+        "externalController",
+        "keepAlive",
+        "powerSaving",
+        "autoConnectAndCast",
+        "antiPreempt",
+        "preferBLETelemetry",
+        "weatherAlert",
+        "nitroEnabled",
+        "nitroColor",
+        "nitroTrigger",
+        "nitroStrobeDelay",
+        "nitroCooldown",
+        "nitroSensitivity",
+        "imuFusion",
+        "gpsLagCompensation",
+        "httpPreview",
+        "httpPort",
+        "productUpdate",
+        "whatsNew",
+        "welcomeNotice",
+        "localIP"
+      ],
+      "battery": "existing live readout; full settings pending",
+      "model_count": 5
     }
   }
 }

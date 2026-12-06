@@ -13,6 +13,7 @@ struct DashboardEntryView: View {
     @State private var showingCarPlay = false
     #if canImport(NinebotDashCore)
     @StateObject private var themeStore = NativeThemeStore()
+    @State private var showingSettings = false
     #endif
 
     var body: some View {
@@ -45,12 +46,16 @@ struct DashboardEntryView: View {
             .accessibilityHidden(!showingCarPlay)
         }
         .background(BentoTokens.canvas)
+        #if canImport(NinebotDashCore)
+        .sheet(isPresented: $showingSettings) { NativeDashboardSettings(store: themeStore) }
+        #endif
     }
 
     private var dashboardPage: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: BentoTokens.spacing) {
-                HStack(spacing: 4) {
+                HStack(spacing: 8) {
+                    HStack(spacing: 4) {
                     ForEach(Section.allCases, id: \.self) { item in
                         Button {
                             section = item
@@ -68,10 +73,20 @@ struct DashboardEntryView: View {
                 }
                 .padding(4)
                 .background(Color(hex: BentoTokens.ink), in: Capsule())
+                #if canImport(NinebotDashCore)
+                    Button { showingSettings = true } label: {
+                        Image(systemName: "gearshape")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(BentoTokens.text)
+                            .frame(width: 48, height: 48)
+                            .background(BentoTokens.surface, in: Circle())
+                    }.buttonStyle(.plain).accessibilityLabel("设置")
+                #endif
+                }
 
                 if section == .dashboard {
                     #if canImport(NinebotDashCore)
-                    if !showingCarPlay, let theme = themeStore.activeTheme {
+                    if !showingCarPlay, !showingSettings, let theme = themeStore.activeTheme {
                         VStack(alignment: .leading, spacing: 8) {
                             NativeDashboardPreview(model: themeStore.model, theme: theme, guides: themeStore.guides, allowsLive: true, maxScaleKmh: themeStore.maxScaleKmh)
                             Button("切换主题") { section = .themes }
@@ -92,7 +107,7 @@ struct DashboardEntryView: View {
                     }
                 } else {
                     #if canImport(NinebotDashCore)
-                    if !showingCarPlay { NativeThemeGallery(store: themeStore) }
+                    if !showingCarPlay && !showingSettings { NativeThemeGallery(store: themeStore) }
                     #else
                     pendingCard("主题引擎尚未接入", detail: "默认构建尚未启用原生引擎；独立开发预览需使用固定版本的 NinebotDashCore。")
                     #endif
