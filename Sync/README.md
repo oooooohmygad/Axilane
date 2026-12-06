@@ -1,0 +1,17 @@
+# Maintenance foundation (Phase 1.2)
+Run from repository root with Python 3.11+ and Git:
+```sh
+python3 -m unittest discover -s Sync -p 'test_*.py'
+python3 Sync/maintenance.py check_upstream ninebot
+python3 Sync/maintenance.py check_upstream jihe
+python3 Sync/maintenance.py list_reports ninebot
+python3 Sync/maintenance.py get_report REPORT_ID
+python3 Sync/maintenance.py list_candidates REPORT_ID
+python3 Sync/maintenance.py plan_integration REPORT_ID CANDIDATE_ID
+```
+Default SQLite file: ~/.axilane/observations.sqlite3. Back up using SQLite's backup API. Keep it private, outside the checkout. A local DB persists across CLI invocations, but Actions runners are ephemeral; their current JSON artifacts expire after 30 days. Remote-to-local artifact import, durable remote ledger, decision history and feature supersession are not implemented. IDs identify exact report contents and grouped change candidates, not verified features or permissions. A digest detects corruption, not adversarial modification of the whole database. The service must own the DB and access permissions.
+```sh
+python3 Sync/protection.py --repo . --baseline REVIEWED_FULL_COMMIT --candidate CANDIDATE_FULL_COMMIT
+```
+Run protection from independently trusted code, with a reviewed baseline SHA provided by the orchestrator, never by an untrusted candidate or model. It reads Git objects and baseline rules, detects protected path adds/deletes/content/mode changes, does not approve exceptions, and does not validate runtime behavior. It is not yet an enforced merge gate. Changes to policy require separate review before pinning a new baseline.
+MCP adapter: expose only the five read-only/observation operations declared in mcp-tools.json. The JSON contract is transport-neutral; an MCP server must wrap non-object outputs in an object for structuredContent and validate requests. No raw shell, arbitrary URL, source write, approval, merge, credential or publish operations. The service is not registered as an MCP server yet.
