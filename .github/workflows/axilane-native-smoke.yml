@@ -1,0 +1,40 @@
+name: Axilane isolated native renderer
+on:
+  pull_request:
+    paths:
+      - 'AxilaneIntegration/NativeSmoke/**'
+      - 'AxilaneIntegration/NinebotDashContract.json'
+      - '.github/workflows/axilane-native-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: axilane-native-smoke-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  renderer:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select current Xcode
+        run: |
+          NEWEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$NEWEST/Contents/Developer"
+          swift --version
+      - name: Prepare separate public upstream checkout
+        run: |
+          set -euo pipefail
+          PIN=b0044cc011259a944f7d490f93c77542aedfb5b4
+          git init "$RUNNER_TEMP/NinebotDash"
+          git -C "$RUNNER_TEMP/NinebotDash" fetch --depth=1 https://github.com/zyfzsi/NinebotDash.git "$PIN"
+          git -C "$RUNNER_TEMP/NinebotDash" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/NinebotDash" rev-parse HEAD)" = "$PIN"
+          test -f "$RUNNER_TEMP/NinebotDash/LICENSE"
+          test -f "$RUNNER_TEMP/NinebotDash/NOTICE"
+          cp -R AxilaneIntegration/NativeSmoke "$RUNNER_TEMP/NativeSmoke"
+      - name: Native pixel buffer validation (no signing, no package publication)
+        run: |
+          swift run --package-path "$RUNNER_TEMP/NativeSmoke" NativeSmoke
