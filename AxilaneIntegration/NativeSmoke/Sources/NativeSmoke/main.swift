@@ -129,3 +129,25 @@ for model in models {
 let cacheCount = await thumbnails.count
 precondition(cacheCount == 20)
 print("Native thumbnail size, cache reuse, LRU capacity and allowlist tests passed.")
+
+for model in models {
+    let config = try NativeProjectionConfiguration(model: model, address: "", fps: 0)
+    precondition(config.targetIP == (model.brand == .zeeho ? "" : model.defaultIP))
+    precondition(model.availableFpsOptions.contains(config.requestedFPS))
+    precondition(config.effectiveFPS <= model.maxFps)
+    for fps in model.availableFpsOptions {
+        let selected = try NativeProjectionConfiguration(model: model, address: "192.168.0.2", fps: fps)
+        precondition(selected.effectiveFPS == max(8,min(model.maxFps,fps)))
+    }
+}
+for address in ["example.com","192.168.0.256","1.2.3","127.0.0.1","224.1.1.1","192.168.00.1","0.0.0.0"] {
+    do {
+        _ = try NativeProjectionConfiguration(model: .fiveInch, address: address, fps: 15)
+        fatalError("Invalid address accepted")
+    } catch NativeProjectionConfiguration.ValidationError.invalidAddress {}
+}
+do {
+    _ = try NativeProjectionConfiguration(model: .fiveInch, address: "", fps: 60)
+    fatalError("Unsupported FPS accepted")
+} catch NativeProjectionConfiguration.ValidationError.invalidFrameRate {}
+print("Projection configuration: all five model profiles, automatic/default IP and FPS bounds passed.")

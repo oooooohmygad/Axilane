@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "native_gallery_and_partial_settings_written",
+  "status": "carplay_lease_and_native_projection_configuration_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -46,7 +46,7 @@
   },
   "local": {
     "telemetry": "conditional foreground GPS and real battery snapshot adapter; GPS max age 3s, battery 8s; no valid GPS means no live frame; power/IMU/trip not integrated",
-    "projection_lease": "implemented contract only; not enforced by transport controllers",
+    "projection_lease": "CarPlay acquires shared lease before start; releases after local receiver cleanup callback; native transport not activated",
     "native_theme": "conditional shared theme store and live GPS/battery preview; default app unlinked; three renderable themes",
     "resolution": "manual upstream model screen profiles for private preview; negotiated transport not wired"
   },
@@ -96,7 +96,7 @@
     "catalog": "DashboardTheme.allCases; no hardcoded metadata list",
     "theme_state": "selected applied theme shared by instrument and gallery; inspected theme independent",
     "favorites": "ThemeFavorites upstream encode/decode; Axilane local preferences",
-    "validation": "15 render cases plus registry, live snapshot and thumbnail cache fixture tests; conditional iOS UI compile not yet verified",
+    "validation": "15 native render cases plus registry, GPS/battery, thumbnail and projection config tests; conditional iOS UI compile pending",
     "live_mode": {
       "explicit_opt_in": true,
       "foreground_only": true,
@@ -165,6 +165,14 @@
       ],
       "battery": "existing live readout; full settings pending",
       "model_count": 5
+    },
+    "projection": {
+      "native_start_enabled": false,
+      "configuration": "validated model-specific IPv4/automatic address and requested/effective FPS",
+      "transport": "NinebotStreamer routes all five models including ZEEHO to ZeehoPXCStreamer",
+      "stop_gate": "upstream stop() is not a universal transport-quiescence acknowledgement; need generation-bound completion before native activation",
+      "carplay_cleanup": "local receiver queue cleanup only, not hardware disconnect acknowledgement",
+      "hardware_verified": false
     }
   }
 }

@@ -12,11 +12,12 @@ struct NativeDashboardSettings: View {
     @AppStorage("axilane.preview.targetFps") private var savedFPS = 0
 
     private var fps: Int {
-        let options = store.model.availableFpsOptions
-        if options.contains(savedFPS) { return savedFPS }
-        return options.min(by: { abs($0 - store.model.recommendedFps) < abs($1 - store.model.recommendedFps) }) ?? 15
+        store.model.availableFpsOptions.contains(savedFPS) ? savedFPS :
+            NativeProjectionConfiguration.defaultFPS(for: store.model)
     }
-    private var ip: String { savedIP.isEmpty ? store.model.defaultIP : savedIP }
+    private var projectionConfig: NativeProjectionConfiguration? {
+        try? NativeProjectionConfiguration(model: store.model, address: savedIP, fps: fps)
+    }
 
     var body: some View {
         NavigationStack {
@@ -52,12 +53,13 @@ struct NativeDashboardSettings: View {
                         HStack {
                             Text("仪表地址")
                             Spacer()
-                            TextField(store.model.defaultIP, text: $savedIP)
+                            TextField(store.model.brand == .zeeho ? "自动查找" : store.model.defaultIP, text: $savedIP)
                                 .multilineTextAlignment(.trailing)
                                 .keyboardType(.decimalPad)
                                 .font(.body.monospacedDigit())
                         }
-                        Text("当前配置：\(ip) · 仅保存，尚未连接").font(.caption).foregroundStyle(BentoTokens.secondary)
+                        Text(projectionConfig.map { "当前配置：\($0.addressLabel) · 仅保存" } ?? "仪表地址无效，请输入有效 IPv4 地址")
+                            .font(.caption).foregroundStyle(projectionConfig == nil ? Color.red : BentoTokens.secondary)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("画面帧率")
                             Picker("画面帧率", selection: Binding(get: { fps }, set: { savedFPS = $0 })) {
@@ -65,7 +67,7 @@ struct NativeDashboardSettings: View {
                                     Text("\(value)").tag(value)
                                 }
                             }.pickerStyle(.segmented)
-                            Text("仅保存目标帧率；原生预览速率独立，车机上限 \(store.model.maxFps) FPS。")
+                            Text("仅保存目标帧率；有效上限 \(min(fps, store.model.maxFps)) FPS，原生预览速率独立。")
                                 .font(.caption).foregroundStyle(BentoTokens.secondary)
                         }
                         Divider()
