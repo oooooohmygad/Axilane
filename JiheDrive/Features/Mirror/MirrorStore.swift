@@ -26,7 +26,7 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
     @Published var autoStartOnWiFi: Bool
 
     private let locationManager = CLLocationManager()
-    private static let wifiService = "com.qianxu.jihedrive.wifi"
+    private static let wifiService = "com.hanlin.axilane.wifi"
     /// 用户在这张网上手动停过：离开该网络前不再自动启动。
     private var userStoppedSSID: String?
     /// 失败重试冷却，避免检测抖动连打启动。
@@ -205,8 +205,11 @@ final class MirrorStore: NSObject, ObservableObject, CLLocationManagerDelegate {
             var add = query
             add[kSecValueData as String] = Data(password.utf8)
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            add[kSecAttrAccessGroup as String] = "com.qianxu.jihedrive"
-            _ = SecItemAdd(add as CFDictionary, nil)
+            if let group = KeychainStore.sharedAccessGroup { add[kSecAttrAccessGroup as String] = group }
+            let status = SecItemAdd(add as CFDictionary, nil)
+            if status != errSecSuccess, status != errSecDuplicateItem, add.removeValue(forKey: kSecAttrAccessGroup as String) != nil {
+                _ = SecItemAdd(add as CFDictionary, nil)
+            }
         }
     }
 

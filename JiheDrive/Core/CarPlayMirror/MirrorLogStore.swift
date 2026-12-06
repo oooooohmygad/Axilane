@@ -10,7 +10,7 @@ import Foundation
 ///   与格式化开销平时完全不发生，排障时再开。
 enum MirrorLogStore {
 
-    static let appGroupID = "group.com.qianxu.jihedrive"
+    static let appGroupID = "group.com.hanlin.axilane"
 
     private static let lock = NSLock()
     private static let queue = DispatchQueue(label: "jihedrive.mirror.log", qos: .utility)

@@ -11,7 +11,7 @@ final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate {
 
     static let shared = AppUpdateDownloader()
 
-    private static let sessionID = "com.qianxu.jihedrive.update"
+    private static let sessionID = "com.hanlin.axilane.update"
     /// 系统把 App 唤醒来送后台事件时给的回调，处理完必须调一次，否则会被扣后台配额
     static var backgroundCompletion: (() -> Void)?
 

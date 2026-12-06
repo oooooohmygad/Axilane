@@ -24,7 +24,8 @@
         "verify source access and approve exact source baseline",
         "explicitly enable source and restore scheduled workflow"
       ],
-      "resume_cron": "15 4,10,16,22 * * *"
+      "resume_cron": "15 4,10,16,22 * * *",
+      "resume_workflow_template": "Sync/templates/jihe-sync-resume.yml"
     },
     "ninebot": {
       "source_repo": "zyfzsi/NinebotDash",
@@ -85,7 +86,14 @@
     "JiheDrive/Core/KeychainStore.swift",
     "JiheDrive/Core/WidgetSnapshot.swift",
     "JiheDrive/Core/CarPlayMirror/CPIdentity.swift",
-    "JiheDrive/Core/ZeehoMirror/ZeehoMirrorIdentity.swift"
+    "JiheDrive/Core/ZeehoMirror/ZeehoMirrorIdentity.swift",
+    "JiheDrive/Features/Update/AppUpdateDownloader.swift",
+    "JiheDrive/Core/CarPlayMirror/MirrorLogStore.swift",
+    "JiheDrive/Core/CarPlayMirror/CPKeepAlive.swift",
+    "JiheDrive/Core/CarPlayMirror/ZeehoMirrorLink.swift",
+    "JiheDrive/Core/CarPlayMirror/CPPairing.swift",
+    "JiheDrive/Features/Mirror/MirrorStore.swift",
+    "AxilaneIntegration/verify_product_identity.py"
   ],
   "review_required": [
     "license",

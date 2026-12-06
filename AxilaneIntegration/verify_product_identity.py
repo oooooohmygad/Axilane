@@ -66,9 +66,13 @@ require('let kind = "AxilaneWidget"' in read("JiheDriveWidget/JiheDriveWidget.sw
 # Scan tracked first-party source/config, not credential files or historical docs.
 # Construct old string so this check cannot match itself.
 legacy = "com.qianxu." + "jihedrive"
+residual_paths = []
 for directory in ("JiheDrive", "JiheDriveWidget"):
     for file in (root / directory).rglob("*"):
         if file.suffix in (".swift", ".plist", ".entitlements") and "Identity" not in file.parts:
-            require(legacy not in file.read_text(encoding="utf-8").lower(), str(file.relative_to(root)) + " legacy namespace")
+            if legacy in file.read_text(encoding="utf-8").lower():
+                residual_paths.append(str(file.relative_to(root)))
+require(not residual_paths, "legacy namespace in: " + ", ".join(sorted(residual_paths)))
 require(legacy not in project.lower(), "legacy project namespace")
+require(cfg["sources"]["jihe"]["sync_enabled"] is False, "private upstream pause")
 print("Axilane product identity, bundle groups, update isolation and upstream provenance verified.")

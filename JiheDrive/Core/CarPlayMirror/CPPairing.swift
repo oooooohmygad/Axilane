@@ -74,8 +74,8 @@ final class CPSRPServer {
 // MARK: - 配对持久化（控制端 ID → 长期公钥）
 
 enum CPPairingStore {
-    private static let service = "com.qianxu.jihedrive.cp.pairing.v1"
-    private static let accessGroup = "com.qianxu.jihedrive"
+    private static let service = "com.hanlin.axilane.cp.pairing.v1"
+    private static var accessGroup: String? { KeychainStore.sharedAccessGroup }
 
     static func publicKey(for identifier: String) -> Curve25519.Signing.PublicKey? {
         var item: CFTypeRef?
@@ -100,8 +100,8 @@ enum CPPairingStore {
             kSecAttrAccount as String: account,
             kSecValueData as String: data,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecAttrAccessGroup as String: accessGroup,
         ]
+        if let accessGroup { add[kSecAttrAccessGroup as String] = accessGroup }
         var status = SecItemAdd(add as CFDictionary, nil)
         if status != errSecSuccess, status != errSecDuplicateItem {
             // 访问组不可用（侧载/重签后团队前缀不匹配，-34018）时退回默认组重试，
@@ -150,8 +150,8 @@ enum CPPairingStore {
             kSecAttrAccount as String: account,
             kSecValueData as String: key.rawRepresentation,
             kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly,
-            kSecAttrAccessGroup as String: accessGroup,
         ]
+        if let accessGroup { add[kSecAttrAccessGroup as String] = accessGroup }
         var status = SecItemAdd(add as CFDictionary, nil)
         if status != errSecSuccess, status != errSecDuplicateItem {
             // 访问组不可用：清掉自定义组用默认组重试

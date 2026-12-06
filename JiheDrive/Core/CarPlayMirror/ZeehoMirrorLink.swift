@@ -95,7 +95,7 @@ final class ZeehoMirrorLink {
         static func current() -> PhoneProfile {
             let screen = UIScreen.main
             return PhoneProfile(
-                packageName: Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive",
+                packageName: Bundle.main.bundleIdentifier ?? "com.hanlin.axilane",
                 versionCode: Int(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "0") ?? 0,
                 model: "iPhone",
                 systemVersion: UIDevice.current.systemVersion,
@@ -319,7 +319,7 @@ final class ZeehoMirrorLink {
             // 不再做 mDNS 4 秒发现、4 组包名试探、/24 全段扫描——这些是早期猜测，
             // 实测自家包名 12ms 即通过，其余分支只会拖慢握手。
             let probePort = Ports.standard.announcement
-            let ownPackage = Bundle.main.bundleIdentifier ?? "com.qianxu.jihedrive"
+            let ownPackage = Bundle.main.bundleIdentifier ?? "com.hanlin.axilane"
             let probeBody = try ZeehoMirrorFrame.json([
                 "packageName": ownPackage,
                 "phoneType": "iOS",
