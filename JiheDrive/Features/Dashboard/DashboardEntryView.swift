@@ -1,4 +1,7 @@
 import SwiftUI
+#if canImport(NinebotDashCore)
+import NinebotDashCore
+#endif
 
 /// Stage 2 routing host. No fake theme frames or enabled dashboard casting
 /// before the authorized native renderer and projection coordinator are integrated.
@@ -199,6 +202,14 @@ struct DashboardEntryView: View {
                     Image(systemName: "chevron.right").foregroundStyle(BentoTokens.secondary)
                 }
             }.buttonStyle(.plain)
+            #if canImport(NinebotDashCore)
+            if themeStore.model.brand != .zeeho {
+                DashboardRowDivider()
+                DashboardReferenceRow(title: "九号车辆蓝牙", subtitle: "车辆蓝牙连接待接入", symbol: "antenna.radiowaves.left.and.right", accent: .lavender) {
+                    Text("待接入").font(.caption2).foregroundStyle(BentoTokens.secondary)
+                }
+            }
+            #endif
             DashboardRowDivider()
             DashboardReferenceRow(title: "外接控制器", subtitle: "速牛控制器 · 待接入", symbol: "cpu", accent: .lavender) {
                 Text("连接").font(.caption.weight(.semibold)).padding(8)

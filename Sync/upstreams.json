@@ -154,9 +154,20 @@
       ]
     },
     "review": {
-      "reference_precedence": "User's ten reference screenshots; explicit later corrections override earlier interpretations",
+      "reference_precedence": "User's latest 13 reference screenshots in upload order; explicit corrections override earlier interpretations",
       "screenshot_review_required": true,
-      "compile_is_not_visual_acceptance": true
+      "compile_is_not_visual_acceptance": true,
+      "reference_map": {
+        "1": "车辆主页",
+        "5": "设备主页",
+        "6": "设备设置",
+        "7": "原有 CarPlay 页面，入口移至图9车辆与导航",
+        "8": "我的",
+        "9": "仪表主页",
+        "10": "主题页面",
+        "2-4": "车辆设置",
+        "11-13": "仪表设置"
+      }
     }
   }
 }

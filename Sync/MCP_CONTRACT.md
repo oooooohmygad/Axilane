@@ -17,3 +17,5 @@ Registered resource `axilane://dashboard-contract` exposes the fixed dashboard m
 
 ## Mandatory three-source UI boundary
 Both axilane://upstreams and axilane://dashboard-contract expose identical design_policy records, checked by the stdio wire test. Color Bento is visual styling throughout phone UI, jihe-drive-ios screenshots define the application shell and non-instrument pages, NinebotDash screenshots define only the instrument tab and its settings. The user's latest explicit correction overrides earlier interpretation. No standalone telemetry panels or structural redesign. Review rendered screenshots before claiming fidelity; compilation is not visual acceptance.
+
+Latest reference set has 13 screenshots; design_policy.review.reference_map fixes the exact page mapping. Keep both resource copies identical. All four bottom tab labels remain visible; CarPlay has no separate bottom tab.

@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "reference_dashboard_layout_restructured_theme_and_settings_review_pending",
+  "status": "reference_figures_9_13_layout_implemented_pending_rendered_review",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -110,7 +110,7 @@
     "catalog": "DashboardTheme.allCases; no hardcoded metadata list",
     "theme_state": "selected applied theme shared by instrument and gallery; inspected theme independent",
     "favorites": "ThemeFavorites upstream encode/decode; Axilane local preferences",
-    "validation": "previous speed fusion/Nitro CI passed; reference layout change pending compile and actual screenshot review",
+    "validation": "previous reference dashboard and policy CI passed; updated theme/settings/nav pending CI and screenshot review",
     "live_mode": {
       "explicit_opt_in": true,
       "foreground_only": true,
@@ -153,7 +153,6 @@
         "targetFps"
       ],
       "pending": [
-        "panelAppearance",
         "amapNavigation",
         "ninebotBLE",
         "bikeLaunchAutomation",
@@ -191,7 +190,8 @@
         "nitroStrobeDelay",
         "nitroCooldown",
         "nitroSensitivity"
-      ]
+      ],
+      "panel_appearance": "global Color Bento appearance; no separate extra settings section"
     },
     "projection": {
       "native_start_enabled": false,
@@ -200,7 +200,7 @@
       "stop_gate": "upstream stop() is not a universal transport-quiescence acknowledgement; need generation-bound completion before native activation",
       "carplay_cleanup": "local receiver queue cleanup only, not hardware disconnect acknowledgement",
       "hardware_verified": false,
-      "adapter": "NativeProjectionTransport (AXILANE_NATIVE_TRANSPORT in isolated smoke and private evaluation build only; no UI entry)",
+      "adapter": "NativeProjectionTransport in DEBUG private evaluation, bottom projection action only",
       "overlay": {
         "source_files": [
           "NinebotStreamer.swift",
@@ -329,9 +329,20 @@
       ]
     },
     "review": {
-      "reference_precedence": "User's ten reference screenshots; explicit later corrections override earlier interpretations",
+      "reference_precedence": "User's latest 13 reference screenshots in upload order; explicit corrections override earlier interpretations",
       "screenshot_review_required": true,
-      "compile_is_not_visual_acceptance": true
+      "compile_is_not_visual_acceptance": true,
+      "reference_map": {
+        "1": "车辆主页",
+        "5": "设备主页",
+        "6": "设备设置",
+        "7": "原有 CarPlay 页面，入口移至图9车辆与导航",
+        "8": "我的",
+        "9": "仪表主页",
+        "10": "主题页面",
+        "2-4": "车辆设置",
+        "11-13": "仪表设置"
+      }
     }
   }
 }
