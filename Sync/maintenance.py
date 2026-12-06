@@ -14,7 +14,7 @@ class Maintenance:
     def check_upstream(self, source):
         if source not in CONFIG["sources"]:
             raise ValueError("unknown upstream")
-        token = os.getenv("JIHE_UPSTREAM_READ_TOKEN") if source == "jihe" else None
+        token = os.getenv("JIHE_UPSTREAM_READ_TOKEN") if source == "jihe" and CONFIG["sources"]["jihe"].get("sync_enabled") is True else None
         report = check(source, token=token)
         return {"schema_version": VERSION, "report_id": self.ledger.record(report), "report": report}
     def list_reports(self, source, limit=20):
@@ -48,7 +48,7 @@ def main():
         allowed = {k:getattr(service,k) for k in ("check_upstream","list_reports","get_report","list_candidates","plan_integration")}
         result = allowed[name](**a)
         print(json.dumps(result, ensure_ascii=False, indent=2))
-        return 2 if name == "check_upstream" and result["report"]["status"] != "ok" else 0
+        return 2 if name == "check_upstream" and result["report"]["status"] not in ("ok", "paused") else 0
     except ValueError:
         print(json.dumps({"schema_version":VERSION,"error":"invalid_request_or_report"}))
         return 2

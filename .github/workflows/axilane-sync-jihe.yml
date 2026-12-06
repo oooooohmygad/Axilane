@@ -1,7 +1,6 @@
-name: Axilane upstream jihe
+name: Axilane upstream jihe (paused)
 on:
-  schedule:
-    - cron: '15 4,10,16,22 * * *'
+  # Intentionally no schedule until authorized source access is confirmed.
   workflow_dispatch:
   pull_request:
     paths:
@@ -21,18 +20,12 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 -m unittest discover -s Sync -p 'test_*.py'
-      - name: Discover upstream changes
-        if: github.event_name != 'pull_request'
-        env:
-          JIHE_UPSTREAM_READ_TOKEN: ${{ secrets.JIHE_UPSTREAM_READ_TOKEN }}
+      - name: Confirm paused policy (no network, no secrets)
         run: |
-          mkdir -p reports
-          python3 Sync/check_upstream.py jihe > reports/jihe.json
-      - name: Preserve observation
-        if: always() && github.event_name != 'pull_request'
-        uses: actions/upload-artifact@v4
-        with:
-          name: upstream-jihe-${{ github.run_id }}-${{ github.run_attempt }}
-          path: reports/jihe.json
-          if-no-files-found: error
-          retention-days: 30
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = json.loads(Path("Sync/upstreams.json").read_text())["sources"]["jihe"]
+          assert source["sync_enabled"] is False, "Review and restore workflow explicitly before resuming"
+          print("jihe-drive-ios synchronization paused: awaiting authorized source access")
+          PY

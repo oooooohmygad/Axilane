@@ -15,14 +15,24 @@
       "release_repo": "SerendipityBro/jihe-drive-releases",
       "release_baseline_id": 470854551,
       "source_repo": "SerendipityBro/jihe-drive-ios",
-      "source_baseline": null
+      "source_baseline": null,
+      "sync_enabled": false,
+      "pause_reason": "awaiting_authorized_private_source_access",
+      "resume_requirements": [
+        "user confirms authorized access",
+        "read-only source token provisioned through trusted host or GitHub Secrets",
+        "verify source access and approve exact source baseline",
+        "explicitly enable source and restore scheduled workflow"
+      ],
+      "resume_cron": "15 4,10,16,22 * * *"
     },
     "ninebot": {
       "source_repo": "zyfzsi/NinebotDash",
       "source_branch": "main",
       "source_baseline": "b0044cc011259a944f7d490f93c77542aedfb5b4",
       "release_repo": "zyfzsi/NinebotDash",
-      "release_baseline_id": 471015289
+      "release_baseline_id": 471015289,
+      "sync_enabled": true
     }
   },
   "ownership": {

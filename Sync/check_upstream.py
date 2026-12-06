@@ -80,6 +80,11 @@ def check(source, request=api, token=None):
     cfg = CONFIG["sources"][source]
     report = {"schema_version": VERSION, "source": source, "checked_at": datetime.now(timezone.utc).isoformat(),
               "baseline": cfg.get("source_baseline"), "integration": "not_attempted", "errors": [], "new_releases": [], "candidates": []}
+    # Explicit source pause applies to releases AND source, before any network request.
+    if cfg.get("sync_enabled") is not True:
+        report.update(status="paused", source_status="paused", release_status="paused",
+                      pause_reason=cfg.get("pause_reason", "source_not_enabled"))
+        return report
     try:
         rows, complete = release_changes(cfg, request)
         report["release_status"] = "observed" if complete else "baseline_not_found_or_scan_limit"
@@ -128,6 +133,8 @@ def check(source, request=api, token=None):
 def selection_plan(report, ids):
     if report.get("schema_version") != VERSION:
         raise ValueError("unsupported report schema")
+    if CONFIG["sources"].get(report.get("source"), {}).get("sync_enabled") is not True:
+        raise ValueError("upstream paused; integration planning disabled")
     by_id = {x["id"]: x for x in report["candidates"]}
     if not ids or any(i not in by_id for i in ids):
         raise ValueError("unknown or empty candidate selection")
@@ -139,10 +146,10 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("source", choices=CONFIG["sources"])
     args = parser.parse_args()
-    token = os.getenv("JIHE_UPSTREAM_READ_TOKEN") if args.source == "jihe" else None
+    token = os.getenv("JIHE_UPSTREAM_READ_TOKEN") if args.source == "jihe" and CONFIG["sources"]["jihe"].get("sync_enabled") is True else None
     result = check(args.source, token=token)
     print(json.dumps(result, ensure_ascii=False, indent=2))
-    return 0 if result["status"] == "ok" else 2
+    return 0 if result["status"] in ("ok", "paused") else 2
 
 if __name__ == "__main__":
     sys.exit(main())

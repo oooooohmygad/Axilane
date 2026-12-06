@@ -4,7 +4,7 @@
   "tools": [
     {
       "name": "check_upstream",
-      "description": "Observe allowlisted upstream and store report locally; no source writes.",
+      "description": "Observe enabled allowlisted upstream; a paused source returns a local paused report without network access. No source writes.",
       "inputSchema": {
         "type": "object",
         "properties": {
@@ -142,7 +142,8 @@
               "status": {
                 "enum": [
                   "ok",
-                  "partial"
+                  "partial",
+                  "paused"
                 ]
               },
               "source_status": {
@@ -152,15 +153,20 @@
                   "history_review_required",
                   "baseline_approval_required",
                   "access_blocked",
-                  "request_failed"
+                  "request_failed",
+                  "paused"
                 ]
               },
               "release_status": {
                 "enum": [
                   "observed",
                   "baseline_not_found_or_scan_limit",
-                  "request_failed"
+                  "request_failed",
+                  "paused"
                 ]
+              },
+              "pause_reason": {
+                "type": "string"
               }
             }
           }
@@ -344,7 +350,8 @@
           "status": {
             "enum": [
               "ok",
-              "partial"
+              "partial",
+              "paused"
             ]
           },
           "source_status": {
@@ -354,15 +361,20 @@
               "history_review_required",
               "baseline_approval_required",
               "access_blocked",
-              "request_failed"
+              "request_failed",
+              "paused"
             ]
           },
           "release_status": {
             "enum": [
               "observed",
               "baseline_not_found_or_scan_limit",
-              "request_failed"
+              "request_failed",
+              "paused"
             ]
+          },
+          "pause_reason": {
+            "type": "string"
           }
         }
       }

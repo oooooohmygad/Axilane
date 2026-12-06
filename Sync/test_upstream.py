@@ -1,4 +1,5 @@
 import unittest
+from unittest.mock import patch
 from urllib.error import HTTPError
 from check_upstream import check, CONFIG, selection_plan, candidates, classify, VERSION
 
@@ -40,10 +41,26 @@ class SyncTests(unittest.TestCase):
             if "/releases?" in path:
                 return [{"id": CONFIG["sources"]["jihe"]["release_baseline_id"], "draft": False}]
             raise HTTPError(path, 404, "Not Found", {}, None)
-        r = check("jihe", request)
+        with patch.dict(CONFIG["sources"]["jihe"], {"sync_enabled": True}):
+            r = check("jihe", request)
         self.assertEqual(r["source_status"], "access_blocked")
         self.assertEqual(r["release_status"], "observed")
         self.assertEqual(r["status"], "partial")
+
+    def test_paused_source_never_requests_network(self):
+        def forbidden(*args, **kwargs):
+            self.fail("paused source made a network request")
+        r = check("jihe", forbidden, token="fixture-not-a-real-token")
+        self.assertEqual(r["status"], "paused")
+        self.assertEqual(r["source_status"], "paused")
+        self.assertEqual(r["release_status"], "paused")
+        self.assertEqual(r["new_releases"], [])
+        self.assertEqual(r["candidates"], [])
+        self.assertEqual(r["errors"], [])
+        self.assertNotIn("head", r)
+        with self.assertRaises(ValueError):
+            selection_plan({"schema_version": VERSION, "source": "jihe",
+                            "candidates": [{"id": "historic"}]}, ["historic"])
 
     def test_renamed_protected(self):
         r = check("ninebot", self.request)
