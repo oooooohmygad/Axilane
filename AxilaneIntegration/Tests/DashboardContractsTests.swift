@@ -45,6 +45,10 @@ struct DashboardContractsTests {
         precondition(gate.owner == .nativeDashboard)
         precondition(gate.release(second))
         precondition(gate.owner == nil)
+        let diagnostic = gate.acquire(.controllerDiagnostic)!
+        precondition(gate.acquire(.carPlay) == nil && gate.acquire(.nativeDashboard) == nil)
+        precondition(!gate.release(first))
+        precondition(gate.release(diagnostic) && gate.owner == nil)
         print("Dashboard battery selection and projection lease tests passed")
     }
 }

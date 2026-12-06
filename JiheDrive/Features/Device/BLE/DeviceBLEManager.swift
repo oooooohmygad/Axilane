@@ -196,6 +196,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     private var suniuStopping = false
     private var suniuStarted = false
     private var suniuGeneration = UUID()
+    private var suniuLease: ProjectionSessionGate.Lease?
     private let suniuProtocol = DashboardSuniuReadSession()
     #endif
 
@@ -1113,6 +1114,9 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
             #if canImport(NinebotDashCore)
             stopSuniuScan()
             stopSuniu(reason: "蓝牙不可用")
+            if central.state == .poweredOff || central.state == .unauthorized || central.state == .unsupported {
+                if suniuPeripheral != nil { finishSuniu("蓝牙不可用") }
+            }
             #endif
             setLastError(DeviceBLEError.bluetoothOff.localizedDescription)
             stopScan()
@@ -1368,6 +1372,7 @@ extension DeviceBLEManager {
     func startSuniuScan() {
         guard !suniuBusy, !suniuScanning, !isScanning,
               UIApplication.shared.applicationState == .active else { return }
+        guard ProjectionSessionGate.shared.owner == nil else { suniuStatus = "请先停止投屏"; return }
         ensureCentral()
         guard central.state == .poweredOn else { suniuStatus = "蓝牙尚未就绪，请重试"; return }
         suniuCandidates = []
@@ -1406,6 +1411,10 @@ extension DeviceBLEManager {
               (0...30).contains(Date().timeIntervalSince(candidate.observedAt)),
               sessionsByID[id] == nil, let peripheral = cbPeripherals[id],
               peripheral.state == .disconnected else { suniuStatus = "设备不可用，请重新扫描"; return }
+        guard let lease = ProjectionSessionGate.shared.acquire(.controllerDiagnostic) else {
+            suniuStatus = "请先停止投屏"; return
+        }
+        suniuLease = lease
         stopSuniuScan()
         suniuPeripheral = peripheral
         suniuBusy = true
@@ -1434,8 +1443,9 @@ extension DeviceBLEManager {
         suniuReading = nil
         suniuStatus = reason
         // Hold the reservation until CoreBluetooth acknowledges disconnect.
-        if peripheral.state == .disconnected { finishSuniu(reason) }
-        else { central?.cancelPeripheralConnection(peripheral) }
+        // A pending delegate callback may still be queued even if state already
+        // reads disconnected. Do not reuse the slot until its terminal callback.
+        central?.cancelPeripheralConnection(peripheral)
     }
 
     private func finishSuniu(_ reason: String) {
@@ -1444,6 +1454,8 @@ extension DeviceBLEManager {
         suniuProtocol.stop()
         suniuPeripheral = nil; suniuNotify = nil; suniuWrite = nil
         suniuReading = nil; suniuStarted = false; suniuStopping = false
+        if let lease = suniuLease { ProjectionSessionGate.shared.release(lease) }
+        suniuLease = nil
         suniuBusy = false; suniuStatus = reason
     }
 

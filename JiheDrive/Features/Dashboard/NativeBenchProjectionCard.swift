@@ -5,6 +5,9 @@ import NinebotDashCore
 @MainActor
 struct NativeBenchProjectionCard: View {
     @ObservedObject var controller: NativeBenchProjectionController
+    @ObservedObject private var ble = DeviceBLEManager.shared
+    @Environment(\.activeMainTab) private var activeTab
+    @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var store: NativeThemeStore
     @AppStorage("axilane.preview.targetIP") private var address = ""
     @AppStorage("axilane.preview.targetFps") private var fps = 0
@@ -31,10 +34,12 @@ struct NativeBenchProjectionCard: View {
         }
         .buttonStyle(.plain)
         .disabled(controller.phase == .stopping ||
-                  (controller.phase == .idle && (config == nil || store.activeTheme == nil)))
+                  (controller.phase == .idle && (config == nil || store.activeTheme == nil || ble.suniuBusy || ble.suniuScanning)))
         .confirmationDialog("确认车辆静止并仅用于台架测试", isPresented: $confirm, titleVisibility: .visible) {
             Button(mode == .simulated ? "确认开始模拟投屏" : "确认读取真实数据") {
-                guard let config, let theme = store.activeTheme else { return }
+                guard activeTab == .mirror, scenePhase == .active, !ble.suniuBusy, !ble.suniuScanning,
+                      ProjectionSessionGate.shared.owner == nil,
+                      let config, let theme = store.activeTheme else { return }
                 controller.start(config: config, theme: theme, maxScale: store.maxScaleKmh,
                                  powerSaving: powerSaving, confirmed: true, mode: mode)
             }

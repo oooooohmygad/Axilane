@@ -20,6 +20,7 @@ private struct DashboardSuniuSheet: View {
     @ObservedObject private var ble = DeviceBLEManager.shared
     @Environment(\.dismiss) private var dismiss
     @State private var selected: UUID?
+    @State private var confirm = false
     var body: some View {
         NavigationStack {
             ScrollView {
@@ -35,7 +36,7 @@ private struct DashboardSuniuSheet: View {
                                     else { ble.startSuniuScan() }
                                 }.buttonStyle(.borderedProminent).tint(BentoTokens.accentFill).foregroundStyle(BentoTokens.coloredInk)
                                 ForEach(ble.suniuCandidates) { device in
-                                    Button { selected = device.id } label: {
+                                    Button { selected = device.id; confirm = true } label: {
                                         HStack {
                                             Text(device.name)
                                             Spacer()
@@ -65,8 +66,8 @@ private struct DashboardSuniuSheet: View {
                 .navigationTitle("外接控制器").navigationBarTitleDisplayMode(.inline)
                 .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
-        .confirmationDialog("确认车辆静止并连接只读控制器？", isPresented: Binding(get: { selected != nil }, set: { if !$0 { selected = nil } })) {
-            Button("连接") { if let id = selected { ble.connectSuniu(id) }; selected = nil }
+        .confirmationDialog("确认车辆静止并连接只读控制器？", isPresented: $confirm, titleVisibility: .visible, presenting: selected) { id in
+            Button("连接") { ble.connectSuniu(id); selected = nil }
             Button("取消", role: .cancel) { selected = nil }
         }
         .onDisappear { ble.stopSuniuScan(); selected = nil }

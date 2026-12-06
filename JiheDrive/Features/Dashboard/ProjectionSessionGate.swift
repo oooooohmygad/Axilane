@@ -3,7 +3,7 @@ import Foundation
 /// Shared session contract for future CarPlay and native dashboard transport integration.
 /// A stale release can never unlock a newer session. No implicit preemption.
 final class ProjectionSessionGate {
-    enum Owner: String { case carPlay, nativeDashboard }
+    enum Owner: String { case carPlay, nativeDashboard, controllerDiagnostic }
     struct Lease: Equatable {
         let owner: Owner
         fileprivate let id: UUID

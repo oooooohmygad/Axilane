@@ -327,7 +327,8 @@
       "reason": "shared BLE transport ownership and device matching pending; original speed/light devices unchanged",
       "match": "name matches upstream Suniu and not lamp catalog; advertised primary FF00 only; FF01 notify, FF02 writeWithoutResponse; no fallback probing",
       "lifecycle": "12s scan, 10s connect/subscription, stale watchdog, stop on leaving active instrument/CarPlay, retain reservation until disconnect",
-      "power_arbitration": "pending actual polarity and connection validation; raw controller readings shown separately"
+      "power_arbitration": "pending actual polarity and connection validation; raw controller readings shown separately",
+      "projection_gate": "exclusive controllerDiagnostic lease during physical connection, release after terminal callback or powered-off/unauthorized/unsupported; no native or CarPlay casting while diagnostic reserved"
     }
   },
   "design_policy": {
