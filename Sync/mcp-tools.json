@@ -1,6 +1,6 @@
 {
   "contract_version": "1.0.0",
-  "transport": "pending",
+  "transport": "stdio",
   "tools": [
     {
       "name": "check_upstream",
@@ -571,5 +571,6 @@
         "additionalProperties": false
       }
     }
-  ]
+  ],
+  "server_version": "0.2.0"
 }
