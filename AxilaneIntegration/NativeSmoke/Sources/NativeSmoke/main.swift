@@ -313,7 +313,8 @@ if case .ready(let hud) = matcher.update(fix: hudFix, now: sampleTime, uptime: 1
     precondition(hud.destinationName == "测试目的地" && hud.simpleMode)
     var hudSnapshot = stationary
     hudSnapshot.navigation = hud
-    precondition(renderer.renderPixelBuffer(snapshot: hudSnapshot, theme: .cyberSport, screenProfile: .zeehoSixTwoInch) != nil)
+    let hudRenderer = DashboardRenderer()
+    precondition(hudRenderer.renderPixelBuffer(snapshot: hudSnapshot, theme: .cyberSport, screenProfile: .zeehoSixTwoInch) != nil)
 } else { fatalError("Fresh on-route fix rejected") }
 if case .waiting = matcher.update(fix: hudFix, now: sampleTime.addingTimeInterval(4), uptime: 104) {} else { fatalError("Stale navigation fix accepted") }
 if case .waiting = matcher.update(fix: nil, now: sampleTime, uptime: 105) {} else { fatalError("Missing navigation fix accepted") }

@@ -111,8 +111,9 @@ struct NativeDashboardPreview: View {
                         continue
                     }
                 }
+                let renderedFix = navigation ? gps.navigationFix : nil
                 if let matcher {
-                    switch matcher.update(fix: gps.navigationFix, now: Date(), uptime: ProcessInfo.processInfo.systemUptime) {
+                    switch matcher.update(fix: renderedFix, now: Date(), uptime: ProcessInfo.processInfo.systemUptime) {
                     case .waiting:
                         navStatus = "定位或航向无效 · 导航指引暂停"
                         frame = nil; renderedKey = nil
@@ -129,7 +130,7 @@ struct NativeDashboardPreview: View {
                 let image = await worker.render(theme: requested.theme, model: requested.model,
                                                 guides: requested.guides, liveSnapshot: live, maxScaleKmh: requested.maxScaleKmh)
                 guard !Task.isCancelled else { return }
-                if navigation && (selectedRoute.revision != requested.routeRevision || gps.navigationFix?.valid(at: Date()) != true) {
+                if navigation && (selectedRoute.revision != requested.routeRevision || renderedFix?.valid(at: Date()) != true || gps.navigationFix?.valid(at: Date()) != true || gps.navigationFix?.reading.observedAt != renderedFix?.reading.observedAt) {
                     frame = nil; renderedKey = nil; continue
                 }
                 if requested.mode == .gps && gps.reading?.speed(at: Date()) == nil {

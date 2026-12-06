@@ -108,11 +108,11 @@ struct NativeThemeGallery: View {
     private func hero(_ theme: DashboardTheme) -> some View {
         VStack(alignment: .leading, spacing: 9) {
             ZStack {
-                if NativeThemeSelection.canRender(theme, model: store.model), !fullScreen {
+                if NativeThemeSelection.canRender(theme, model: store.model), !fullScreen, !showingNavigation, !info {
                     NativeDashboardPreview(model: store.model, theme: theme, guides: store.guides,
                         displayMode: previewMode, compact: true, maxScaleKmh: store.maxScaleKmh)
                 } else {
-                    Text("主题资源待核查或当前仪表不兼容")
+                    Text(showingNavigation || info || fullScreen ? "预览已暂停" : "主题资源待核查或当前仪表不兼容")
                         .font(.caption).foregroundStyle(.white.opacity(0.8))
                         .frame(maxWidth: .infinity)
                 }
