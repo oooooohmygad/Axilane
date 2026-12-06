@@ -4,7 +4,7 @@ import NinebotDashCore
 
 /// An offline-testable read-only protocol boundary. No CBCentralManager, scan,
 /// connect, device writes, parameter writes, or auto-connect in this layer.
-/// A future single-owner BLE transport must check permits() at dispatch too.
+/// The single-owner BLE transport checks permits() at dispatch too.
 enum DashboardSuniuReadPolicy {
     private static let allowed: Set<Data> = [
         SuniuBLEConstants.cmdConnect, SuniuBLEConstants.cmdFaults,
@@ -29,7 +29,7 @@ struct DashboardControllerReading: Equatable {
     }
 }
 
-/// One serial owner per future explicitly selected controller connection.
+/// One serial owner per explicitly selected controller connection.
 /// Uses pinned upstream parser and polling planner, not reimplemented framing.
 final class DashboardSuniuReadSession {
     private let driver = SuniuControllerDriver()

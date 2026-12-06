@@ -1,6 +1,9 @@
 import Foundation
 import CoreBluetooth
 import UIKit
+#if canImport(NinebotDashCore)
+import NinebotDashCore
+#endif
 
 /// 单条待下发写入（可分片）：串行队列的队列项
 private final class PendingWrite {
@@ -170,6 +173,31 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     }() {
         didSet { UserDefaults.standard.set(bmsChannel.rawValue, forKey: "device.bms.channel") }
     }
+
+    #if canImport(NinebotDashCore)
+    // A separate logical slot, sharing this exact central and delegate. Not a DeviceKind:
+    // no device-page card, saved connection, generic write or automatic reconnect.
+    struct SuniuCandidate: Identifiable {
+        let id: UUID
+        let name: String
+        let rssi: Int
+        let observedAt: Date
+    }
+    @Published private(set) var suniuCandidates: [SuniuCandidate] = []
+    @Published private(set) var suniuStatus = "未连接"
+    @Published private(set) var suniuScanning = false
+    @Published private(set) var suniuBusy = false
+    @Published private(set) var suniuReading: DashboardControllerReading?
+    private var suniuPeripheral: CBPeripheral?
+    private var suniuNotify: CBCharacteristic?
+    private var suniuWrite: CBCharacteristic?
+    private var suniuTask: Task<Void, Never>?
+    private var suniuScanTimeout: DispatchWorkItem?
+    private var suniuStopping = false
+    private var suniuStarted = false
+    private var suniuGeneration = UUID()
+    private let suniuProtocol = DashboardSuniuReadSession()
+    #endif
 
     private var central: CBCentralManager!
     private var cbPeripherals: [UUID: CBPeripheral] = [:]
@@ -564,6 +592,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     }
 
     func stopScan() {
+        #if canImport(NinebotDashCore)
+        stopSuniuScan()
+        #endif
         if central?.state == .poweredOn { central?.stopScan() }
         isScanning = false
         scanTimeout?.cancel()
@@ -587,6 +618,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     private func connectCore(_ device: BLEDevice, enableReconnect: Bool) async throws {
         ensureCentral()
         guard central.state == .poweredOn else { throw DeviceBLEError.bluetoothOff }
+        #if canImport(NinebotDashCore)
+        guard suniuPeripheral?.identifier != device.id else { throw DeviceBLEError.cancelled }
+        #endif
 
         // 同类已连同一台 → 直接返回
         if let existing = sessionByKind[device.kind],
@@ -668,6 +702,9 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     /// 兼容：断「任意一台」→ 断全部（旧详情页按钮）；优先用 disconnect(kind:)
     func disconnect() {
+        #if canImport(NinebotDashCore)
+        stopSuniu()
+        #endif
         let kinds = Array(sessionByKind.keys)
         for kind in kinds { disconnect(kind) }
     }
@@ -679,6 +716,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
     }
 
     func disconnectAndClearAll() {
+        #if canImport(NinebotDashCore)
+        stopSuniuScan()
+        stopSuniu()
+        suniuCandidates = []
+        #endif
         let sessions = Array(sessionByKind.values)
         for session in sessions {
             disconnectSession(session, keepArchive: false, announce: false)
@@ -1068,6 +1110,10 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         powerState = central.state
         if central.state != .poweredOn {
+            #if canImport(NinebotDashCore)
+            stopSuniuScan()
+            stopSuniu(reason: "蓝牙不可用")
+            #endif
             setLastError(DeviceBLEError.bluetoothOff.localizedDescription)
             stopScan()
         }
@@ -1089,6 +1135,13 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         } else {
             mfrData = advertisementData[CBAdvertisementDataManufacturerDataKey] as? Data
         }
+        #if canImport(NinebotDashCore)
+        if suniuScanning {
+            collectSuniu(peripheral, name: name, services: services, rssi: RSSI.intValue)
+            return
+        }
+        if suniuPeripheral?.identifier == peripheral.identifier { return }
+        #endif
         // 白名单外设备静默丢弃会让人误以为「扫描不到/被信号挡了」：
         // 有广播名且不是手机手表类杂设备的，落蓝牙日志 + 进「其他蓝牙设备」区展示。
         // 设备改过名时，用户能在这里直接看到真实广播名。
@@ -1133,6 +1186,13 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
     }
 
     func centralManager(_ central: CBCentralManager, didConnect peripheral: CBPeripheral) {
+        #if canImport(NinebotDashCore)
+        if ownsSuniu(peripheral) {
+            if !suniuStopping { peripheral.discoverServices([CBUUID(string: SuniuBLEConstants.primaryServiceUUID)]) }
+            else { central.cancelPeripheralConnection(peripheral) }
+            return
+        }
+        #endif
         guard let session = session(for: peripheral) else { return }
         session.connectionState = .discovering
         session.characteristics = [:]
@@ -1146,6 +1206,9 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         didFailToConnect peripheral: CBPeripheral,
         error: Error?
     ) {
+        #if canImport(NinebotDashCore)
+        if ownsSuniu(peripheral) { finishSuniu("连接失败"); return }
+        #endif
         guard let session = session(for: peripheral) else { return }
         failConnect(session, error ?? DeviceBLEError.notConnected)
     }
@@ -1155,6 +1218,9 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         didDisconnectPeripheral peripheral: CBPeripheral,
         error: Error?
     ) {
+        #if canImport(NinebotDashCore)
+        if ownsSuniu(peripheral) { finishSuniu(suniuStopping ? suniuStatus : "控制器已断开"); return }
+        #endif
         guard let session = session(for: peripheral) else { return }
         let wasConnected = session.connectionState == .connected
         session.connectionState = .disconnected
@@ -1175,6 +1241,9 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
 
 extension DeviceBLEManager: CBPeripheralDelegate {
     func peripheral(_ peripheral: CBPeripheral, didDiscoverServices error: Error?) {
+        #if canImport(NinebotDashCore)
+        if ownsSuniu(peripheral) { discoverSuniuServices(peripheral, error: error); return }
+        #endif
         guard let session = session(for: peripheral) else { return }
         if let error {
             failConnect(session, error)
@@ -1196,6 +1265,9 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         didDiscoverCharacteristicsFor service: CBService,
         error: Error?
     ) {
+        #if canImport(NinebotDashCore)
+        if ownsSuniu(peripheral) { discoverSuniuCharacteristics(peripheral, service: service, error: error); return }
+        #endif
         guard let session = session(for: peripheral) else { return }
         if let error {
             failConnect(session, error)
@@ -1213,6 +1285,9 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         didUpdateNotificationStateFor characteristic: CBCharacteristic,
         error: Error?
     ) {
+        #if canImport(NinebotDashCore)
+        if ownsSuniu(peripheral) { readySuniu(characteristic, error: error); return }
+        #endif
         guard let session = session(for: peripheral) else { return }
         guard let active = session.activeNotify, characteristic.uuid == active.uuid else { return }
         session.notifyTimeout?.cancel()
@@ -1244,6 +1319,14 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         didUpdateValueFor characteristic: CBCharacteristic,
         error: Error?
     ) {
+        #if canImport(NinebotDashCore)
+        if ownsSuniu(peripheral) {
+            if !suniuStopping, suniuStarted, error == nil, characteristic === suniuNotify, let data = characteristic.value {
+                suniuProtocol.ingest(data, now: Date(), uptime: ProcessInfo.processInfo.systemUptime)
+            }
+            return
+        }
+        #endif
         if let error {
             log("通知错误：\(error.localizedDescription)")
             return
@@ -1272,3 +1355,174 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         advanceWrite(session, item, error: error)
     }
 }
+
+#if canImport(NinebotDashCore)
+// All methods are called on the main queue (SwiftUI actions, central delegate,
+// or the single foreground task). Deliberately support only FF00/FF01/FF02
+// for the first bench integration; never probe unknown services or peripherals.
+extension DeviceBLEManager {
+    private func ownsSuniu(_ peripheral: CBPeripheral) -> Bool {
+        suniuPeripheral === peripheral
+    }
+
+    func startSuniuScan() {
+        guard !suniuBusy, !suniuScanning, !isScanning,
+              UIApplication.shared.applicationState == .active else { return }
+        ensureCentral()
+        guard central.state == .poweredOn else { suniuStatus = "蓝牙尚未就绪，请重试"; return }
+        suniuCandidates = []
+        suniuScanning = true
+        suniuStatus = "扫描速牛控制器"
+        central.scanForPeripherals(withServices: [CBUUID(string: SuniuBLEConstants.primaryServiceUUID)], options: nil)
+        let timeout = DispatchWorkItem { [weak self] in self?.stopSuniuScan() }
+        suniuScanTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 12, execute: timeout)
+    }
+
+    func stopSuniuScan() {
+        guard suniuScanning else { return }
+        suniuScanning = false
+        suniuScanTimeout?.cancel(); suniuScanTimeout = nil
+        if central?.state == .poweredOn { central.stopScan() }
+        suniuStatus = suniuCandidates.isEmpty ? "未发现匹配控制器" : "请选择控制器"
+    }
+
+    private func collectSuniu(_ peripheral: CBPeripheral, name: String, services: [CBUUID]?, rssi: Int) {
+        guard SuniuControllerDriver.looksLikeSuniuBrand(deviceName: name),
+              LampCatalog.match(for: name) == nil,
+              services?.contains(where: { Self.shortUUIDKey($0) == "FF00" }) == true,
+              sessionsByID[peripheral.identifier] == nil,
+              peripheral.state == .disconnected else { return }
+        let item = SuniuCandidate(id: peripheral.identifier, name: name, rssi: rssi, observedAt: Date())
+        cbPeripherals[item.id] = peripheral
+        if let index = suniuCandidates.firstIndex(where: { $0.id == item.id }) { suniuCandidates[index] = item }
+        else if suniuCandidates.count < 30 { suniuCandidates.append(item) }
+    }
+
+    func connectSuniu(_ id: UUID) {
+        guard !suniuBusy, suniuPeripheral == nil, !isScanning,
+              UIApplication.shared.applicationState == .active, central?.state == .poweredOn,
+              let candidate = suniuCandidates.first(where: { $0.id == id }),
+              (0...30).contains(Date().timeIntervalSince(candidate.observedAt)),
+              sessionsByID[id] == nil, let peripheral = cbPeripherals[id],
+              peripheral.state == .disconnected else { suniuStatus = "设备不可用，请重新扫描"; return }
+        stopSuniuScan()
+        suniuPeripheral = peripheral
+        suniuBusy = true
+        suniuStopping = false
+        suniuStarted = false
+        suniuGeneration = UUID()
+        let token = suniuGeneration
+        suniuStatus = "连接及发现服务"
+        peripheral.delegate = self
+        central.connect(peripheral, options: nil)
+        suniuTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: 10_000_000_000)
+            guard !Task.isCancelled, let self, self.suniuGeneration == token, !self.suniuStarted else { return }
+            self.stopSuniu(reason: "连接或订阅超时")
+        }
+    }
+
+    func stopSuniu(reason: String = "已断开") {
+        stopSuniuScan()
+        guard let peripheral = suniuPeripheral else { return }
+        guard !suniuStopping else { return }
+        suniuStopping = true
+        suniuGeneration = UUID()
+        suniuTask?.cancel(); suniuTask = nil
+        suniuProtocol.stop()
+        suniuReading = nil
+        suniuStatus = reason
+        // Hold the reservation until CoreBluetooth acknowledges disconnect.
+        if peripheral.state == .disconnected { finishSuniu(reason) }
+        else { central?.cancelPeripheralConnection(peripheral) }
+    }
+
+    private func finishSuniu(_ reason: String) {
+        suniuGeneration = UUID()
+        suniuTask?.cancel(); suniuTask = nil
+        suniuProtocol.stop()
+        suniuPeripheral = nil; suniuNotify = nil; suniuWrite = nil
+        suniuReading = nil; suniuStarted = false; suniuStopping = false
+        suniuBusy = false; suniuStatus = reason
+    }
+
+    private func discoverSuniuServices(_ peripheral: CBPeripheral, error: Error?) {
+        guard !suniuStopping else { return }
+        guard error == nil, let service = peripheral.services?.first(where: { Self.shortUUIDKey($0.uuid) == "FF00" }) else {
+            stopSuniu(reason: "控制器服务不匹配"); return
+        }
+        peripheral.discoverCharacteristics([CBUUID(string: "FF01"), CBUUID(string: "FF02")], for: service)
+    }
+
+    private func discoverSuniuCharacteristics(_ peripheral: CBPeripheral, service: CBService, error: Error?) {
+        guard !suniuStopping else { return }
+        guard error == nil, Self.shortUUIDKey(service.uuid) == "FF00",
+              let notify = service.characteristics?.first(where: {
+                  Self.shortUUIDKey($0.uuid) == "FF01" && ($0.properties.contains(.notify) || $0.properties.contains(.indicate))
+              }),
+              let write = service.characteristics?.first(where: {
+                  Self.shortUUIDKey($0.uuid) == "FF02" && $0.properties.contains(.writeWithoutResponse)
+              }) else { stopSuniu(reason: "控制器特征不匹配（仅支持 FF00 标准通道）"); return }
+        suniuNotify = notify; suniuWrite = write
+        peripheral.setNotifyValue(true, for: notify)
+    }
+
+    private func readySuniu(_ characteristic: CBCharacteristic, error: Error?) {
+        guard !suniuStopping, !suniuStarted, characteristic === suniuNotify else { return }
+        guard error == nil, characteristic.isNotifying,
+              let initial = suniuProtocol.start(at: ProcessInfo.processInfo.systemUptime) else {
+            stopSuniu(reason: "订阅或只读协议初始化失败"); return
+        }
+        suniuStarted = true
+        suniuTask?.cancel()
+        suniuStatus = "已连接，等待实时帧"
+        let token = suniuGeneration
+        suniuTask = Task { @MainActor [weak self] in
+            guard let self else { return }
+            let started = ProcessInfo.processInfo.systemUptime
+            var lastValid = started
+            var lastPublish = 0.0
+            var frames = initial
+            while !Task.isCancelled, self.suniuGeneration == token, !self.suniuStopping {
+                guard UIApplication.shared.applicationState == .active else { self.stopSuniu(reason: "离开前台"); return }
+                for frame in frames {
+                    guard !Task.isCancelled, self.suniuGeneration == token else { return }
+                    guard let peripheral = self.suniuPeripheral, let write = self.suniuWrite,
+                          peripheral.state == .connected,
+                          DashboardSuniuReadPolicy.permits(frame.data) else { self.stopSuniu(reason: "只读发送校验失败"); return }
+                    if !peripheral.canSendWriteWithoutResponse { break } // no queue or backlog
+                    guard frame.data.count <= peripheral.maximumWriteValueLength(for: .withoutResponse),
+                          self.suniuProtocol.noteDispatched(frame.data, uptime: ProcessInfo.processInfo.systemUptime) else {
+                        self.stopSuniu(reason: "只读发送校验失败"); return
+                    }
+                    peripheral.writeValue(frame.data, for: write, type: .withoutResponse)
+                    if frame.delayAfterMs > 0 { try? await Task.sleep(nanoseconds: UInt64(frame.delayAfterMs) * 1_000_000) }
+                }
+                guard !Task.isCancelled, self.suniuGeneration == token else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                let reading = self.suniuProtocol.current(now: Date(), uptime: now)
+                if reading != nil { lastValid = now }
+                if now - lastPublish >= 0.25 {
+                    self.suniuReading = reading
+                    self.suniuStatus = reading == nil ? "等待新鲜实时帧" : "速牛控制器 · 只读遥测"
+                    lastPublish = now
+                }
+                if now - lastValid > 5 { self.stopSuniu(reason: "实时数据超时"); return }
+                try? await Task.sleep(nanoseconds: 20_000_000)
+                guard !Task.isCancelled, self.suniuGeneration == token else { return }
+                guard let next = self.suniuProtocol.next(at: ProcessInfo.processInfo.systemUptime) else {
+                    self.stopSuniu(reason: "只读轮询校验失败"); return
+                }
+                frames = next
+            }
+        }
+    }
+
+    func currentSuniuReading(now: Date = Date()) -> DashboardControllerReading? {
+        guard suniuStarted, !suniuStopping, suniuPeripheral?.state == .connected,
+              UIApplication.shared.applicationState == .active else { return nil }
+        return suniuProtocol.current(now: now, uptime: ProcessInfo.processInfo.systemUptime)
+    }
+}
+#endif

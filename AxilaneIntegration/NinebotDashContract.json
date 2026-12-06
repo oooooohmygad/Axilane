@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "suniu_readonly_protocol_boundary_and_pack_power_preview_written",
+  "status": "shared_central_suniu_stationary_readonly_connection_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -318,13 +318,16 @@
       "validation": "new offline tests and iOS compile pending"
     },
     "external_controller": {
-      "scope": "offline protocol adapter only",
+      "scope": "explicit foreground stationary bench connection and diagnostic display",
       "driver": "pinned SuniuControllerDriver",
       "outbound": "four exact upstream read-only queries; whole batch rejected on unexpected frame",
       "freshness": "same realtime frame, <=3s wall/monotonic; non-realtime frames never refresh",
-      "connection": false,
+      "connection": "same DeviceBLEManager CBCentralManager, isolated logical slot, no new DeviceKind, no auto reconnect",
       "hardware_verified": false,
-      "reason": "shared BLE transport ownership and device matching pending; original speed/light devices unchanged"
+      "reason": "shared BLE transport ownership and device matching pending; original speed/light devices unchanged",
+      "match": "name matches upstream Suniu and not lamp catalog; advertised primary FF00 only; FF01 notify, FF02 writeWithoutResponse; no fallback probing",
+      "lifecycle": "12s scan, 10s connect/subscription, stale watchdog, stop on leaving active instrument/CarPlay, retain reservation until disconnect",
+      "power_arbitration": "pending actual polarity and connection validation; raw controller readings shown separately"
     }
   },
   "design_policy": {

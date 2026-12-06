@@ -41,7 +41,7 @@ struct NativeDashboardSettings: View {
                             pending("九号车辆蓝牙", "待接入车辆 BLE 配对及凭证", "antenna.radiowaves.left.and.right")
                             pending("连接车辆蓝牙时打开 App", "待接入快捷指令配置", "bolt.circle.fill")
                         }
-                        pending("外接控制器", "待接入控制器连接与配置", "cpu")
+                        DashboardSuniuReferenceRow()
                     }
                     group("仪表与投屏") {
                         DashboardReferenceRow(title: "仪表尺寸", subtitle: store.model.resolutionText + " · " + store.model.pickerSubtitle, symbol: "display", accent: .lavender) {

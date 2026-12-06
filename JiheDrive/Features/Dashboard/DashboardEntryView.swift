@@ -18,9 +18,9 @@ struct DashboardEntryView: View {
     @State private var logExpanded = false
     #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
     @StateObject private var bench = NativeBenchProjectionController()
-    @Environment(\.activeMainTab) private var activeTab
     #endif
     #if canImport(NinebotDashCore)
+    @Environment(\.activeMainTab) private var activeTab
     @Environment(\.scenePhase) private var scenePhase
     #endif
     #if canImport(NinebotDashCore)
@@ -62,7 +62,13 @@ struct DashboardEntryView: View {
         .background(BentoTokens.canvas)
         #if canImport(NinebotDashCore)
         .sheet(isPresented: $showingSettings) { NativeDashboardSettings(store: themeStore) }
-        .onChange(of: scenePhase) { _, value in if value == .background { DashboardSelectedRoute.shared.clear() } }
+        .onChange(of: scenePhase) { _, value in
+            if value != .active { DeviceBLEManager.shared.stopSuniuScan(); DeviceBLEManager.shared.stopSuniu(reason: "离开前台") }
+            if value == .background { DashboardSelectedRoute.shared.clear() }
+        }
+        .onChange(of: activeTab) { _, value in if value != .mirror { DeviceBLEManager.shared.stopSuniuScan(); DeviceBLEManager.shared.stopSuniu(reason: "离开仪表") } }
+        .onChange(of: showingCarPlay) { _, value in if value { DeviceBLEManager.shared.stopSuniu(reason: "进入 CarPlay") } }
+        .onDisappear { DeviceBLEManager.shared.stopSuniu(reason: "离开仪表") }
         .confirmationDialog("清零 App 行程统计？", isPresented: $confirmTripReset, titleVisibility: .visible) {
             Button("清零本机行程", role: .destructive) { tripStore.reset() }
             Button("取消", role: .cancel) {}
@@ -228,10 +234,16 @@ struct DashboardEntryView: View {
             }
             #endif
             DashboardRowDivider()
-            DashboardReferenceRow(title: "外接控制器", subtitle: "速牛控制器 · 待接入", symbol: "cpu", accent: .lavender) {
-                Text("连接").font(.caption.weight(.semibold)).padding(8)
-                    .background(BentoTokens.elevated, in: Capsule()).foregroundStyle(BentoTokens.secondary)
+            #if canImport(NinebotDashCore)
+            DashboardSuniuReferenceRow()
+                #if AXILANE_NATIVE_TRANSPORT && DEBUG
+                .disabled(bench.phase != .idle)
+                #endif
+            #else
+            DashboardReferenceRow(title: "外接控制器", subtitle: "原生引擎未启用", symbol: "cpu", accent: .lavender) {
+                Text("不可用").font(.caption2).foregroundStyle(BentoTokens.secondary)
             }
+            #endif
             DashboardRowDivider()
             DashboardBatteryReferenceRow()
         }
