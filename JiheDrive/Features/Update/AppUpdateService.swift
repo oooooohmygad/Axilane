@@ -167,6 +167,8 @@ final class AppUpdateService: ObservableObject {
 
     // MARK: 配置
 
+    // Staging product: never check/download the original author's IPA as an Axilane update.
+    private static let productUpdatesEnabled = false
     private static let githubRepo = "SerendipityBro/jihe-drive-releases"
 
     /// 默认更新源：GitHub 下载仓库的 API 根（公开仓库匿名可读）
@@ -198,6 +200,7 @@ final class AppUpdateService: ObservableObject {
     /// 按选定源组成端点尝试序列；auto = GitHub 优先、失败换 Gitee。
     /// GitHub 端点走 serverBaseURL（默认官方地址，长按更新页可自定义 API 根）。
     private static var endpoints: [UpdateEndpoint] {
+        guard productUpdatesEnabled else { return [] }
         switch updateSource {
         case .github:
             return [UpdateEndpoint(label: "GitHub", apiBase: serverBaseURL)]
@@ -242,6 +245,7 @@ final class AppUpdateService: ObservableObject {
 
     /// 启动自动检查：受 24h 节奏 + 忽略版本约束，发现新版弹全局更新页
     func autoCheckIfNeeded() async {
+        guard Self.productUpdatesEnabled else { return }
         guard policy.shouldAutoCheck() else { return }
         await performCheck(manual: false)
     }
@@ -254,6 +258,7 @@ final class AppUpdateService: ObservableObject {
     /// 「我的」页入口卡出现时的自动检查：5 分钟节流；
     /// 只在空闲/已最新/失败状态触发，发现新版本与下载中不打断。
     func cardAutoCheckIfNeeded() async {
+        guard Self.productUpdatesEnabled else { return }
         switch phase {
         case .idle, .upToDate, .failed:
             let now = Date().timeIntervalSince1970
@@ -266,6 +271,12 @@ final class AppUpdateService: ObservableObject {
     }
 
     private func performCheck(manual: Bool) async {
+        guard Self.productUpdatesEnabled else {
+            currentManifest = nil
+            offerSheet = false
+            phase = .failed("Axilane 独立更新源尚未配置")
+            return
+        }
         // 下载中不打断；已知新版时手动检查改为重新校验清单
         if case .downloading = phase { return }
         phase = .checking
@@ -430,6 +441,10 @@ final class AppUpdateService: ObservableObject {
     }
 
     func startDownload() {
+        guard Self.productUpdatesEnabled else {
+            phase = .failed("Axilane 独立更新源尚未配置")
+            return
+        }
         guard case .available(let manifest) = phase, downloadTask == nil else { return }
         pendingManifest = manifest
         phase = .downloading(progress: 0, received: 0, total: manifest.size)

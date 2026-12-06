@@ -15,6 +15,7 @@ struct JiheDriveApp: App {
     var body: some Scene {
         WindowGroup {
             RootView()
+                .background(BrandLaunchProbe().frame(width: 0, height: 0))
         }
     }
 }

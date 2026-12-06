@@ -101,7 +101,7 @@ targets:
     info:
       path: JiheDriveWidget/Info.plist
       properties:
-        CFBundleDisplayName: Ride智行
+        CFBundleDisplayName: Axilane
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
