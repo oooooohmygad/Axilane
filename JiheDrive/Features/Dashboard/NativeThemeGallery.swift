@@ -7,6 +7,8 @@ import NinebotDashCore
 struct NativeThemeGallery: View {
     private enum DataMode: String, CaseIterable { case power = "实车功率", gps = "手机测速", navigation = "高德导航" }
     @ObservedObject var store: NativeThemeStore
+    @ObservedObject private var selectedRoute = DashboardSelectedRoute.shared
+    @State private var showingNavigation = false
     @State private var category: NativeThemeSelection.Category = .all
     @State private var style: ThemeStyleTag?
     @State private var inspected: DashboardTheme?
@@ -24,7 +26,7 @@ struct NativeThemeGallery: View {
         return visible.first
     }
     private var previewMode: NativeDashboardPreview.Mode {
-        simulated ? .demo : mode == .gps ? .gps : .still
+        simulated ? .demo : mode == .gps ? .gps : mode == .navigation ? .navigation : .still
     }
 
     var body: some View {
@@ -90,6 +92,7 @@ struct NativeThemeGallery: View {
                 }
             }
         }
+        .sheet(isPresented: $showingNavigation) { DashboardNavigationSheet() }
         .onAppear { inspected = store.activeTheme }
     }
 
@@ -98,7 +101,7 @@ struct NativeThemeGallery: View {
         switch mode {
         case .power: return "实车功率待校准 · 当前静态预览"
         case .gps: return "手机 GPS / IMU · 非车机测速"
-        case .navigation: return "高德导航待接入 · 当前静态预览"
+        case .navigation: return selectedRoute.route == nil ? "点击高德导航选择路线" : "高德导航 · 手机实时匹配预览 · 非正式导航"
         }
     }
 
@@ -164,7 +167,10 @@ struct NativeThemeGallery: View {
             HStack(spacing: 6) {
                 HStack(spacing: 2) {
                     ForEach(DataMode.allCases, id: \.self) { value in
-                        Button { mode = value } label: {
+                        Button {
+                            mode = value
+                            if value == .navigation { simulated = false; if selectedRoute.route == nil { showingNavigation = true } }
+                        } label: {
                             Text(value.rawValue).font(.caption2.weight(.medium)).lineLimit(1)
                                 .minimumScaleFactor(0.75).frame(maxWidth: .infinity, minHeight: 34)
                                 .foregroundStyle(mode == value ? BentoTokens.coloredInk : BentoTokens.text)
@@ -177,6 +183,8 @@ struct NativeThemeGallery: View {
                 }.pickerStyle(.menu).font(.caption2).tint(BentoTokens.text)
             }
             Text(modeDescription).font(.caption2).foregroundStyle(BentoTokens.secondary)
+                .onTapGesture { if mode == .navigation && !simulated { showingNavigation = true } }
+                .accessibilityAddTraits(mode == .navigation ? .isButton : [])
         }.padding(10).background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: BentoTokens.cardRadius))
     }
 

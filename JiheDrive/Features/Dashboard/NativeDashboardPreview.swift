@@ -26,7 +26,7 @@ private actor NativePreviewRenderer {
 /// Shared native preview. No transport, no live vehicle speed, no fake image fallback.
 @MainActor
 struct NativeDashboardPreview: View {
-    enum Mode: String, CaseIterable { case demo = "模拟骑行", gps = "手机测速", still = "静态预览" }
+    enum Mode: String, CaseIterable { case demo = "模拟骑行", gps = "手机测速", still = "静态预览", navigation = "高德导航" }
     let model: NinebotDashboardModel
     let theme: DashboardTheme
     let guides: Bool
@@ -36,6 +36,8 @@ struct NativeDashboardPreview: View {
     var maxScaleKmh: Double = 80
     @State private var mode: Mode = .demo
     @StateObject private var gps = DashboardGPSProvider()
+    @ObservedObject private var selectedRoute = DashboardSelectedRoute.shared
+    @State private var navStatus = "请先选择路线"
     @State private var batteryLabel = "暂无有效设备数据"
     @State private var frame: CGImage?
     @State private var renderedKey: PreviewKey?
@@ -45,7 +47,8 @@ struct NativeDashboardPreview: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private var key: PreviewKey { PreviewKey(model: model, theme: theme, guides: guides,
-                                              tab: tab, foreground: scenePhase == .active, mode: displayMode ?? mode, maxScaleKmh: maxScaleKmh) }
+                                              tab: tab, foreground: scenePhase == .active, mode: displayMode ?? mode, maxScaleKmh: maxScaleKmh,
+                                              routeRevision: (displayMode ?? mode) == .navigation ? selectedRoute.revision : nil) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -58,9 +61,9 @@ struct NativeDashboardPreview: View {
                 Image(decorative: frame, scale: 1)
                     .resizable().aspectRatio(contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .accessibilityLabel(key.mode == .gps ? "手机 GPS 仪表画面" : "主题预览画面")
+                    .accessibilityLabel(key.mode == .navigation ? "手机导航仪表预览" : key.mode == .gps ? "手机 GPS 仪表画面" : "主题预览画面")
             } else {
-                Text(renderError ? "原生渲染失败" : key.mode == .gps ? gps.status + " · 等待新鲜速度" : "正在准备原生预览")
+                Text(renderError ? "原生渲染失败" : key.mode == .navigation ? navStatus : key.mode == .gps ? gps.status + " · 等待新鲜速度" : "正在准备原生预览")
                     .font(.footnote)
                     .frame(maxWidth: .infinity, minHeight: 100)
             }
@@ -80,16 +83,27 @@ struct NativeDashboardPreview: View {
             renderedKey = nil
             renderError = false
             guard requested.tab == .mirror, requested.foreground else { return }
-            let session = requested.mode == .gps ? gps.start(trackTrip: true) : nil
+            let navigation = requested.mode == .navigation
+            var matcher: DashboardNavigationHUD?
+            if navigation {
+                guard requested.theme.capabilities.supportsNavigation else {
+                    navStatus = "当前主题不支持导航"; return
+                }
+                guard let route = selectedRoute.route else { navStatus = "请先选择路线"; return }
+                matcher = DashboardNavigationHUD(route: route, uptime: ProcessInfo.processInfo.systemUptime)
+                navStatus = "等待有效定位及航向"
+            }
+            let session = requested.mode == .gps || navigation ? gps.start(trackTrip: !navigation, captureNavigation: navigation) : nil
             defer { if let session { gps.stop(session) } }
             while !Task.isCancelled {
                 var live: TelemetrySnapshot?
                 if requested.mode == .still { live = TelemetrySnapshot(isSimulated: true) }
-                if requested.mode == .gps {
+                if requested.mode == .gps || navigation {
                     let battery = DashboardTelemetryAdapter.battery()
                     batteryLabel = battery.map { "真实电池来源：\($0.source.rawValue)" } ?? "暂无有效设备数据"
                     live = NativeLiveSnapshot.make(gps: gps.reading, battery: battery, estimate: gps.estimate(), trip: DashboardTripStore.shared.statistics)
                     guard live != nil else {
+                        if navigation { navStatus = gps.status + " · 导航指引暂停" }
                         frame = nil
                         renderedKey = nil
                         renderError = false
@@ -97,9 +111,27 @@ struct NativeDashboardPreview: View {
                         continue
                     }
                 }
+                if let matcher {
+                    switch matcher.update(fix: gps.navigationFix, now: Date(), uptime: ProcessInfo.processInfo.systemUptime) {
+                    case .waiting:
+                        navStatus = "定位或航向无效 · 导航指引暂停"
+                        frame = nil; renderedKey = nil
+                        try? await Task.sleep(nanoseconds: 200_000_000)
+                        continue
+                    case .rerouteRequired:
+                        navStatus = "已偏航 · 请重新规划路线"
+                        frame = nil; renderedKey = nil
+                        return
+                    case .ready(let hud):
+                        live?.navigation = hud
+                    }
+                }
                 let image = await worker.render(theme: requested.theme, model: requested.model,
                                                 guides: requested.guides, liveSnapshot: live, maxScaleKmh: requested.maxScaleKmh)
                 guard !Task.isCancelled else { return }
+                if navigation && (selectedRoute.revision != requested.routeRevision || gps.navigationFix?.valid(at: Date()) != true) {
+                    frame = nil; renderedKey = nil; continue
+                }
                 if requested.mode == .gps && gps.reading?.speed(at: Date()) == nil {
                     frame = nil; renderedKey = nil; continue
                 }
@@ -120,6 +152,7 @@ struct NativeDashboardPreview: View {
         let foreground: Bool
         let mode: Mode
         let maxScaleKmh: Double
+        let routeRevision: UUID?
     }
 }
 #endif

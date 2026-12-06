@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "amap_route_planning_entry_written",
+  "status": "foreground_native_navigation_hud_preview_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -64,6 +64,15 @@
         "validateKey",
         "searchPlaceText",
         "planRouteOptions"
+      ]
+    },
+    "navigation_engine": {
+      "path": "Sources/NinebotDashCore/Navigation/CyclingNavigationEngine.swift",
+      "blob": "9ecc7abbb8c606247f3815a6e9e8413df8214485",
+      "methods": [
+        "startRoute",
+        "update",
+        "stopNavigation"
       ]
     }
   },
@@ -278,12 +287,14 @@
       "route_options": 3,
       "long_distance_driving_fallback": false,
       "motorcycle": "upstream driving avoidance approximation, disclosed",
-      "live_guidance": false,
-      "hud": false,
+      "live_guidance": "development preview only, not validated road navigation",
+      "hud": "phone-only native supported-theme simple HUD preview, real foreground GPS, no map tiles",
       "hardware_verified": false,
-      "validation": "policy fixtures and combined iOS compile pending; no real key or network validation in CI",
+      "validation": "offline route matching and renderer fixtures plus combined compile pending",
       "bench_gate": "dashboard entry disabled while bench is non-idle",
-      "concurrent_requests": "single flight, discard cancelled generation, clear route results on key replacement"
+      "concurrent_requests": "single flight, discard cancelled generation, clear route results on key replacement",
+      "route_handoff": "explicit user selection, memory-only, clear background/end",
+      "reroute": "manual replan; suppress guidance on reroute request or >50m off-route"
     }
   },
   "design_policy": {

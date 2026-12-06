@@ -19,6 +19,8 @@ struct DashboardEntryView: View {
     #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
     @StateObject private var bench = NativeBenchProjectionController()
     @Environment(\.activeMainTab) private var activeTab
+    #endif
+    #if canImport(NinebotDashCore)
     @Environment(\.scenePhase) private var scenePhase
     #endif
     #if canImport(NinebotDashCore)
@@ -60,6 +62,7 @@ struct DashboardEntryView: View {
         .background(BentoTokens.canvas)
         #if canImport(NinebotDashCore)
         .sheet(isPresented: $showingSettings) { NativeDashboardSettings(store: themeStore) }
+        .onChange(of: scenePhase) { _, value in if value == .background { DashboardSelectedRoute.shared.clear() } }
         .confirmationDialog("清零 App 行程统计？", isPresented: $confirmTripReset, titleVisibility: .visible) {
             Button("清零本机行程", role: .destructive) { tripStore.reset() }
             Button("取消", role: .cancel) {}

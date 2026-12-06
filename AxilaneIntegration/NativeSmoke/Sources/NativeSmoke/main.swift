@@ -298,3 +298,26 @@ precondition(!DashboardNavigationPolicy.acceptable(fixtureRoute(fallback: true),
 precondition(!DashboardNavigationPolicy.acceptable(fixtureRoute(fallback: false), mode: .bicycling))
 precondition(!DashboardNavigationPolicy.acceptable(fixtureRoute(fallback: false, distance: .nan), mode: .electrobike))
 print("Navigation origin freshness, accuracy and mode-specific route policy passed; no live requests.")
+
+let wgsStart = NavigationGeoPoint(latitude: 39.99, longitude: 116.48)
+let wgsEnd = NavigationGeoPoint(latitude: 39.991, longitude: 116.48)
+let gcjStart = GeoCoordMath.wgs84ToGcj02(wgsStart)
+let gcjEnd = GeoCoordMath.wgs84ToGcj02(wgsEnd)
+let hudStep = NavigationRouteStep(instruction: "测试直行", roadName: "测试道路", orientation: "",
+    distanceMeters: 110, durationSeconds: 40, maneuver: .straight, rawAction: "", polyline: [gcjStart, gcjEnd])
+let hudRoute = NavigationRoute(travelMode: .electrobike, origin: gcjStart, destination: gcjEnd,
+    destinationName: "测试目的地", totalDistanceMeters: 110, totalDurationSeconds: 40, steps: [hudStep])
+let matcher = DashboardNavigationHUD(route: hudRoute, uptime: 100)
+let hudFix = DashboardNavigationFix(point: wgsStart, reading: gpsSample(speed: 0), course: nil)
+if case .ready(let hud) = matcher.update(fix: hudFix, now: sampleTime, uptime: 100) {
+    precondition(hud.destinationName == "测试目的地" && hud.simpleMode)
+    var hudSnapshot = stationary
+    hudSnapshot.navigation = hud
+    precondition(renderer.renderPixelBuffer(snapshot: hudSnapshot, theme: .cyberSport, screenProfile: .zeehoSixTwoInch) != nil)
+} else { fatalError("Fresh on-route fix rejected") }
+if case .waiting = matcher.update(fix: hudFix, now: sampleTime.addingTimeInterval(4), uptime: 104) {} else { fatalError("Stale navigation fix accepted") }
+if case .waiting = matcher.update(fix: nil, now: sampleTime, uptime: 105) {} else { fatalError("Missing navigation fix accepted") }
+let farMatcher = DashboardNavigationHUD(route: hudRoute, uptime: 100)
+let far = DashboardNavigationFix(point: .init(latitude: 40.01, longitude: 116.48), reading: gpsSample(speed: 0), course: nil)
+if case .rerouteRequired = farMatcher.update(fix: far, now: sampleTime, uptime: 100) {} else { fatalError("Off-route fix accepted") }
+print("Native HUD route matching, stale fix rejection, off-route gate and native render fixtures passed.")

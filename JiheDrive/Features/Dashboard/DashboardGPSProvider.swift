@@ -2,6 +2,7 @@
 import CoreLocation
 import CoreMotion
 import SwiftUI
+import NinebotDashCore
 
 /// Foreground-only, explicit opt-in GPS. Coordinates are neither retained nor uploaded.
 /// Session tokens prevent a cancelled old render task from stopping a newer task.
@@ -14,6 +15,8 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
     private var motionTimer: Timer?
     private var token: UUID?
     private var tracksTrip = false
+    private var capturesNavigation = false
+    private(set) var navigationFix: DashboardNavigationFix?
     @Published private(set) var reading: DashboardGPSReading?
     @Published private(set) var status = "未启用手机测速"
 
@@ -26,7 +29,7 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
         manager.allowsBackgroundLocationUpdates = false
     }
 
-    func start(trackTrip: Bool = false) -> UUID {
+    func start(trackTrip: Bool = false, captureNavigation: Bool = false) -> UUID {
         if let token, tracksTrip { DashboardTripStore.shared.end(token) }
         stopMotion()
         let defaults = UserDefaults.standard
@@ -36,6 +39,8 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
         let id = UUID()
         token = id
         tracksTrip = trackTrip
+        capturesNavigation = captureNavigation
+        navigationFix = nil
         if trackTrip { DashboardTripStore.shared.begin(id) }
         reading = nil
         updateAuthorization()
@@ -46,6 +51,8 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
         guard token == id else { return }
         if tracksTrip { DashboardTripStore.shared.end(id) }
         tracksTrip = false
+        capturesNavigation = false
+        navigationFix = nil
         token = nil
         manager.stopUpdatingLocation()
         stopMotion()
@@ -71,6 +78,7 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
             manager.stopUpdatingLocation()
             stopMotion()
             reading = nil
+            navigationFix = nil
             invalidateTripSample()
             status = "定位权限未开启"
         @unknown default:
@@ -86,6 +94,9 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
             speedMetersPerSecond: latest.speed, horizontalAccuracy: latest.horizontalAccuracy,
             speedAccuracy: latest.speedAccuracy)
         reading = value.speed(at: Date()) == nil ? nil : value
+        navigationFix = capturesNavigation && reading != nil ? DashboardNavigationFix(
+            point: .init(latitude: latest.coordinate.latitude, longitude: latest.coordinate.longitude),
+            reading: value, course: latest.courseAccuracy >= 0 && latest.courseAccuracy <= 45 ? latest.course : nil) : nil
         if let reading {
             fusion.ingestGPS(reading, now: Date(), uptime: ProcessInfo.processInfo.systemUptime,
                              course: latest.course >= 0 ? latest.course : nil, courseAccuracy: latest.courseAccuracy)
@@ -141,6 +152,7 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         guard token != nil else { return }
         reading = nil
+        navigationFix = nil
         invalidateTripSample()
         status = "GPS 暂不可用"
     }

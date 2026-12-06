@@ -6,6 +6,7 @@ import NinebotDashCore
 @MainActor
 struct DashboardNavigationSheet: View {
     @StateObject private var model = DashboardNavigationStore()
+    @ObservedObject private var selectedRoute = DashboardSelectedRoute.shared
     @Environment(\.dismiss) private var dismiss
     @Environment(\.scenePhase) private var scene
     @State private var key = ""
@@ -16,6 +17,14 @@ struct DashboardNavigationSheet: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: BentoTokens.spacing) {
+                    if let route = selectedRoute.route {
+                        DashboardReferenceGroup(title: "当前导航预览") {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text(route.destinationName).font(.subheadline.weight(.medium))
+                                Button("结束导航预览", role: .destructive) { selectedRoute.clear() }
+                            }.frame(maxWidth: .infinity, alignment: .leading).padding(BentoTokens.cardInset)
+                        }
+                    }
                     DashboardReferenceGroup(title: "目的地") {
                         VStack(alignment: .leading, spacing: 10) {
                             TextField("搜索目的地", text: $query).textFieldStyle(.roundedBorder)
@@ -66,7 +75,12 @@ struct DashboardNavigationSheet: View {
                                 ForEach(Array(route.steps.prefix(80).enumerated()), id: \.offset) { _, step in
                                     Text(step.instruction).font(.caption)
                                 }
-                                Text("仅路线规划预览，实时转向、偏航重算与仪表导航尚未启用。").font(.caption)
+                                Button("应用路线到手机预览") {
+                                    selectedRoute.select(route)
+                                    dismiss()
+                                }.buttonStyle(.borderedProminent).tint(BentoTokens.accentFill)
+                                    .foregroundStyle(BentoTokens.coloredInk)
+                                Text("在主题页选择高德导航查看实时定位匹配。仅开发验证，不作为正式骑行导航；偏航需重新规划，不支持车机导航投屏。").font(.caption)
                                     .foregroundStyle(BentoTokens.secondary)
                             }.padding(BentoTokens.cardInset)
                         }
@@ -107,7 +121,7 @@ struct DashboardNavigationSheet: View {
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } } }
         }
         .onChange(of: model.mode) { _, _ in model.clearRoutes(); selected = 0 }
-        .onChange(of: scene) { _, value in if value == .background { model.cancel(); key = "" } }
+        .onChange(of: scene) { _, value in if value == .background { model.cancel(); selectedRoute.clear(); key = "" } }
         .onDisappear { model.cancel(); key = "" }
     }
 }
