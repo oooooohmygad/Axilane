@@ -8,9 +8,10 @@ private actor NativePreviewRenderer {
     private let renderer = DashboardRenderer()
     private let simulator = DemoRideSimulator()
 
-    func render(theme: DashboardTheme, model: NinebotDashboardModel, guides: Bool) -> CGImage? {
+    func render(theme: DashboardTheme, model: NinebotDashboardModel, guides: Bool,
+                liveSnapshot: TelemetrySnapshot? = nil) -> CGImage? {
         guard NativeThemeSelection.canRender(theme, model: model) else { return nil }
-        let snapshot = simulator.advance(dt: 0.2, dashboardConnected: false)
+        let snapshot = liveSnapshot ?? simulator.advance(dt: 0.2, dashboardConnected: false)
         guard let buffer = renderer.renderPixelBuffer(snapshot: snapshot, theme: theme,
             screenProfile: model.screenProfile, drawKeepoutGuides: guides),
             CVPixelBufferGetWidth(buffer) == model.width,
@@ -20,10 +21,16 @@ private actor NativePreviewRenderer {
 }
 
 /// Shared native preview. No transport, no live vehicle speed, no fake image fallback.
+@MainActor
 struct NativeDashboardPreview: View {
+    enum Mode: String, CaseIterable { case demo = "模拟骑行", gps = "手机测速" }
     let model: NinebotDashboardModel
     let theme: DashboardTheme
     let guides: Bool
+    var allowsLive = false
+    @State private var mode: Mode = .demo
+    @StateObject private var gps = DashboardGPSProvider()
+    @State private var batteryLabel = "暂无有效设备数据"
     @State private var frame: CGImage?
     @State private var renderedKey: PreviewKey?
     @State private var renderError = false
@@ -32,22 +39,30 @@ struct NativeDashboardPreview: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private var key: PreviewKey { PreviewKey(model: model, theme: theme, guides: guides,
-                                              tab: tab, foreground: scenePhase == .active) }
+                                              tab: tab, foreground: scenePhase == .active, mode: mode) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
+            if allowsLive {
+                Picker("数据模式", selection: $mode) {
+                    ForEach(Mode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented)
+            }
             if let frame, renderedKey == key {
                 Image(decorative: frame, scale: 1)
                     .resizable().aspectRatio(contentMode: .fit)
                     .clipShape(RoundedRectangle(cornerRadius: 12))
-                    .accessibilityLabel("模拟骑行仪表画面")
+                    .accessibilityLabel(mode == .demo ? "模拟骑行仪表画面" : "手机 GPS 仪表画面")
             } else {
-                Text(renderError ? "原生渲染失败" : "正在准备原生预览")
+                Text(renderError ? "原生渲染失败" : mode == .gps ? gps.status + " · 等待新鲜速度" : "正在准备原生预览")
                     .font(.footnote)
                     .frame(maxWidth: .infinity, minHeight: 100)
             }
-            Text("模拟骑行 · 仅开发预览 · 非实时车速")
+            Text(mode == .demo ? "模拟骑行 · 仅开发预览 · 非实时车速" : "手机 GPS · 非车机测速 · 行程及功率未接入")
                 .font(.caption).foregroundStyle(BentoTokens.secondary)
+            if mode == .gps {
+                Text(batteryLabel).font(.caption).foregroundStyle(BentoTokens.secondary)
+            }
             Text(theme.displayName + " · " + theme.author + "（NinebotDash）")
                 .font(.footnote).foregroundStyle(BentoTokens.text)
         }
@@ -57,9 +72,24 @@ struct NativeDashboardPreview: View {
             renderedKey = nil
             renderError = false
             guard requested.tab == .mirror, requested.foreground else { return }
+            let session = requested.mode == .gps ? gps.start() : nil
+            defer { if let session { gps.stop(session) } }
             while !Task.isCancelled {
+                var live: TelemetrySnapshot?
+                if requested.mode == .gps {
+                    let battery = DashboardTelemetryAdapter.battery()
+                    batteryLabel = battery.map { "真实电池来源：\($0.source.rawValue)" } ?? "暂无有效设备数据"
+                    live = NativeLiveSnapshot.make(gps: gps.reading, battery: battery)
+                    guard live != nil else {
+                        frame = nil
+                        renderedKey = nil
+                        renderError = false
+                        try? await Task.sleep(nanoseconds: 200_000_000)
+                        continue
+                    }
+                }
                 let image = await worker.render(theme: requested.theme, model: requested.model,
-                                                guides: requested.guides)
+                                                guides: requested.guides, liveSnapshot: live)
                 guard !Task.isCancelled else { return }
                 frame = image
                 renderedKey = requested
@@ -75,6 +105,7 @@ struct NativeDashboardPreview: View {
         let guides: Bool
         let tab: MainTab
         let foreground: Bool
+        let mode: Mode
     }
 }
 #endif

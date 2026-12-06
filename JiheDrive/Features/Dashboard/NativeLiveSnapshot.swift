@@ -1,0 +1,48 @@
+#if canImport(NinebotDashCore)
+import Foundation
+import NinebotDashCore
+
+/// GPS-only foreground evaluation. No invented speed or battery readings.
+struct DashboardGPSReading: Sendable {
+    let observedAt: Date
+    let speedMetersPerSecond: Double
+    let horizontalAccuracy: Double
+    let speedAccuracy: Double
+
+    func speed(at now: Date) -> Double? {
+        let age = now.timeIntervalSince(observedAt)
+        guard age >= 0, age <= 3,
+              horizontalAccuracy.isFinite, (0...50).contains(horizontalAccuracy),
+              speedAccuracy.isFinite, (0...3).contains(speedAccuracy),
+              speedMetersPerSecond.isFinite, (0...100).contains(speedMetersPerSecond)
+        else { return nil }
+        return speedMetersPerSecond * 3.6
+    }
+}
+
+enum NativeLiveSnapshot {
+    static func make(gps: DashboardGPSReading?, battery: DashboardBatterySample?,
+                     now: Date = Date()) -> TelemetrySnapshot? {
+        guard let gps, let speed = gps.speed(at: now) else { return nil }
+        let freshBattery = battery.flatMap { $0.isFresh(at: now) ? $0 : nil }
+        let soc = freshBattery?.socPercent.flatMap { value -> Int? in
+            guard value.isFinite, (0...100).contains(value) else { return nil }
+            return Int(value.rounded())
+        }
+        let source: BatterySourceKind
+        if let freshBattery, soc != nil || freshBattery.voltageV != nil {
+            source = freshBattery.source == .bms ? .smartBMS : .vehicleBLE
+        } else {
+            source = .none
+        }
+        // GPS speed is the only live motion signal for now. Do not invent trip,
+        // IMU, heading or peak history. Power sign is not verified across protocols.
+        return TelemetrySnapshot(speedKmh: speed, gpsAccuracyMeters: gps.horizontalAccuracy,
+            hasGPSFix: true, telemetrySource: .gpsIMU,
+            vehiclePowerWatts: nil, vehicleBatteryPercent: soc,
+            vehicleBatteryVoltage: freshBattery?.voltageV, batterySourceKind: source,
+            batteryIsEstimated: false, bleConnected: freshBattery != nil,
+            timestamp: now, isSimulated: false, dashboardConnected: false)
+    }
+}
+#endif

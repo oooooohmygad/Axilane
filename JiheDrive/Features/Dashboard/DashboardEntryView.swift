@@ -73,7 +73,7 @@ struct DashboardEntryView: View {
                     #if canImport(NinebotDashCore)
                     if !showingCarPlay, let theme = themeStore.activeTheme {
                         VStack(alignment: .leading, spacing: 8) {
-                            NativeDashboardPreview(model: themeStore.model, theme: theme, guides: themeStore.guides)
+                            NativeDashboardPreview(model: themeStore.model, theme: theme, guides: themeStore.guides, allowsLive: true)
                             Button("切换主题") { section = .themes }
                                 .font(.footnote)
                         }
