@@ -1,0 +1,11 @@
+# Axilane fusion rules (bootstrap branch)
+This is a private staging branch, not the final product repository. Preserve the existing jihe-drive-ios main and legacy Axilane project.
+- Product name Axilane; legacy project becomes Axilane-IOS separately. No organization repository.
+- Four tabs: 车辆 / 设备 / 仪表 / 我的. Vehicle, device, profile and all their settings follow jihe-drive-ios actual screenshots and existing business behavior.
+- Third tab follows NinebotDash's 仪表 / 主题 two-way selector; no 座舱 terminology. Preview must render the selected actual theme, not a generic dial. CarPlay is a row in 车辆与导航 and opens the existing MirrorView flow. Keep both brands' projection and necessary telemetry.
+- Preserve all NinebotDash dashboard settings, conditional controls, original theme colors, authors, favorites, gallery filters and native rendering/keepout behavior. Color Bento affects only phone chrome: #E8E8E6, #A79CF4, #E5B354, #D8EE2E, #F2A6D8, #121214, white cards, 24pt corners, accessible dark mode. Keep legacy brand mark and startup animation once cleared for reuse.
+- BMS and meters use JiheDrive first; no duplicate BLE connection owner. CarPlay and custom casting must use mutually exclusive sessions and verified device protocols. Preserve vehicle control confirmations and authoritative acknowledgments.
+- Separate upstream checks every 6 hours. Jihe public release notices are metadata only, not source. Original private source requires explicit access; never substitute the local mirror as remote. Ninebot source updates are candidates only. Do not execute upstream scripts, copy secrets, import binary IPAs, or auto-merge/release.
+- Keep source baselines, pending features and actual integration state distinct. Review changes and dependencies before integrating. Never update a lock or hashes simply to bypass a failing check.
+- GPL and resource authorization must be verified before incorporating or distributing upstream code/assets. No legacy signing material or MFi credentials copied. If legally required signing credentials are missing, release fails closed. Use independent three-part product versions.
+- No direct push to main, no weakening tests, no unsigned product release. Do not call a mockup a working implementation.
