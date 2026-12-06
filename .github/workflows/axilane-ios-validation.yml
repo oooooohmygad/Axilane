@@ -1,0 +1,33 @@
+name: Axilane iOS compile validation
+on:
+  pull_request:
+    paths:
+      - 'JiheDrive/**'
+      - 'JiheDriveWidget/**'
+      - 'project.yml'
+      - '.github/workflows/axilane-ios-validation.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: axilane-ios-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          NEWEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$NEWEST/Contents/Developer"
+          xcodebuild -version
+      - run: brew install xcodegen
+      - run: xcodegen generate
+      - name: Compile only (no signing, packaging or distribution)
+        run: |
+          set -o pipefail
+          xcodebuild -project JiheDrive.xcodeproj -scheme JiheDrive -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log
