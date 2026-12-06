@@ -202,6 +202,9 @@ struct DashboardEntryView: View {
         DashboardReferenceGroup(title: "车辆与导航") {
             #if canImport(NinebotDashCore)
             DashboardNavigationReferenceRow()
+                #if AXILANE_NATIVE_TRANSPORT && DEBUG
+                .disabled(bench.phase != .idle)
+                #endif
             #else
             DashboardReferenceRow(title: "高德骑行导航", subtitle: "原生导航引擎未启用", symbol: "location.north.line.fill", accent: .lime) {
                 Text("不可用").font(.caption2).foregroundStyle(BentoTokens.secondary)

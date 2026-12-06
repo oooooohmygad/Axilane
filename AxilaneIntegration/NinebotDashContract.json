@@ -281,7 +281,9 @@
       "live_guidance": false,
       "hud": false,
       "hardware_verified": false,
-      "validation": "policy fixtures and combined iOS compile pending; no real key or network validation in CI"
+      "validation": "policy fixtures and combined iOS compile pending; no real key or network validation in CI",
+      "bench_gate": "dashboard entry disabled while bench is non-idle",
+      "concurrent_requests": "single flight, discard cancelled generation, clear route results on key replacement"
     }
   },
   "design_policy": {

@@ -92,7 +92,7 @@ struct DashboardNavigationSheet: View {
                             Button("验证并保存") { model.validateAndSave(key); key = "" }
                                 .disabled(key.isEmpty || model.busy || model.locating)
                             if model.keyConfigured {
-                                Button("清除 Key", role: .destructive) { model.clearKey() }.disabled(model.busy)
+                                Button("清除 Key", role: .destructive) { model.clearKey() }.disabled(model.busy || model.locating)
                             }
                             Text("验证会调用高德地点搜索和测试路线服务。Key 仅存本机 Keychain，不写入日志或仓库。")
                                 .font(.caption).foregroundStyle(BentoTokens.secondary)

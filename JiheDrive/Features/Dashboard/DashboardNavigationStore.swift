@@ -132,13 +132,19 @@ final class DashboardNavigationStore: NSObject, ObservableObject, CLLocationMana
             guard let self else { return }
             try await self.client.validateKey(key)
             guard self.current(id) else { return }
-            self.keyConfigured = DashboardAmapKey.save(key) || DashboardAmapKey.read() != nil
-            self.status = DashboardAmapKey.read() == key ? "Key 已验证并保存在本机" : "Key 验证通过，但本机保存失败"
+            let saved = DashboardAmapKey.save(key)
+            self.keyConfigured = DashboardAmapKey.read() != nil
+            if saved && DashboardAmapKey.read() == key {
+                self.results = []; self.routes = []; self.destination = nil
+                self.status = "Key 已验证并保存在本机"
+            } else {
+                self.status = "Key 验证通过，但本机保存失败"
+            }
         }
     }
 
     func clearKey() {
-        guard !busy else { return }
+        guard !busy, !locating else { return }
         if DashboardAmapKey.clear() {
             keyConfigured = false
             results = []; routes = []; destination = nil
@@ -147,6 +153,7 @@ final class DashboardNavigationStore: NSObject, ObservableObject, CLLocationMana
     }
 
     func search(_ input: String) {
+        guard !busy, !locating else { return }
         let query = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !query.isEmpty, query.count <= 100, let key = DashboardAmapKey.read() else {
             status = "请配置 Key 并输入有效目的地"; return
