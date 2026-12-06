@@ -222,5 +222,6 @@
     "widget_bundle_identifier": "com.hanlin.axilane.widget",
     "app_group": "group.com.hanlin.axilane",
     "keychain_access_group": "$(AppIdentifierPrefix)com.hanlin.axilane"
-  }
+  },
+  "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"
 }

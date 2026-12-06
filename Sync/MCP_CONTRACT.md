@@ -23,3 +23,5 @@ Latest reference set has 13 screenshots; design_policy.review.reference_map fixe
 The axilane://upstreams resource includes identity, defining Axilane project/scheme/product and explicit legacy signed/storage compatibility exceptions. Upstream names remain factual provenance, not product release destinations. The identity preflight must pass; release is blocked pending approved independent repository and signing/MFi verification.
 
 Private jihe upstream is explicitly paused. check_upstream(jihe) returns a stored report with status/source_status/release_status=paused and pause_reason; no HTTP requests or token lookup. Historical reports remain readable; planning is rejected while the source is disabled. The jihe cron is removed and preserved in config for a deliberate future resume. NinebotDash remains enabled. No change to tool names or historical report schema compatibility.
+
+Full-function migration: prefer complete pinned runtime over reconstructed feature modules. The full_runtime dashboard contract separates compile/link, activation and resource ownership/parity blockers. Do not mark runtime or hardware acceptance complete from compilation.

@@ -1,0 +1,27 @@
+{
+  "schema": 1,
+  "upstream": "zyfzsi/NinebotDash",
+  "commit": "b0044cc011259a944f7d490f93c77542aedfb5b4",
+  "files": {
+    "BLESettingsView.swift": "e302fa08c002a2f943828a61f111a76ef4d8b02c",
+    "BackgroundKeepAlive.swift": "2729fc3aa712925e1590f05313f40bc53c1676d6",
+    "BatterySettingsView.swift": "c4c79bbf1f78bd3df47fccad93eeff943820aade",
+    "ContentView.swift": "4c68d1b15a07d1511975967f2abd97af168707ee",
+    "CoreBluetoothTransport.swift": "3017d4c514bcda9d5e4f6567d7237aeee5995093",
+    "DashboardController.swift": "812d82617ed50e016ea6dcad2b877df177369d10",
+    "ExternalControllerSettingsView.swift": "7e2540fa80ad86a890efcca5ba9f5fc29fb28e46",
+    "KeychainCredentialStore.swift": "77b35c9724bbb67d52e389557fc8cf4cebb77b8e",
+    "LocationMotionProvider.swift": "dfa4c3583af59a8aeee33decc85074d7b92db0b4",
+    "NavigationSheetView.swift": "75e2c4ff61aba435c50c9e35382997f075c996b7",
+    "ThemeGalleryView.swift": "d6240fc00454c7d0cf055017cd71cf155c031145",
+    "UpdateNotificationManager.swift": "6a5152e7be08487cbabdc9e573524440f7840a13",
+    "WhatsNewOverlayView.swift": "1287b9eee6810beb85d61f3526215100877be875"
+  },
+  "excluded_entry": "NinebotDashApp.swift",
+  "excluded_entry_blob": "39c1f3663a74f67550697bc3eb5c8daf1d0744a8",
+  "license_files": [
+    "LICENSE",
+    "NOTICE"
+  ],
+  "mode": "compile-only; no runtime mount"
+}

@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "shared_central_suniu_stationary_readonly_connection_written",
+  "status": "full_upstream_runtime_migration_compile_lane_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -432,5 +432,29 @@
     "scope": "figures 1–8, original views only",
     "changes": "accent fills, text contrast, icon badges and radius; original structure and actions retained",
     "hardware_or_screenshot_verified": false
+  },
+  "full_runtime": {
+    "source_commit": "b0044cc011259a944f7d490f93c77542aedfb5b4",
+    "lock": "AxilaneIntegration/FullRuntimeLock.json",
+    "file_count": 13,
+    "entry": "AxilaneInstrumentRoot",
+    "mode": "compile/link only; not mounted",
+    "strategy": "full upstream runtime preservation rather than per-feature reimplementation",
+    "adaptations": [
+      "exclude original app entry and icon",
+      "Color Bento phone chrome",
+      "CarPlay callback",
+      "remove standalone telemetry panel and separate panel appearance",
+      "independent product update gate"
+    ],
+    "blocked": [
+      "single-owner BLE boundary",
+      "projection lease and drain",
+      "BMS/meter bridge",
+      "resource and permission review",
+      "runtime activation and parity acceptance",
+      "signed distribution"
+    ],
+    "publication": false
   }
 }
