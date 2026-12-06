@@ -4,7 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 from check_upstream import check
-from test_upstream import SyncTests
+import test_upstream
 from ledger import Ledger
 from protection import verify
 from maintenance import Maintenance
@@ -14,7 +14,7 @@ class LedgerTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             path = Path(d)/"ledger.sqlite3"
             a = Ledger(path)
-            report = check("ninebot", SyncTests().request)
+            report = check("ninebot", test_upstream.SyncTests().request)
             rid = a.record(report)
             self.assertEqual(a.record(report),rid)
             a.close()
@@ -27,7 +27,7 @@ class LedgerTests(unittest.TestCase):
     def test_corruption_and_unknown(self):
         with tempfile.TemporaryDirectory() as d:
             a = Ledger(Path(d)/"ledger")
-            rid = a.record(check("ninebot", SyncTests().request))
+            rid = a.record(check("ninebot", test_upstream.SyncTests().request))
             with a.db:
                 a.db.execute("UPDATE observations SET body='{}' WHERE id=?", (rid,))
             with self.assertRaises(ValueError):
