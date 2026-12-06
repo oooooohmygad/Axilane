@@ -1,7 +1,7 @@
-# Branding
+# Axilane Branding
 
-- `mascot-full.png` — 用户指定吉祥物原图
-- `jihedrive-logo.png` — App Icon 构图（白底居中）
-- App Icon：`JiheDrive/Assets.xcassets/AppIcon.appiconset/icon-1024.png`
-
-展示名：**极核智行**（与登录页一致）
+- Active App Icon: `JiheDrive/Assets.xcassets/AppIcon.appiconset/icon-1024.png`.
+- Active launch/logo asset: `JiheDrive/Assets.xcassets/BrandMark.imageset/BrandMark.png`.
+- Display name: **Axilane**.
+- Preserved original branding assets in this directory are historical upstream inputs, not active Axilane branding.
+- Do not run the legacy icon generator to overwrite the active Axilane assets.

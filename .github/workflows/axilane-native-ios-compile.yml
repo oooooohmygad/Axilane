@@ -41,4 +41,4 @@ jobs:
       - name: Compile conditional iOS code (no signing, archive, artifact or release)
         run: |
           set -o pipefail
-          xcodebuild -project JiheDrive.xcodeproj -scheme JiheDrive -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build-native CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee native-build.log
+          xcodebuild -project Axilane.xcodeproj -scheme Axilane -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build-native CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee native-build.log

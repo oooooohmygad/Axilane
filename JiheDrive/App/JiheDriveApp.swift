@@ -2,7 +2,7 @@ import SwiftUI
 import UserNotifications
 
 @main
-struct JiheDriveApp: App {
+struct AxilaneApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {

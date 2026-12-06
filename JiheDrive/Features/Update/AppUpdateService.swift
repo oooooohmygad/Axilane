@@ -1,7 +1,7 @@
 import Foundation
 import CryptoKit
 
-// MARK: - 版本清单（GitHub Releases：SerendipityBro/jihe-drive-releases）
+// MARK: - Axilane 独立版本清单
 
 /// 版本信息现在来自 GitHub Release（2026-12-01 起在线更新全面走 GitHub，
 /// 自建服务器 8.141.3.227 退役）：
@@ -26,7 +26,7 @@ struct AppUpdateManifest: Codable, Equatable {
     let assetURL: String?
 
     var isValid: Bool {
-        guard schemaVersion == 1, product == "JiheDrive", build > 0 else { return false }
+        guard schemaVersion == 1, product == "Axilane", build > 0, hasDigest else { return false }
         guard !version.isEmpty, !notes.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
         guard ipaName.lowercased().hasSuffix(".ipa"), !ipaName.contains("/"), !ipaName.contains("\\") else { return false }
         guard size > 0, size <= 500 * 1024 * 1024 else { return false }
@@ -169,18 +169,18 @@ final class AppUpdateService: ObservableObject {
 
     // Staging product: never check/download the original author's IPA as an Axilane update.
     private static let productUpdatesEnabled = false
-    private static let githubRepo = "SerendipityBro/jihe-drive-releases"
+    private static let githubRepo = "" // No independent release repository approved yet.
 
     /// 默认更新源：GitHub 下载仓库的 API 根（公开仓库匿名可读）
     private static let githubAPIBase = "https://api.github.com/repos/\(githubRepo)"
 
-    /// Gitee 下载仓库（owner/repo，公开）。默认 ChenYuLong6/jihe-drive-releases；
+    /// Gitee 下载仓库（owner/repo，公开）。独立发布源未配置；
     /// 不同账号在更新页「更新源 → 高级」里改，存 UserDefaults，无需重新编译。
     static var giteeRepo: String {
         get {
             let stored = UserDefaults.standard.string(forKey: "app.update.gitee.repo")?
                 .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return stored.isEmpty ? "ChenYuLong6/jihe-drive-releases" : stored
+            return productUpdatesEnabled ? stored : ""
         }
         set { UserDefaults.standard.set(newValue, forKey: "app.update.gitee.repo") }
     }
@@ -217,6 +217,7 @@ final class AppUpdateService: ObservableObject {
     /// 注意：这是「锁定 GitHub 源时的 API 根」高级配置；Gitee 仓库另有 giteeRepo 配置。
     static var serverBaseURL: String {
         get {
+            guard productUpdatesEnabled else { return "" }
             let defaults = UserDefaults.standard
             let stored = defaults.string(forKey: "app.update.server")?
                 .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -317,7 +318,7 @@ final class AppUpdateService: ObservableObject {
         var request = URLRequest(url: URL(string: endpoint.apiBase.appending("/releases/latest"))!,
                                  cachePolicy: .reloadIgnoringLocalCacheData,
                                  timeoutInterval: 15)
-        request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("Axilane-iOS", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let (data, response) = try await URLSession.shared.data(for: request)
         guard let http = response as? HTTPURLResponse else {
@@ -349,7 +350,7 @@ final class AppUpdateService: ObservableObject {
         guard let build = Int(tag[bRange.upperBound...]), build > 0 else {
             throw AppUpdateError.invalid("Release tag 缺构建号（\(tag)）")
         }
-        guard let asset = payload.assets.first(where: { $0.name.lowercased().hasSuffix(".ipa") }) else {
+        guard !githubRepo.isEmpty, let asset = payload.assets.first(where: { $0.name.hasPrefix("Axilane-") && $0.name.lowercased().hasSuffix(".ipa") }) else {
             throw AppUpdateError.invalid("Release 缺 IPA 附件")
         }
 
@@ -373,7 +374,7 @@ final class AppUpdateService: ObservableObject {
         }
         // 展示用 notes：剥掉机器可读元数据注释
         var notes = body
-        if let range = notes.range(of: #"<!--\s*JiheDrive build metadata[\s\S]*?-->"#,
+        if let range = notes.range(of: #"<!--\s*Axilane build metadata[\s\S]*?-->"#,
                                    options: .regularExpression) {
             notes.removeSubrange(range)
         }
@@ -381,7 +382,7 @@ final class AppUpdateService: ObservableObject {
 
         let manifest = AppUpdateManifest(
             schemaVersion: 1,
-            product: "JiheDrive",
+            product: "Axilane",
             version: version,
             build: build,
             minimumOSVersion: "-",
@@ -405,7 +406,7 @@ final class AppUpdateService: ObservableObject {
         var request = URLRequest(url: URL(string: endpoint.apiBase.appending("/releases?per_page=15"))!,
                                  cachePolicy: .reloadIgnoringLocalCacheData,
                                  timeoutInterval: 12)
-        request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
+        request.setValue("Axilane-iOS", forHTTPHeaderField: "User-Agent")
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         do {
             let (data, response) = try await URLSession.shared.data(for: request)

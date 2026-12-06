@@ -35,4 +35,4 @@ jobs:
       - name: Compile only (no signing, packaging or distribution)
         run: |
           set -o pipefail
-          xcodebuild -project JiheDrive.xcodeproj -scheme JiheDrive -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log
+          xcodebuild -project Axilane.xcodeproj -scheme Axilane -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log

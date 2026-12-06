@@ -1,4 +1,4 @@
-name: JiheDrive
+name: Axilane
 
 options:
   bundleIdPrefix: com.qianxu
@@ -17,7 +17,7 @@ settings:
     ENABLE_BITCODE: "NO"
 
 targets:
-  JiheDrive:
+  Axilane:
     type: application
     platform: iOS
     sources:
@@ -28,14 +28,14 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.qianxu.jihedrive
-        PRODUCT_NAME: JiheDrive
+        PRODUCT_NAME: Axilane
         INFOPLIST_FILE: JiheDrive/Info.plist
         CODE_SIGN_ENTITLEMENTS: JiheDrive/JiheDrive.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: "NO"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
-      - target: JiheDriveWidget
+      - target: AxilaneWidget
       - sdk: MapKit.framework
       - sdk: CoreLocation.framework
       - sdk: Security.framework
@@ -57,7 +57,7 @@ targets:
     entitlements:
       path: JiheDrive/JiheDrive.entitlements
 
-  JiheDriveWidget:
+  AxilaneWidget:
     type: app-extension
     platform: iOS
     sources:
@@ -82,7 +82,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.qianxu.jihedrive.widget
-        PRODUCT_NAME: JiheDriveWidget
+        PRODUCT_NAME: AxilaneWidget
         INFOPLIST_FILE: JiheDriveWidget/Info.plist
         CODE_SIGN_ENTITLEMENTS: JiheDriveWidget/JiheDriveWidget.entitlements
         TARGETED_DEVICE_FAMILY: "1"
@@ -106,11 +106,11 @@ targets:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 
 schemes:
-  JiheDrive:
+  Axilane:
     build:
       targets:
-        JiheDrive: all
-        JiheDriveWidget: all
+        Axilane: all
+        AxilaneWidget: all
     run:
       config: Debug
     archive:

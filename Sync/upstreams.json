@@ -66,7 +66,12 @@
     "JiheDrive/Features/Vehicle/VehicleSettingsView.swift",
     "JiheDrive/Features/Device/Views/DeviceTabView.swift",
     "JiheDrive/Features/Settings/SettingsView.swift",
-    "JiheDrive/Features/Mirror/MirrorView.swift"
+    "JiheDrive/Features/Mirror/MirrorView.swift",
+    "README.md",
+    "DISCLAIMER.md",
+    "branding/",
+    "JiheDrive/Features/Login/LoginView.swift",
+    "JiheDrive/Features/Settings/DisclaimerSheet.swift"
   ],
   "review_required": [
     "license",
@@ -174,5 +179,17 @@
         "11-13": "仪表设置"
       }
     }
+  },
+  "identity": {
+    "product": "Axilane",
+    "project": "Axilane",
+    "scheme": "Axilane",
+    "widget_target": "AxilaneWidget",
+    "release_repository": null,
+    "updates_enabled": false,
+    "release_enabled": false,
+    "legacy_identity": "retain existing bundle IDs, App Group, Keychain, WidgetKit kind and local storage keys until explicit signing/data migration; no credentials changed",
+    "repository_rename": "pending: existing Axilane repository name occupied; connector has no rename/admin action",
+    "source_provenance": "real upstream names and source paths retained"
   }
 }

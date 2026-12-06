@@ -96,7 +96,7 @@ struct SnapshotProvider: TimelineProvider {
     }
 }
 
-struct JiheDriveWidgetEntryView: View {
+struct AxilaneWidgetEntryView: View {
     var entry: WidgetEntry
     @Environment(\.widgetFamily) private var family
 
@@ -605,22 +605,22 @@ private extension Color {
 }
 
 @main
-struct JiheDriveWidgetBundle: WidgetBundle {
+struct AxilaneWidgetBundle: WidgetBundle {
     var body: some Widget {
-        JiheDriveHomeWidget()
+        AxilaneHomeWidget()
         ChargeLiveActivity()
         CastLiveActivity()
     }
 }
 
-struct JiheDriveHomeWidget: Widget {
+struct AxilaneHomeWidget: Widget {
     let kind = "JiheDriveWidget"
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: SnapshotProvider()) { entry in
-            JiheDriveWidgetEntryView(entry: entry)
+            AxilaneWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("Ride智行")
+        .configurationDisplayName("Axilane")
         .description("今日骑行、电量与快捷控制")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()

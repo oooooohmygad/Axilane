@@ -40,13 +40,13 @@ def generate(upstream, acknowledged, transport_overlay=False):
         if not (upstream / name).is_file():
             raise ValueError("Missing upstream manifest or legal notice")
     spec = (ROOT / "project.yml").read_text()
-    anchor = "targets:\n  JiheDrive:"
-    dep = "    dependencies:\n      - target: JiheDriveWidget"
+    anchor = "targets:\n  Axilane:"
+    dep = "    dependencies:\n      - target: AxilaneWidget"
     if spec.count(anchor) != 1 or spec.count(dep) != 1 or "\npackages:" in spec:
         raise ValueError("Base project structure changed; review generator")
     # Use an absolute local package path. Do not mutate the tracked project spec.
     spec = spec.replace(anchor, "packages:\n  NinebotDash:\n    path: " + json.dumps(str(upstream)) + "\n\n" + anchor)
-    spec = spec.replace(dep, "    dependencies:\n      - package: NinebotDash\n        product: NinebotDashCore\n      - target: JiheDriveWidget")
+    spec = spec.replace(dep, "    dependencies:\n      - package: NinebotDash\n        product: NinebotDashCore\n      - target: AxilaneWidget")
     if transport_overlay:
         setting = "        PRODUCT_BUNDLE_IDENTIFIER: com.qianxu.jihedrive\n"
         if spec.count(setting) != 1:
