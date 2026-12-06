@@ -13,6 +13,7 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
     private var useFusion = false
     private var motionTimer: Timer?
     private var token: UUID?
+    private var tracksTrip = false
     @Published private(set) var reading: DashboardGPSReading?
     @Published private(set) var status = "未启用手机测速"
 
@@ -25,7 +26,8 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
         manager.allowsBackgroundLocationUpdates = false
     }
 
-    func start() -> UUID {
+    func start(trackTrip: Bool = false) -> UUID {
+        if let token, tracksTrip { DashboardTripStore.shared.end(token) }
         stopMotion()
         let defaults = UserDefaults.standard
         useFusion = defaults.bool(forKey: "axilane.preview.imuFusion")
@@ -33,6 +35,8 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
         fusion.reset(enabled: useFusion, response: response)
         let id = UUID()
         token = id
+        tracksTrip = trackTrip
+        if trackTrip { DashboardTripStore.shared.begin(id) }
         reading = nil
         updateAuthorization()
         return id
@@ -40,6 +44,8 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
 
     func stop(_ id: UUID) {
         guard token == id else { return }
+        if tracksTrip { DashboardTripStore.shared.end(id) }
+        tracksTrip = false
         token = nil
         manager.stopUpdatingLocation()
         stopMotion()
@@ -65,9 +71,11 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
             manager.stopUpdatingLocation()
             stopMotion()
             reading = nil
+            invalidateTripSample()
             status = "定位权限未开启"
         @unknown default:
             reading = nil
+            invalidateTripSample()
             status = "定位状态未知"
         }
     }
@@ -82,6 +90,7 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
             fusion.ingestGPS(reading, now: Date(), uptime: ProcessInfo.processInfo.systemUptime,
                              course: latest.course >= 0 ? latest.course : nil, courseAccuracy: latest.courseAccuracy)
         }
+        if tracksTrip, let token { DashboardTripStore.shared.ingest(reading, token: token) }
         status = reading == nil ? "GPS 速度暂不可用" : "手机 GPS 已就绪"
     }
 
@@ -125,9 +134,14 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
         fusion.ingestMotion(x: x, y: y, rotation: sqrt(r.x*r.x+r.y*r.y+r.z*r.z), uptime: sample.timestamp)
     }
 
+    private func invalidateTripSample() {
+        if tracksTrip, let token { DashboardTripStore.shared.ingest(nil, token: token) }
+    }
+
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {
         guard token != nil else { return }
         reading = nil
+        invalidateTripSample()
         status = "GPS 暂不可用"
     }
 }

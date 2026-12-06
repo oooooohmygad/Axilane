@@ -80,7 +80,7 @@ struct NativeDashboardPreview: View {
             renderedKey = nil
             renderError = false
             guard requested.tab == .mirror, requested.foreground else { return }
-            let session = requested.mode == .gps ? gps.start() : nil
+            let session = requested.mode == .gps ? gps.start(trackTrip: true) : nil
             defer { if let session { gps.stop(session) } }
             while !Task.isCancelled {
                 var live: TelemetrySnapshot?
@@ -88,7 +88,7 @@ struct NativeDashboardPreview: View {
                 if requested.mode == .gps {
                     let battery = DashboardTelemetryAdapter.battery()
                     batteryLabel = battery.map { "真实电池来源：\($0.source.rawValue)" } ?? "暂无有效设备数据"
-                    live = NativeLiveSnapshot.make(gps: gps.reading, battery: battery, estimate: gps.estimate())
+                    live = NativeLiveSnapshot.make(gps: gps.reading, battery: battery, estimate: gps.estimate(), trip: DashboardTripStore.shared.statistics)
                     guard live != nil else {
                         frame = nil
                         renderedKey = nil

@@ -241,3 +241,37 @@ precondition(!factory.nitro.isActive && !factory.nitro.hasTank)
 let disabledNitro = nitro.apply(to: snapshot, config: .default, dt: 0.2)
 precondition(!disabledNitro.nitro.isEnabled)
 print("Nitro eight-color settings, factory absence and simulated-only isolation passed.")
+
+var trip = DashboardTripAccumulator()
+func tripFix(_ seconds: Double, _ speed: Double = 10) -> DashboardGPSReading {
+    DashboardGPSReading(observedAt: sampleTime.addingTimeInterval(seconds), speedMetersPerSecond: speed,
+                        horizontalAccuracy: 10, speedAccuracy: 1)
+}
+func tripNow(_ seconds: Double) -> Date { sampleTime.addingTimeInterval(seconds) }
+trip.ingest(tripFix(0), now: tripNow(0))
+trip.ingest(tripFix(2), now: tripNow(2))
+precondition(abs(trip.statistics.distanceKm - 0.02) < 0.000001)
+precondition(trip.statistics.movingSeconds == 2 && trip.statistics.maximumKmh == 36)
+precondition(abs(trip.statistics.averageKmh - 36) < 0.000001)
+let firstTrip = trip.statistics
+trip.ingest(tripFix(2), now: tripNow(2)) // duplicate
+trip.ingest(tripFix(1), now: tripNow(2)) // out of order
+trip.ingest(tripFix(10), now: tripNow(10)) // gap
+trip.ingest(nil, now: tripNow(11))
+trip.ingest(tripFix(12), now: tripNow(12))
+trip.ingest(tripFix(13, 0), now: tripNow(13)) // stationary boundary
+trip.ingest(tripFix(14, 0), now: tripNow(14))
+precondition(trip.statistics == firstTrip)
+trip.pause()
+trip.ingest(tripFix(15), now: tripNow(15))
+precondition(trip.statistics == firstTrip)
+let restoredTrip = try JSONDecoder().decode(DashboardTripStatistics.self, from: JSONEncoder().encode(firstTrip))
+precondition(restoredTrip == firstTrip && restoredTrip.isValid)
+let tripSnapshot = NativeLiveSnapshot.make(gps: gpsSample(), battery: nil, now: sampleTime, trip: restoredTrip)!
+precondition(tripSnapshot.tripDistanceKm == firstTrip.distanceKm && tripSnapshot.tripDurationSec == 2)
+precondition(tripSnapshot.maxSpeedKmh == 36 && tripSnapshot.vehicleTripDistanceKm == nil)
+trip.reset()
+precondition(trip.statistics == DashboardTripStatistics())
+trip.ingest(tripFix(16), now: tripNow(16))
+precondition(trip.statistics.distanceKm == 0)
+print("GPS trip integration, deduplication, gaps, moving time, persistence format and reset fixtures passed.")

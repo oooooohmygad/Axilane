@@ -23,6 +23,8 @@ struct DashboardEntryView: View {
     #endif
     #if canImport(NinebotDashCore)
     @StateObject private var themeStore = NativeThemeStore()
+    @ObservedObject private var tripStore = DashboardTripStore.shared
+    @State private var confirmTripReset = false
     @State private var showingSettings = false
     #endif
 
@@ -58,6 +60,12 @@ struct DashboardEntryView: View {
         .background(BentoTokens.canvas)
         #if canImport(NinebotDashCore)
         .sheet(isPresented: $showingSettings) { NativeDashboardSettings(store: themeStore) }
+        .confirmationDialog("清零 App 行程统计？", isPresented: $confirmTripReset, titleVisibility: .visible) {
+            Button("清零本机行程", role: .destructive) { tripStore.reset() }
+            Button("取消", role: .cancel) {}
+        } message: {
+            Text("仅重置仪表侧手机 GPS 累计里程、移动时间和速度统计，不影响车辆及云端记录。")
+        }
         #endif
         #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
         .onChange(of: activeTab) { _, value in if value != .mirror { bench.stop(reason: "离开仪表 Tab") } }
@@ -229,9 +237,19 @@ struct DashboardEntryView: View {
                     #endif
             }
             DashboardRowDivider()
-            DashboardReferenceRow(title: "清零 App 行程统计", subtitle: "真实行程统计尚未接入", symbol: "arrow.counterclockwise", accent: .amber) {
-                Text("待接入").font(.caption2).foregroundStyle(BentoTokens.secondary)
+            #if canImport(NinebotDashCore)
+            Button { confirmTripReset = true } label: {
+                DashboardReferenceRow(title: "清零 App 行程统计",
+                    subtitle: "本机 GPS · " + String(format: "%.1f km · 极速 %.1f km/h", tripStore.statistics.distanceKm, tripStore.statistics.maximumKmh),
+                    symbol: "arrow.counterclockwise", accent: .amber) {
+                    Image(systemName: "chevron.right").foregroundStyle(BentoTokens.secondary)
+                }
+            }.buttonStyle(.plain)
+            #else
+            DashboardReferenceRow(title: "清零 App 行程统计", subtitle: "原生仪表引擎未启用", symbol: "arrow.counterclockwise", accent: .amber) {
+                Text("不可用").font(.caption2).foregroundStyle(BentoTokens.secondary)
             }
+            #endif
             DashboardRowDivider()
             Button { logExpanded.toggle() } label: {
                 DashboardReferenceRow(title: "诊断日志", subtitle: "本地投屏状态记录", symbol: "doc.text.magnifyingglass", accent: .lavender) {

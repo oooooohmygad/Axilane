@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "reference_layout_and_base_bento_visual_pass_written",
+  "status": "gps_preview_trip_statistics_and_reference_reset_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -246,6 +246,21 @@
       "real_mode": false,
       "transport": false,
       "vehicle_control": false
+    },
+    "trip": {
+      "scope": "explicit foreground phone GPS preview only; no simulator or bench accumulation",
+      "method": "raw validated consecutive GPS speed trapezoidal integration, both samples >=1 m/s, interval <=3s; duplicates and out-of-order ignored",
+      "fields": [
+        "distanceKm",
+        "movingSeconds",
+        "maximumKmh",
+        "averageKmh"
+      ],
+      "persistence": "local aggregate only, no coordinates, separate from original vehicle/cloud data",
+      "reset": "existing figure 9 tools row, destructive confirmation",
+      "bench": "read existing aggregate only; no accumulation",
+      "power_peak": "pending verified polarity",
+      "validation": "fixture tests and iOS compilation pending; GPS accuracy unverified"
     }
   },
   "design_policy": {
