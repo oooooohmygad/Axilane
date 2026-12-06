@@ -10,6 +10,9 @@ struct DashboardEntryView: View {
 
     @State private var section: Section = .dashboard
     @State private var showingCarPlay = false
+    #if canImport(NinebotDashCore)
+    @StateObject private var themeStore = NativeThemeStore()
+    #endif
 
     var body: some View {
         ZStack(alignment: .top) {
@@ -66,7 +69,19 @@ struct DashboardEntryView: View {
                 .background(Color(hex: BentoTokens.ink), in: Capsule())
 
                 if section == .dashboard {
+                    #if canImport(NinebotDashCore)
+                    if !showingCarPlay, let theme = themeStore.activeTheme {
+                        VStack(alignment: .leading, spacing: 8) {
+                            NativeDashboardPreview(model: themeStore.model, theme: theme, guides: themeStore.guides)
+                            Button("切换主题") { section = .themes }
+                                .font(.footnote)
+                        }
+                        .padding(BentoTokens.cardInset)
+                        .background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: BentoTokens.cardRadius))
+                    }
+                    #else
                     pendingCard("仪表引擎尚未接入", detail: "当前开发版本仅提供原有 CarPlay；原生仪表、自动分辨率和投屏设置待集成。")
+                    #endif
                     DashboardBatteryStatusCard()
                     Text("车辆与导航")
                         .font(.headline)
@@ -76,7 +91,7 @@ struct DashboardEntryView: View {
                     }
                 } else {
                     #if canImport(NinebotDashCore)
-                    if !showingCarPlay { NativeDashboardPreview() }
+                    if !showingCarPlay { NativeThemeGallery(store: themeStore) }
                     #else
                     pendingCard("主题引擎尚未接入", detail: "默认构建尚未启用原生引擎；独立开发预览需使用固定版本的 NinebotDashCore。")
                     #endif
