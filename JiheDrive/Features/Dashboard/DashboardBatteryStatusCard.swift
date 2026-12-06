@@ -20,6 +20,13 @@ struct DashboardBatteryStatusCard: View {
                 metric("电量", sample?.socPercent, unit: "%", digits: 0)
                 metric("电压", sample?.voltageV, unit: "V", digits: 1)
             }
+            Divider()
+            LabeledContent("电池端功率") {
+                Text(sample?.normalizedPackPower(at: Date()).map { String(format: "%+.0f W", $0) } ?? "方向待确认 / 无数据")
+                    .monospacedDigit()
+            }.font(.subheadline)
+            Text("放电为正、充电为负；电池端功率不等于电机输出或回收功率。协议口径待真机校验。")
+                .font(.caption).foregroundStyle(BentoTokens.secondary)
         }
         .foregroundStyle(BentoTokens.text)
         .frame(maxWidth: .infinity, alignment: .leading)

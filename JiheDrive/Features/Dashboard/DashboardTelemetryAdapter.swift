@@ -10,17 +10,47 @@ enum DashboardTelemetryAdapter {
         if ble.isConnected(.bms), let value = store.realtime, let time = store.dashboardRealtimeObservedAt,
            value.totalVoltage.isFinite, value.totalVoltage > 0 {
             bms = .validated(source: .bms, observedAt: time, soc: Double(value.soc),
-                             voltage: value.totalVoltage, current: value.current, power: Double(value.power))
+                             voltage: value.totalVoltage, current: value.current, power: Double(value.power), flow: bmsFlow(value))
         }
         var meters: [DashboardBatterySample] = []
-        func append(_ connected: Bool, _ value: MeterSnapshot?, _ source: DashboardBatterySample.Source) {
+        func append(_ connected: Bool, _ value: MeterSnapshot?, _ source: DashboardBatterySample.Source,
+                    flow: DashboardBatterySample.Flow = .unknown) {
             guard connected, let value else { return }
             meters.append(.validated(source: source, observedAt: value.updatedAt, soc: value.soc,
-                                     voltage: value.totalVoltage, current: value.current, power: value.power))
+                                     voltage: value.totalVoltage, current: value.current, power: value.power, flow: flow))
         }
-        append(ble.isConnected(.meterBlueBabe), BlueBabeMeterStore.shared.snapshot, .blueBabe)
-        append(ble.isConnected(.meterZX), ZxMeterStore.shared.meterSnapshot, .zx)
+        let blue = BlueBabeMeterStore.shared.snapshot
+        let blueFlow: DashboardBatterySample.Flow
+        switch blue?.statusText {
+        case "充电": blueFlow = .charging
+        case "放电": blueFlow = .discharging
+        case "空载": blueFlow = .idle
+        default: blueFlow = .unknown
+        }
+        append(ble.isConnected(.meterBlueBabe), blue, .blueBabe, flow: blueFlow)
+        let zx = ZxMeterStore.shared.meterSnapshot
+        let zxFlow: DashboardBatterySample.Flow
+        if let raw = ZxMeterStore.shared.snapshot, raw.commOnline,
+           raw.chargeCurrent.isFinite, raw.dischargeCurrent.isFinite {
+            if raw.isCharging && raw.chargeCurrent > 0.1 && raw.dischargeCurrent <= 0.1 { zxFlow = .charging }
+            else if !raw.isCharging && raw.dischargeCurrent > 0.1 && raw.chargeCurrent <= 0.1 { zxFlow = .discharging }
+            else if !raw.isCharging && raw.chargeCurrent <= 0.1 && raw.dischargeCurrent <= 0.1 { zxFlow = .idle }
+            else { zxFlow = .unknown }
+        } else { zxFlow = .unknown }
+        append(ble.isConnected(.meterZX), zx, .zx, flow: zxFlow)
         append(ble.isConnected(.meterDL), DLMeterStore.shared.snapshot, .dl)
         return DashboardBatterySelection.select(bms: bms, meters: meters, now: now)
+    }
+
+    private static func bmsFlow(_ value: BMSRealtime) -> DashboardBatterySample.Flow {
+        // Only explicit protocol state fields. Daly derives state from current sign;
+        // JBD/JK do not expose a reliable direction label in this base parser.
+        switch value.brand {
+        case .ant:
+            switch value.state { case 2: return .charging; case 4: return .discharging; default: return .unknown }
+        case .yanyang:
+            switch value.state { case 1: return .charging; case 2: return .discharging; default: return .unknown }
+        default: return .unknown
+        }
     }
 }

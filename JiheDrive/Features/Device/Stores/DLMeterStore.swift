@@ -34,17 +34,27 @@ final class DLMeterStore: ObservableObject {
     private var sn: UInt16 = 0
     private var session = 0
     private var sawRealtime = false
+    private var dashboardConnection = UUID()
 
     func attach(_ ble: DeviceBLEManager) {
         self.ble = ble
         resetLink()
+        snapshot = nil
+        params = [:]
+        dashboardConnection = UUID()
+        let connection = dashboardConnection
         appendLog("达锂计量协议就绪（FFE0 / dlkjmk）")
         ble.registerDataHandler("dlMeter", kind: .meterDL) { [weak self] data in
-            Task { @MainActor in self?.feed(data) }
+            Task { @MainActor in
+                guard let self, self.dashboardConnection == connection else { return }
+                self.feed(data)
+            }
         }
     }
 
     func deactivate() {
+        dashboardConnection = UUID()
+        snapshot = nil
         ble?.unregisterDataHandler("dlMeter")
         stopPolling()
         session += 1
@@ -281,6 +291,7 @@ final class DLMeterStore: ObservableObject {
         sn = 0
         rxBuffer.removeAll()
         sawRealtime = false
+        snapshot = nil
     }
 
     private func appendLog(_ text: String) {

@@ -63,6 +63,7 @@ final class BMSStore: ObservableObject {
     private var lastRealtimeAt = Date.distantPast
     /// Timestamp of a published sample; invalidated on device lifecycle transitions.
     private(set) var dashboardRealtimeObservedAt: Date?
+    private var dashboardConnection = UUID()
     /// 蚂蚁通道自动诊断任务：轮询启动后短时间内无 0x11 实时帧 → 自动轮换 GATT 通道
     private var autoDiagTask: Task<Void, Never>?
     private var lastAutoDiagAt = Date.distantPast
@@ -72,7 +73,10 @@ final class BMSStore: ObservableObject {
     private static let antComAddressRegister: UInt16 = 0x02C2
 
     func attach(_ ble: DeviceBLEManager) {
+        dashboardConnection = UUID()
+        let connection = dashboardConnection
         dashboardRealtimeObservedAt = nil
+        lastRealtimeAt = .distantPast
         self.ble = ble
         channel = ble.bmsChannel
         // 按已连接设备名判定品牌
@@ -90,11 +94,15 @@ final class BMSStore: ObservableObject {
         daly.reset()
         appendLog("保护板协议：\(brand.title)")
         ble.registerDataHandler("bms") { [weak self] data in
-            Task { @MainActor in self?.feed(data) }
+            Task { @MainActor in
+                guard let self, self.dashboardConnection == connection else { return }
+                self.feed(data)
+            }
         }
     }
 
     func deactivate() {
+        dashboardConnection = UUID()
         dashboardRealtimeObservedAt = nil
         ble?.unregisterDataHandler("bms")
         pollLoop.stop()

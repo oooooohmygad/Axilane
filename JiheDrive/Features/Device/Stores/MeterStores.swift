@@ -74,6 +74,7 @@ final class BlueBabeMeterStore: ObservableObject {
     private weak var ble: DeviceBLEManager?
     private let pollLoop = DevicePollLoop()
     private var rxBuffer: Data = Data()
+    private var dashboardSession = UUID()
     /// 写应答日志节流：轮询 400ms 一次，逐条记录会把 @Published logs 打成高频变更
     private var ackCount = 0
     private var lastAckLogAt = Date.distantPast
@@ -82,14 +83,24 @@ final class BlueBabeMeterStore: ObservableObject {
 
     func attach(_ ble: DeviceBLEManager) {
         self.ble = ble
+        dashboardSession = UUID()
+        snapshot = nil
+        table1 = nil
+        table2 = nil
         rxBuffer = Data()
+        let ticket = dashboardSession
         appendLog("蓝宝计量协议就绪（匹配码 \(matchCodeText)）")
         ble.registerDataHandler("bluebabeMeter", kind: .meterBlueBabe) { [weak self] data in
-            Task { @MainActor in self?.feed(data) }
+            Task { @MainActor in
+                guard let self, self.dashboardSession == ticket else { return }
+                self.feed(data)
+            }
         }
     }
 
     func deactivate() {
+        dashboardSession = UUID()
+        snapshot = nil
         ble?.unregisterDataHandler("bluebabeMeter")
         stopPolling()
     }
@@ -309,6 +320,7 @@ final class ZxMeterStore: ObservableObject {
     private weak var ble: DeviceBLEManager?
     private let pollLoop = DevicePollLoop()
     private var rxBuffer: [UInt8] = []
+    private var dashboardSession = UUID()
     private var mcVersionChecked = false
     /// 未知命令日志节流（每秒轮询，逐条记录会让 @Published logs 高频变更）
     private var unknownCount = 0
@@ -316,15 +328,25 @@ final class ZxMeterStore: ObservableObject {
 
     func attach(_ ble: DeviceBLEManager) {
         self.ble = ble
+        dashboardSession = UUID()
+        snapshot = nil
+        meterSnapshot = nil
+        bms = nil
         rxBuffer = []
         mcVersionChecked = false
+        let ticket = dashboardSession
         appendLog("zx计量协议就绪（XDWL 6A A6）")
         ble.registerDataHandler("zxMeter", kind: .meterZX) { [weak self] data in
-            Task { @MainActor in self?.feed(data) }
+            Task { @MainActor in
+                guard let self, self.dashboardSession == ticket else { return }
+                self.feed(data)
+            }
         }
     }
 
     func deactivate() {
+        dashboardSession = UUID()
+        meterSnapshot = nil
         ble?.unregisterDataHandler("zxMeter")
         stopPolling()
     }
@@ -443,7 +465,7 @@ final class ZxMeterStore: ObservableObject {
             remainCapacity: snap.remainCapacity > 0 ? snap.remainCapacity : nil,
             remainMileage: nil,
             statusText: snap.isCharging ? "充电中" : (snap.commOnline ? "通讯中" : "未通讯"),
-            updatedAt: Date(),
+            updatedAt: snap.updatedAt,
             voltageDiff: bms.map { $0.diffCellVoltage }
         )
     }

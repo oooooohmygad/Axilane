@@ -94,7 +94,10 @@
     "JiheDrive/Core/CarPlayMirror/CPPairing.swift",
     "JiheDrive/Features/Mirror/MirrorStore.swift",
     "AxilaneIntegration/verify_product_identity.py",
-    "JiheDrive/Core/NavigationLauncher.swift"
+    "JiheDrive/Core/NavigationLauncher.swift",
+    "JiheDrive/Features/Device/Stores/BMSStore.swift",
+    "JiheDrive/Features/Device/Stores/MeterStores.swift",
+    "JiheDrive/Features/Device/Stores/DLMeterStore.swift"
   ],
   "review_required": [
     "license",

@@ -22,6 +22,19 @@ struct DashboardContractsTests {
         precondition(!invalid.hasAnyValue)
         precondition(sample(.dl, 0, 0).socPercent == 0)
         precondition(DashboardBatterySelection.select(bms: nil, meters: [invalid], now: now) == nil)
+        func pack(_ flow: DashboardBatterySample.Flow, current: Double = -12, power: Double = -864,
+                  age: Double = 0) -> DashboardBatterySample {
+            .validated(source: .zx, observedAt: now.addingTimeInterval(-age), soc: 50,
+                       voltage: 72, current: current, power: power, flow: flow)
+        }
+        precondition(pack(.discharging).normalizedPackPower(at: now) == 864)
+        precondition(pack(.charging, current: 12, power: 864).normalizedPackPower(at: now) == -864)
+        precondition(pack(.unknown).normalizedPackPower(at: now) == nil)
+        precondition(pack(.discharging, power: -100).normalizedPackPower(at: now) == nil)
+        precondition(pack(.discharging, power: 864).normalizedPackPower(at: now) == nil)
+        precondition(pack(.discharging, age: 4).normalizedPackPower(at: now) == nil)
+        precondition(pack(.idle, current: 0, power: 0).normalizedPackPower(at: now) == 0)
+        precondition(pack(.idle).normalizedPackPower(at: now) == nil)
         let gate = ProjectionSessionGate()
         guard let first = gate.acquire(.carPlay) else { fatalError("first lease denied") }
         precondition(gate.acquire(.nativeDashboard) == nil)

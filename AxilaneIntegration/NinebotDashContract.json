@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "foreground_native_navigation_hud_preview_written",
+  "status": "battery_freshness_and_signed_pack_power_diagnostics_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -295,6 +295,16 @@
       "concurrent_requests": "single flight, discard cancelled generation, clear route results on key replacement",
       "route_handoff": "explicit user selection, memory-only, clear background/end",
       "reroute": "manual replan; suppress guidance on reroute request or >50m off-route"
+    },
+    "pack_power": {
+      "scope": "existing battery detail only; not motor output, theme power or regen",
+      "source_priority": "existing BMS first, newest fresh meter otherwise; never mix source fields",
+      "convention": "positive discharge, negative charge",
+      "eligible": "explicit state ANT/Yanyang, BlueBabe, online ZX with unambiguous current channels; other protocols unknown",
+      "coherence": "same-frame V/I/P, <=3s, 10–320V, <=1500A, magnitude agreement within max(20W,15%), raw current/power sign agreement",
+      "freshness": "connection generation guards; ZX metadata retains realtime timestamp; clear cached meter snapshots at reconnect",
+      "hardware_verified": false,
+      "controller": "pending shared BLE ownership review, no new connection"
     }
   },
   "design_policy": {
