@@ -5,6 +5,10 @@ on:
       - 'JiheDrive/**'
       - 'JiheDriveWidget/**'
       - 'AxilaneIntegration/Tests/**'
+      - 'AxilaneIntegration/verify_product_identity.py'
+      - 'Sync/upstreams.json'
+      - 'DISCLAIMER.md'
+      - 'branding/**'
       - 'project.yml'
       - '.github/workflows/axilane-ios-validation.yml'
   workflow_dispatch:
@@ -26,6 +30,8 @@ jobs:
           NEWEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           sudo xcode-select -s "$NEWEST/Contents/Developer"
           xcodebuild -version
+      - name: Verify Axilane product identity
+        run: python3 AxilaneIntegration/verify_product_identity.py
       - name: Verify independent dashboard contracts
         run: |
           swiftc JiheDrive/Features/Dashboard/DashboardTelemetry.swift JiheDrive/Features/Dashboard/ProjectionSessionGate.swift AxilaneIntegration/Tests/DashboardContractsTests.swift -o "$RUNNER_TEMP/dashboard-contract-tests"

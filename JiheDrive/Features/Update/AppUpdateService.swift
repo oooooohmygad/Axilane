@@ -8,7 +8,7 @@ import CryptoKit
 /// - 检查源：GET {api}/releases/latest（api.github.com，公开仓库匿名可读）
 /// - tag 格式 v<版本>-b<构建>（如 v1.5.7-b295），比较只看 build
 /// - 发版说明在 Release body（gh_release.py 会在末尾附加机器可读的
-///   SHA256/size 元数据注释）；SHA 缺失时退化为「ZIP 头 + 字节数」校验
+///   SHA256/size 元数据注释）；Axilane 必须携带有效 SHA256
 /// - IPA 下载地址取 Release 附件的 browser_download_url
 struct AppUpdateManifest: Codable, Equatable {
     let schemaVersion: Int
@@ -31,7 +31,7 @@ struct AppUpdateManifest: Codable, Equatable {
         guard ipaName.lowercased().hasSuffix(".ipa"), !ipaName.contains("/"), !ipaName.contains("\\") else { return false }
         guard size > 0, size <= 500 * 1024 * 1024 else { return false }
         // SHA 由 gh_release.py 写进 Release body；旧 Release 没有时为全 0，
-        // 全 0 表示「无 SHA 元数据」，下载校验退化为 ZIP 头 + 字节数
+        // 全 0 表示「无 SHA 元数据」，Axilane 拒绝该清单
         guard sha256.count == 64,
               sha256.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }) else { return false }
         return true
@@ -131,7 +131,7 @@ struct AppUpdatePolicy {
 /// 应用内在线更新（GitHub Releases 源）：
 /// 1. 拉取 GitHub Releases latest，解析 tag v<版本>-b<构建>；
 /// 2. build 大于本机 CFBundleVersion 即视为有新版；
-/// 3. 流式下载 IPA 附件（进度/大小/SHA-256（可选）/ZIP 头校验）；
+/// 3. 流式下载 Axilane IPA 附件（进度/大小/必需 SHA-256/ZIP 头校验）；
 /// 4. 未签名 IPA 无法走 itms-services 直接安装，
 ///    下载完成后分享给签名工具（爱思助手/SideStore 等）安装。
 @MainActor
@@ -339,7 +339,7 @@ final class AppUpdateService: ObservableObject {
     }
 
     /// GitHub Release → AppUpdateManifest。
-    /// tag 必须是 v<版本>-b<构建>；SHA 从 body 的元数据注释解析（缺失退化为全 0）。
+    /// 旧版解析器暂保留；缺少 SHA 元数据的 Axilane 清单一律拒绝。
     nonisolated private static func manifest(from payload: GitHubReleasePayload) throws -> AppUpdateManifest {
         let tag = payload.tagName.trimmingCharacters(in: .whitespaces)
 
@@ -350,7 +350,7 @@ final class AppUpdateService: ObservableObject {
         guard let build = Int(tag[bRange.upperBound...]), build > 0 else {
             throw AppUpdateError.invalid("Release tag 缺构建号（\(tag)）")
         }
-        guard !githubRepo.isEmpty, let asset = payload.assets.first(where: { $0.name.hasPrefix("Axilane-") && $0.name.lowercased().hasSuffix(".ipa") }) else {
+        guard let asset = payload.assets.first(where: { $0.name.hasPrefix("Axilane-") && $0.name.lowercased().hasSuffix(".ipa") }) else {
             throw AppUpdateError.invalid("Release 缺 IPA 附件")
         }
 
