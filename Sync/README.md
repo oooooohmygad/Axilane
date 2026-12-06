@@ -25,3 +25,13 @@ python3 -m venv .venv
 ```
 For any stdio-compatible MCP host, configure command as the absolute path to .venv/bin/python and args as the absolute path to Sync/mcp_server.py. Optional host env AXILANE_LEDGER_PATH selects the private SQLite location. Only an operator with authorized upstream access may configure JIHE_UPSTREAM_READ_TOKEN; never place tokens in prompts, tracked config or logs. No automatic activation in a client's settings.
 The SDK and jsonschema direct dependency versions are pinned; transitive dependency locking/audit is still required before production. The protocol CI runs without repository secrets and uses fixture data. Public releases and actual remote observations are not exercised by this wire test.
+
+## Phase 1.4 additions
+Local operator preference history:
+```sh
+python3 Sync/decisions.py record REPORT_ID CANDIDATE_ID deferred --reason "Review after device tests"
+python3 Sync/decisions.py history REPORT_ID CANDIDATE_ID
+```
+These are preferences, not signed approvals. They remain outside MCP write tools and never permit code integration. History is scoped to exact report/candidate; cross-head feature reconciliation is not implemented.
+The trusted upstream protection workflow is defined for integration/* PRs after the reviewed base contains it. It checks out only base code, fetches candidate Git objects without executing them, and verifies the exact observed SHA. No branch ruleset or required status is configured by this change; do not treat it as enforced yet. Do not use it for general bootstrap PRs that intentionally alter protected paths.
+Long-term cloud report persistence and artifact ingestion remain pending. Local SQLite history is independent of the current 30-day Actions artifacts.
