@@ -11,6 +11,8 @@ struct DashboardEntryView: View {
 
     @State private var section: Section = .dashboard
     @State private var showingCarPlay = false
+    @State private var simulated = false
+    @State private var logExpanded = false
     #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
     @StateObject private var bench = NativeBenchProjectionController()
     @Environment(\.activeMainTab) private var activeTab
@@ -65,91 +67,175 @@ struct DashboardEntryView: View {
     }
 
     private var dashboardPage: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: BentoTokens.spacing) {
-                HStack(spacing: 8) {
-                    HStack(spacing: 4) {
-                    ForEach(Section.allCases, id: \.self) { item in
-                        Button {
-                            section = item
-                        } label: {
-                            Text(item.rawValue)
-                                .font(.headline)
-                                .foregroundStyle(section == item ? BentoTokens.coloredInk : Color.white)
-                                .frame(maxWidth: .infinity)
-                                .frame(minHeight: 44)
-                                .background(section == item ? BentoTokens.accentFill : Color.clear, in: Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(section == item ? .isSelected : [])
+        VStack(spacing: 10) {
+            header.padding(.horizontal, BentoTokens.pageInset)
+            ScrollView {
+                VStack(alignment: .leading, spacing: BentoTokens.spacing) {
+                    if section == .dashboard {
+                        dashboardHero
+                        vehicleGroup
+                        toolsGroup
+                    } else {
+                        #if canImport(NinebotDashCore)
+                        if !showingCarPlay && !showingSettings { NativeThemeGallery(store: themeStore) }
+                        #else
+                        Text("主题引擎尚未启用").foregroundStyle(BentoTokens.secondary)
+                        #endif
                     }
-                }
-                .padding(4)
-                .background(Color(hex: BentoTokens.ink), in: Capsule())
-                #if canImport(NinebotDashCore)
-                    Button { showingSettings = true } label: {
-                        Image(systemName: "gearshape")
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(BentoTokens.text)
-                            .frame(width: 48, height: 48)
-                            .background(BentoTokens.surface, in: Circle())
-                    }.buttonStyle(.plain).accessibilityLabel("设置")
-                #endif
-                }
-
-                if section == .dashboard {
-                    #if canImport(NinebotDashCore)
-                    if !showingCarPlay, !showingSettings, let theme = themeStore.activeTheme {
-                        VStack(alignment: .leading, spacing: 8) {
-                            #if AXILANE_NATIVE_TRANSPORT && DEBUG
-                            if bench.phase == .idle {
-                                NativeDashboardPreview(model: themeStore.model, theme: theme, guides: themeStore.guides, allowsLive: true, maxScaleKmh: themeStore.maxScaleKmh)
-                            } else {
-                                Text("台架测试 · 手机预览暂停").font(.footnote)
-                            }
-                            #else
-                            NativeDashboardPreview(model: themeStore.model, theme: theme, guides: themeStore.guides, allowsLive: true, maxScaleKmh: themeStore.maxScaleKmh)
-                            #endif
-                            Button("切换主题") { section = .themes }
-                                .font(.footnote)
-                        }
-                        .padding(BentoTokens.cardInset)
-                        .background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: BentoTokens.cardRadius))
-                    }
-                    #else
-                    pendingCard("仪表引擎尚未接入", detail: "当前开发版本仅提供原有 CarPlay；原生仪表、自动分辨率和投屏设置待集成。")
-                    #endif
-                    #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
-                    NativeBenchProjectionCard(controller: bench, store: themeStore)
-                    #endif
-                    DashboardBatteryStatusCard()
-                    Text("车辆与导航")
-                        .font(.headline)
-                        .foregroundStyle(BentoTokens.text)
-                    BentoActionRow(title: "CarPlay", subtitle: "本机 CarPlay · 原有投屏功能", symbol: "airplayvideo", accent: .lavender) {
-                        showingCarPlay = true
-                    }
-                } else {
-                    #if canImport(NinebotDashCore)
-                    if !showingCarPlay && !showingSettings { NativeThemeGallery(store: themeStore) }
-                    #else
-                    pendingCard("主题引擎尚未接入", detail: "默认构建尚未启用原生引擎；独立开发预览需使用固定版本的 NinebotDashCore。")
-                    #endif
-                }
+                }.padding(.horizontal, BentoTokens.pageInset).padding(.bottom, 8)
             }
-            .padding(BentoTokens.pageInset)
-            .padding(.bottom, 118)
+            #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
+            if section == .dashboard {
+                NativeBenchProjectionCard(controller: bench, store: themeStore, simulated: simulated)
+                    .padding(.horizontal, BentoTokens.pageInset)
+            }
+            #endif
+        }
+        // Reserve the existing floating four-tab navigation, not another navigation bar.
+        .padding(.bottom, 76)
+    }
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 4) {
+                ForEach(Section.allCases, id: \.self) { item in
+                    Button { section = item } label: {
+                        Label(item.rawValue, systemImage: item == .dashboard ? "gauge.with.dots.needle.50percent" : "paintpalette")
+                            .font(.subheadline.weight(.semibold))
+                            .foregroundStyle(section == item ? BentoTokens.coloredInk : Color.white)
+                            .frame(maxWidth: .infinity, minHeight: 40)
+                            .background(section == item ? BentoTokens.accentFill : Color.clear, in: Capsule())
+                    }.buttonStyle(.plain).accessibilityAddTraits(section == item ? .isSelected : [])
+                }
+            }.padding(4).background(Color(hex: BentoTokens.ink), in: Capsule())
+            #if canImport(NinebotDashCore)
+            Button { showingSettings = true } label: {
+                Image(systemName: "gearshape").font(.system(size: 21, weight: .semibold))
+                    .foregroundStyle(BentoTokens.text).frame(width: 48, height: 48)
+                    .background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: 16))
+            }.buttonStyle(.plain).accessibilityLabel("设置")
+            #endif
         }
     }
 
-    private func pendingCard(_ title: String, detail: String) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
-            Text(detail).font(.footnote)
+    private var dashboardHero: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            #if canImport(NinebotDashCore)
+            if !showingCarPlay, !showingSettings, let theme = themeStore.activeTheme {
+                ZStack(alignment: .topLeading) {
+                    #if AXILANE_NATIVE_TRANSPORT && DEBUG
+                    if bench.phase != .idle {
+                        NativeThemeThumbnail(theme: theme, model: themeStore.model, scale: themeStore.maxScaleKmh)
+                    } else {
+                        NativeDashboardPreview(model: themeStore.model, theme: theme, guides: false,
+                            displayMode: simulated ? .demo : .still, compact: true, maxScaleKmh: themeStore.maxScaleKmh)
+                    }
+                    #else
+                    NativeDashboardPreview(model: themeStore.model, theme: theme, guides: false,
+                        displayMode: simulated ? .demo : .still, compact: true, maxScaleKmh: themeStore.maxScaleKmh)
+                    #endif
+                    Text(simulated ? "模拟预览" : "主题预览 · 非实时画面")
+                        .font(.caption2.weight(.medium)).foregroundStyle(.white)
+                        .padding(6).background(.black.opacity(0.65), in: Capsule()).padding(6)
+                }
+                HStack(alignment: .top, spacing: 8) {
+                    Circle().fill(connected ? BentoTokens.accentFill : BentoTokens.secondary)
+                        .frame(width: 9, height: 9).padding(.top, 7)
+                    VStack(alignment: .leading, spacing: 3) {
+                        Text(projectionStatus).font(.headline)
+                        Text(projectionDetail).font(.caption).foregroundStyle(BentoTokens.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Button { section = .themes } label: {
+                        Label(theme.displayName, systemImage: "chevron.right")
+                            .font(.caption2.weight(.semibold)).lineLimit(1)
+                            .padding(8).background(BentoTokens.elevated, in: Capsule())
+                    }.buttonStyle(.plain)
+                }
+            } else {
+                Text("未投屏").font(.headline)
+            }
+            #else
+            Text("未投屏").font(.headline)
+            Text("当前构建未启用原生仪表引擎").font(.caption).foregroundStyle(BentoTokens.secondary)
+            #endif
+        }.padding(BentoTokens.cardInset)
+            .background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: BentoTokens.heroRadius))
+    }
+
+    private var connected: Bool {
+        #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
+        return bench.stats?.isConnected == true
+        #else
+        return false
+        #endif
+    }
+
+    private var projectionStatus: String {
+        #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
+        if bench.phase != .idle { return bench.status }
+        #endif
+        return "未投屏"
+    }
+
+    private var projectionDetail: String {
+        #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
+        if let stats = bench.stats {
+            return "\(bench.resolution ?? "等待尺寸") · \(String(format: "%.1f", stats.currentFps)) FPS · \(bench.dataMode.rawValue)"
         }
-        .foregroundStyle(BentoTokens.coloredInk)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(BentoTokens.cardInset)
-        .background(BentoAccent.lavender.fill, in: RoundedRectangle(cornerRadius: BentoTokens.cardRadius))
+        #endif
+        return "连接仪表 Wi-Fi 后开始投屏。当前仅支持静止台架开发验证。"
+    }
+
+    private var vehicleGroup: some View {
+        DashboardReferenceGroup(title: "车辆与导航") {
+            DashboardReferenceRow(title: "高德骑行导航", subtitle: "导航服务待接入", symbol: "location.north.line.fill", accent: .lime) {
+                Text("去哪儿").font(.caption.weight(.semibold)).padding(8)
+                    .background(BentoTokens.elevated, in: Capsule()).foregroundStyle(BentoTokens.secondary)
+            }
+            DashboardRowDivider()
+            Button { showingCarPlay = true } label: {
+                DashboardReferenceRow(title: "CarPlay", subtitle: "本机 CarPlay · 原有投屏功能", symbol: "airplayvideo", accent: .lavender) {
+                    Image(systemName: "chevron.right").foregroundStyle(BentoTokens.secondary)
+                }
+            }.buttonStyle(.plain)
+            DashboardRowDivider()
+            DashboardReferenceRow(title: "外接控制器", subtitle: "速牛控制器 · 待接入", symbol: "cpu", accent: .lavender) {
+                Text("连接").font(.caption.weight(.semibold)).padding(8)
+                    .background(BentoTokens.elevated, in: Capsule()).foregroundStyle(BentoTokens.secondary)
+            }
+            DashboardRowDivider()
+            DashboardBatteryReferenceRow()
+        }
+    }
+
+    private var toolsGroup: some View {
+        DashboardReferenceGroup(title: "工具") {
+            DashboardReferenceRow(title: "模拟骑行（驱动投屏）", subtitle: "无车桌面测试时开启；非实际车速", symbol: "gauge.with.dots.needle.50percent", accent: .lavender) {
+                Toggle("模拟骑行", isOn: $simulated).labelsHidden().tint(BentoTokens.accentFill)
+                    #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
+                    .disabled(bench.phase != .idle)
+                    #endif
+            }
+            DashboardRowDivider()
+            DashboardReferenceRow(title: "清零 App 行程统计", subtitle: "真实行程统计尚未接入", symbol: "arrow.counterclockwise", accent: .amber) {
+                Text("待接入").font(.caption2).foregroundStyle(BentoTokens.secondary)
+            }
+            DashboardRowDivider()
+            Button { logExpanded.toggle() } label: {
+                DashboardReferenceRow(title: "诊断日志", subtitle: "本地投屏状态记录", symbol: "doc.text.magnifyingglass", accent: .lavender) {
+                    Image(systemName: logExpanded ? "chevron.up" : "chevron.down").foregroundStyle(BentoTokens.secondary)
+                }
+            }.buttonStyle(.plain)
+            if logExpanded {
+                #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
+                Text(bench.log.isEmpty ? "暂无记录" : bench.log.joined(separator: "\n"))
+                    .font(.system(.caption, design: .monospaced)).textSelection(.enabled)
+                    .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                #else
+                Text("当前未启用原生投屏诊断").font(.caption).padding(14)
+                #endif
+            }
+        }
     }
 }
