@@ -10,6 +10,7 @@ struct NativeThemeGallery: View {
     @State private var category: NativeThemeSelection.Category = .all
     @State private var style: ThemeStyleTag?
     @State private var inspected: DashboardTheme?
+    @State private var fullScreen = false
 
     private var visible: [DashboardTheme] {
         NativeThemeSelection.filtered(category: category, style: style, favorites: store.favorites)
@@ -25,7 +26,9 @@ struct NativeThemeGallery: View {
             if let theme = focused {
                 VStack(alignment: .leading, spacing: 10) {
                     if NativeThemeSelection.canRender(theme, model: store.model) {
-                        NativeDashboardPreview(model: store.model, theme: theme, guides: store.guides)
+                        if !fullScreen {
+                            NativeDashboardPreview(model: store.model, theme: theme, guides: store.guides, maxScaleKmh: store.maxScaleKmh)
+                        }
                     } else {
                         Text(theme.displayName)
                             .font(.headline)
@@ -40,6 +43,9 @@ struct NativeThemeGallery: View {
                         Button { step(-1) } label: { Image(systemName: "chevron.left") }
                             .disabled(visible.count < 2).accessibilityLabel("上一个主题")
                         Spacer()
+                        Button { fullScreen = true } label: { Image(systemName: "arrow.up.left.and.arrow.down.right") }
+                            .disabled(!NativeThemeSelection.canRender(theme, model: store.model))
+                            .accessibilityLabel("全屏预览")
                         Button { store.toggleFavorite(theme) } label: {
                             Image(systemName: store.favorites.contains(theme) ? "star.fill" : "star")
                         }.accessibilityLabel(store.favorites.contains(theme) ? "取消收藏" : "收藏")
@@ -91,6 +97,7 @@ struct NativeThemeGallery: View {
                         inspected = theme
                     } label: {
                         VStack(alignment: .leading, spacing: 6) {
+                            if !fullScreen { NativeThemeThumbnail(theme: theme, model: store.model, scale: store.maxScaleKmh) }
                             Text(theme.displayName).font(.subheadline.weight(.semibold))
                             Text(theme.author).font(.caption)
                             Text(theme.tier.shortBadge + " · " +
@@ -108,6 +115,23 @@ struct NativeThemeGallery: View {
                     .accessibilityAddTraits(focused == theme ? .isSelected : [])
                 }
             }
+        }
+        .fullScreenCover(isPresented: $fullScreen) {
+            VStack(spacing: 16) {
+                HStack {
+                    Text("全屏主题预览").font(.headline)
+                    Spacer()
+                    Button("完成") { fullScreen = false }
+                }
+                Spacer()
+                if let theme = focused, NativeThemeSelection.canRender(theme, model: store.model) {
+                    NativeDashboardPreview(model: store.model, theme: theme, guides: store.guides,
+                                           maxScaleKmh: store.maxScaleKmh)
+                }
+                Spacer()
+            }
+            .padding(16)
+            .background(BentoTokens.canvas.ignoresSafeArea())
         }
         .onAppear { inspected = store.activeTheme }
         .onChange(of: category) { _, _ in reconcile() }

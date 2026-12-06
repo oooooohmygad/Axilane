@@ -9,6 +9,8 @@ final class NativeThemeStore: ObservableObject {
     @Published private(set) var activeTheme: DashboardTheme?
     @Published private(set) var favorites: Set<DashboardTheme>
     @Published var guides = false
+    @Published private(set) var maxScaleKmh: Double = 80
+    private let scaleKey = "axilane.preview.maxScaleKmh"
     private let defaults: UserDefaults
     private let modelKey = "axilane.preview.model"
     private let themeKey = "axilane.preview.theme"
@@ -16,6 +18,8 @@ final class NativeThemeStore: ObservableObject {
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        let savedScale = defaults.double(forKey: scaleKey)
+        maxScaleKmh = [60.0, 80, 100, 120].contains(savedScale) ? savedScale : 80
         let selectedModel = defaults.string(forKey: modelKey)
             .flatMap(NinebotDashboardModel.init(rawValue:)) ?? .zeehoSixTwoInch
         model = selectedModel
@@ -37,6 +41,12 @@ final class NativeThemeStore: ObservableObject {
         activeTheme = theme
         defaults.set(theme.rawValue, forKey: themeKey)
         return true
+    }
+
+    func setMaxScale(_ value: Double) {
+        guard [60.0, 80, 100, 120].contains(value) else { return }
+        maxScaleKmh = value
+        defaults.set(value, forKey: scaleKey)
     }
 
     func toggleFavorite(_ theme: DashboardTheme) {

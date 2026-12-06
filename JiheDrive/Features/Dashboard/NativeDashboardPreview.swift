@@ -9,9 +9,10 @@ private actor NativePreviewRenderer {
     private let simulator = DemoRideSimulator()
 
     func render(theme: DashboardTheme, model: NinebotDashboardModel, guides: Bool,
-                liveSnapshot: TelemetrySnapshot? = nil) -> CGImage? {
+                liveSnapshot: TelemetrySnapshot? = nil, maxScaleKmh: Double = 80) -> CGImage? {
         guard NativeThemeSelection.canRender(theme, model: model) else { return nil }
-        let snapshot = liveSnapshot ?? simulator.advance(dt: 0.2, dashboardConnected: false)
+        var snapshot = liveSnapshot ?? simulator.advance(dt: 0.2, dashboardConnected: false)
+        snapshot.maxScaleKmh = maxScaleKmh
         guard let buffer = renderer.renderPixelBuffer(snapshot: snapshot, theme: theme,
             screenProfile: model.screenProfile, drawKeepoutGuides: guides),
             CVPixelBufferGetWidth(buffer) == model.width,
@@ -28,6 +29,7 @@ struct NativeDashboardPreview: View {
     let theme: DashboardTheme
     let guides: Bool
     var allowsLive = false
+    var maxScaleKmh: Double = 80
     @State private var mode: Mode = .demo
     @StateObject private var gps = DashboardGPSProvider()
     @State private var batteryLabel = "暂无有效设备数据"
@@ -39,7 +41,7 @@ struct NativeDashboardPreview: View {
     @Environment(\.scenePhase) private var scenePhase
 
     private var key: PreviewKey { PreviewKey(model: model, theme: theme, guides: guides,
-                                              tab: tab, foreground: scenePhase == .active, mode: mode) }
+                                              tab: tab, foreground: scenePhase == .active, mode: mode, maxScaleKmh: maxScaleKmh) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -89,7 +91,7 @@ struct NativeDashboardPreview: View {
                     }
                 }
                 let image = await worker.render(theme: requested.theme, model: requested.model,
-                                                guides: requested.guides, liveSnapshot: live)
+                                                guides: requested.guides, liveSnapshot: live, maxScaleKmh: requested.maxScaleKmh)
                 guard !Task.isCancelled else { return }
                 frame = image
                 renderedKey = requested
@@ -106,6 +108,7 @@ struct NativeDashboardPreview: View {
         let tab: MainTab
         let foreground: Bool
         let mode: Mode
+        let maxScaleKmh: Double
     }
 }
 #endif
