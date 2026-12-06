@@ -1,0 +1,65 @@
+{
+  "schema": 1,
+  "product": "Axilane",
+  "visibility": "private",
+  "interval_hours": 6,
+  "auto_merge": false,
+  "auto_release": false,
+  "base": {
+    "repo": "oooooohmygad/jihe-drive-ios",
+    "commit": "5b882896156e21ae61b8ac403faae420bd3bf78d",
+    "role": "frozen private source baseline, not an upstream"
+  },
+  "sources": {
+    "jihe": {
+      "release_repo": "SerendipityBro/jihe-drive-releases",
+      "release_baseline_id": 470854551,
+      "source_repo": "SerendipityBro/jihe-drive-ios",
+      "source_baseline": null
+    },
+    "ninebot": {
+      "source_repo": "zyfzsi/NinebotDash",
+      "source_branch": "main",
+      "source_baseline": "b0044cc011259a944f7d490f93c77542aedfb5b4",
+      "release_repo": "zyfzsi/NinebotDash",
+      "release_baseline_id": 471015289
+    }
+  },
+  "ownership": {
+    "vehicle": "jihe",
+    "devices": "jihe",
+    "profile": "jihe",
+    "carplay": "jihe",
+    "bms": "jihe",
+    "meter": "jihe",
+    "dashboard": "ninebot",
+    "themes": "ninebot",
+    "zeeho_projection": "ninebot",
+    "ninebot_projection": "ninebot",
+    "navigation": "ninebot",
+    "branding": "local",
+    "design": "local",
+    "release": "local"
+  },
+  "protected_paths": [
+    ".github/",
+    "Sync/",
+    "AxilaneIntegration/",
+    "JiheDrive/Core/Design/",
+    "JiheDrive/App/MainTabView.swift",
+    "project.yml",
+    "JiheDrive/Info.plist",
+    "JiheDrive/JiheDrive.entitlements",
+    "JiheDriveWidget/"
+  ],
+  "review_required": [
+    "license",
+    "assets",
+    "protocol",
+    "credentials",
+    "build",
+    "api",
+    "deleted_files"
+  ],
+  "license_gate": "pending; no upstream code or assets imported by automation"
+}
