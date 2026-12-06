@@ -602,7 +602,7 @@ struct MirrorView: View {
             Toggle("投到极核仪表", isOn: $store.castToZeeho)
                 .font(.system(size: 14, weight: .semibold))
                 .foregroundStyle(Theme.label)
-                .tint(Theme.brand)
+                .tint(BentoTokens.accentFill)
                 .onChange(of: store.castToZeeho) { _, value in
                     store.commitCastToZeeho()
                     controller.setCastToZeeho(value)
@@ -660,13 +660,13 @@ struct MirrorView: View {
                 Text(controller.phase.isRunning ? "停止 CarPlay" : "启动本机 CarPlay")
                     .font(Theme.headline)
             }
-            .foregroundStyle(.white)
+            .foregroundStyle(controller.phase.isRunning ? Color.white : BentoTokens.coloredInk)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
             .contentShape(Rectangle())
             .background(
-                RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous)
-                    .fill(controller.phase.isRunning ? AnyShapeStyle(Theme.red) : AnyShapeStyle(Theme.brand))
+                RoundedRectangle(cornerRadius: BentoTokens.controlRadius, style: .continuous)
+                    .fill(controller.phase.isRunning ? AnyShapeStyle(Theme.red) : AnyShapeStyle(BentoTokens.accentFill))
             )
         }
         .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))

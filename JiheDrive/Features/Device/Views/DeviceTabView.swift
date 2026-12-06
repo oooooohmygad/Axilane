@@ -291,7 +291,7 @@ struct DeviceTabView: View {
     }
 
     /// 标题右侧圆形图标按钮（扫描 / 日志 / 断开）
-    private func circleButton(icon: String, label: String, tint: Color = Theme.brand, action: @escaping () -> Void) -> some View {
+    private func circleButton(icon: String, label: String, tint: Color = BentoTokens.actionInk, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Image(systemName: icon)
                 .font(.system(size: 14, weight: .semibold))
@@ -342,9 +342,9 @@ struct DeviceTabView: View {
             HStack(spacing: 12) {
                 Image(systemName: "gauge")
                     .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0x2BD1A0))
+                    .foregroundStyle(BentoTokens.coloredInk)
                     .frame(width: 46, height: 46)
-                    .background(Color(hex: 0x2BD1A0).opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                    .background(BentoAccent.sage.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius, style: .continuous))
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text("计量模块")
@@ -384,13 +384,26 @@ struct DeviceTabView: View {
         return name
     }
 
+    // Phone icon treatment only; keep original DeviceKind classification and scanning logic.
+    private func bentoDeviceAccent(_ kind: DeviceKind) -> BentoAccent {
+        switch kind {
+        case .bms: return .lime
+        case .shilanLight: return .sky
+        case .charger: return .amber
+        case .dianjingMeter: return .lavender
+        case .lamp: return .amber
+        case .dashcam: return .pink
+        case .meterZX, .meterBlueBabe, .meterDL: return .sage
+        }
+    }
+
     private func deviceCard(_ kind: DeviceKind) -> some View {
         // 记录仪走 WiFi 直连（DashcamStore），其余按蓝牙连接状态
         let connected = kind == .dashcam ? dashcamStore.isConnected : ble.isConnected(kind)
         let device = kind == .dashcam ? nil : ble.connectedDevice(for: kind)
         let savedName = DeviceBLEManager.savedConnections()[kind]?.name
         let rememberedName = savedName?.isEmpty == true ? nil : savedName
-        let accent = kind.accent
+        let accent = BentoTokens.actionInk
         return AppleCard(padding: 14, onTap: {
             if kind == .dashcam {
                 // 不进蓝牙扫描，也不自动探测。进详情后由用户点一键连接。
@@ -407,19 +420,14 @@ struct DeviceTabView: View {
             VStack(spacing: 12) {
                 HStack(spacing: 12) {
                     ZStack {
-                        RoundedRectangle(cornerRadius: 12, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [accent.opacity(0.24), accent.opacity(0.08)],
-                                    startPoint: .topLeading, endPoint: .bottomTrailing
-                                )
-                            )
+                        RoundedRectangle(cornerRadius: BentoTokens.controlRadius, style: .continuous)
+                            .fill(bentoDeviceAccent(kind).fill)
                         if kind == .dashcam {
-                            dashcamGlyph(color: accent)
+                            dashcamGlyph(color: BentoTokens.coloredInk)
                         } else {
                             Image(systemName: kind.icon)
                                 .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(accent)
+                                .foregroundStyle(BentoTokens.coloredInk)
                         }
                     }
                     .frame(width: 46, height: 46)
@@ -660,7 +668,7 @@ struct DeviceTabView: View {
                                 set: { DeviceBLEManager.autoReconnectEnabled = $0 }
                             ))
                             .labelsHidden()
-                            .tint(Theme.brand)
+                            .tint(BentoTokens.accentFill)
                         }
                     }
 
@@ -759,7 +767,7 @@ struct DeviceTabView: View {
                     Spacer(minLength: 8)
                     Toggle("", isOn: $rideCloudBoxEnabled)
                         .labelsHidden()
-                        .tint(Theme.brand)
+                        .tint(BentoTokens.accentFill)
                 }
 
                 if rideCloudBoxEnabled {

@@ -9,6 +9,9 @@ enum BentoTokens {
     static let amber: UInt32 = 0xE5B354
     static let lime: UInt32 = 0xD8EE2E
     static let pink: UInt32 = 0xF2A6D8
+    static let sage: UInt32 = 0x97AD7B
+    static let sky: UInt32 = 0xA8CCF8
+    static let controlRadius: CGFloat = 15
     static let cardRadius: CGFloat = 24
     static let heroRadius: CGFloat = 28
     static let pageInset: CGFloat = 14
@@ -22,6 +25,9 @@ enum BentoTokens {
     static let text = adaptive(light: ink, dark: 0xF5F5F3)
     static let coloredInk = Color(hex: ink)
     static let accentFill = Color(hex: lime)
+    // For small text/icons on neutral surfaces, not on a saturated fill.
+    static let actionInk = adaptive(light: 0x51438B, dark: lavender)
+    static let actionSurface = Color(hex: lavender)
 
     private static func ui(_ rgb: UInt32) -> UIColor {
         UIColor(red: CGFloat((rgb >> 16) & 255) / 255,

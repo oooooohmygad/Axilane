@@ -5,6 +5,8 @@ enum BentoAccent: UInt32 {
     case amber = 0xE5B354
     case lime = 0xD8EE2E
     case pink = 0xF2A6D8
+    case sage = 0x97AD7B
+    case sky = 0xA8CCF8
     var fill: Color { Color(hex: rawValue) }
 }
 

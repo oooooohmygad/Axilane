@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "reference_figures_9_13_layout_implemented_pending_rendered_review",
+  "status": "reference_layout_and_base_bento_visual_pass_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -110,7 +110,7 @@
     "catalog": "DashboardTheme.allCases; no hardcoded metadata list",
     "theme_state": "selected applied theme shared by instrument and gallery; inspected theme independent",
     "favorites": "ThemeFavorites upstream encode/decode; Axilane local preferences",
-    "validation": "previous reference dashboard and policy CI passed; updated theme/settings/nav pending CI and screenshot review",
+    "validation": "prior reference policy CI passed; latest figure 9–13 and base Bento visual pass pending compile and rendered screenshot comparison",
     "live_mode": {
       "explicit_opt_in": true,
       "foreground_only": true,
@@ -344,5 +344,10 @@
         "11-13": "仪表设置"
       }
     }
+  },
+  "base_visual_pass": {
+    "scope": "figures 1–8, original views only",
+    "changes": "accent fills, text contrast, icon badges and radius; original structure and actions retained",
+    "hardware_or_screenshot_verified": false
   }
 }

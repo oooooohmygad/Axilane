@@ -43,7 +43,7 @@ struct VehicleSettingsView: View {
 
                         Text("修改会直接下发到车辆，与官方 App 同步生效。\n个别设置需要车辆在线才能执行。")
                             .font(Theme.footnote)
-                            .foregroundStyle(Theme.tertiary)
+                            .foregroundStyle(BentoTokens.secondary)
                             .multilineTextAlignment(.center)
                             .padding(.top, 18)
                             .padding(.horizontal, 10)
@@ -98,7 +98,7 @@ struct VehicleSettingsView: View {
         HStack(spacing: 6) {
             Image(systemName: sectionIcon(title))
                 .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(Theme.brand)
+                .foregroundStyle(BentoTokens.actionInk)
             Text(title)
                 .font(.system(size: 13, weight: .bold))
                 .foregroundStyle(Theme.secondary)
@@ -133,7 +133,7 @@ struct VehicleSettingsView: View {
                 if let desc = item.desc {
                     Text(desc)
                         .font(.system(size: 11.5))
-                        .foregroundStyle(Theme.tertiary)
+                        .foregroundStyle(BentoTokens.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -165,7 +165,7 @@ struct VehicleSettingsView: View {
                 }
             ))
             .labelsHidden()
-            .tint(Theme.brand)
+            .tint(BentoTokens.accentFill)
             .disabled(store.busyKey != nil)
 
         case .select(let options):
@@ -201,15 +201,15 @@ struct VehicleSettingsView: View {
                 HStack(spacing: 4) {
                     Text(label(for: item, options: options))
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Theme.brand)
+                        .foregroundStyle(BentoTokens.actionInk)
                     Image(systemName: "chevron.up.chevron.down")
                         .font(.system(size: 9, weight: .bold))
-                        .foregroundStyle(Theme.tertiary)
+                        .foregroundStyle(BentoTokens.secondary)
                 }
                 .padding(.horizontal, 10)
                 .frame(height: 30)
                 .background {
-                    Capsule().fill(Theme.brand.opacity(0.10))
+                    Capsule().fill(BentoTokens.elevated)
                 }
             }
             .disabled(store.busyKey != nil)
@@ -227,11 +227,11 @@ struct VehicleSettingsView: View {
             } label: {
                 Text("执行")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.white)
+                    .foregroundStyle(BentoTokens.coloredInk)
                     .padding(.horizontal, 14)
                     .frame(height: 30)
                     .background {
-                        Capsule().fill(Theme.brand)
+                        Capsule().fill(BentoTokens.accentFill)
                     }
             }
             .buttonStyle(PressableStyle(scale: 0.94, brightness: 0.02))

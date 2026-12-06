@@ -86,11 +86,11 @@ struct SettingsView: View {
         } label: {
             Text(debugMode.isEnabled ? "调试开" : "调试")
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(debugMode.isEnabled ? .white : Theme.secondary)
+                .foregroundStyle(debugMode.isEnabled ? BentoTokens.coloredInk : Theme.secondary)
                 .padding(.horizontal, 12)
                 .frame(height: 36)
                 .background(
-                    debugMode.isEnabled ? Theme.brand : Theme.surfaceAlt,
+                    debugMode.isEnabled ? BentoTokens.accentFill : Theme.surfaceAlt,
                     in: Capsule()
                 )
         }
@@ -115,7 +115,7 @@ struct SettingsView: View {
         } label: {
             Image(systemName: appearance.mode.icon)
                 .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.brand)
+                .foregroundStyle(BentoTokens.actionInk)
                 .frame(width: 36, height: 36)
                 .background(Theme.surfaceAlt, in: Circle())
         }
@@ -137,7 +137,7 @@ struct SettingsView: View {
             HStack(spacing: 12) {
                 Image(systemName: "cube.transparent.fill")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.brand)
+                    .foregroundStyle(BentoTokens.actionInk)
                     .frame(width: 28, height: 28)
 
                 VStack(alignment: .leading, spacing: 2) {
@@ -153,7 +153,7 @@ struct SettingsView: View {
 
                 Toggle("", isOn: seatLinkBinding)
                     .labelsHidden()
-                    .tint(Theme.brand)
+                    .tint(BentoTokens.accentFill)
             }
 
             Text(linkHint)
@@ -237,14 +237,14 @@ struct SettingsView: View {
     private func avatarView(_ profile: UserProfileStore.Profile?) -> some View {
         ZStack {
             Circle()
-                .fill(Theme.brand.opacity(0.12))
+                .fill(BentoAccent.lavender.fill.opacity(0.22))
             if let url = profile?.avatarURL {
                 CachedRemoteImage(url: url, contentMode: .fill)
                     .clipShape(Circle())
             } else {
                 Image(systemName: "person.fill")
                     .font(.system(size: 22, weight: .medium))
-                    .foregroundStyle(Theme.brand)
+                    .foregroundStyle(BentoTokens.actionInk)
             }
         }
         .frame(width: 52, height: 52)
@@ -318,7 +318,7 @@ struct SettingsView: View {
             HStack(spacing: 12) {
                 Image(systemName: "doc.text.fill")
                     .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(Theme.brand)
+                    .foregroundStyle(BentoTokens.actionInk)
                     .frame(width: 28, height: 28)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("免责声明")

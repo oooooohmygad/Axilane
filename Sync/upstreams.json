@@ -61,7 +61,12 @@
     "JiheDrive/Assets.xcassets/LaunchBackground.colorset/",
     "JiheDrive/Features/Update/",
     "JiheDrive/Core/CarPlayMirror/CPMirrorController.swift",
-    "JiheDrive/Core/CarPlayMirror/CPSession.swift"
+    "JiheDrive/Core/CarPlayMirror/CPSession.swift",
+    "JiheDrive/Features/Vehicle/VehicleView.swift",
+    "JiheDrive/Features/Vehicle/VehicleSettingsView.swift",
+    "JiheDrive/Features/Device/Views/DeviceTabView.swift",
+    "JiheDrive/Features/Settings/SettingsView.swift",
+    "JiheDrive/Features/Mirror/MirrorView.swift"
   ],
   "review_required": [
     "license",

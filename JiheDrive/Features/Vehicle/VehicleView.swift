@@ -687,7 +687,7 @@ struct VehicleView: View {
         let locked = vehicle.isLocked
         let online = vehicle.isOnline
         let loading = busy == "lock"
-        let accent = locked ? Color(hex: 0x30D158) : Color(hex: 0xFF9F0A)
+        let accent = locked ? BentoTokens.accentFill : BentoAccent.amber.fill
 
         return Button {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -705,17 +705,17 @@ struct VehicleView: View {
                 HStack {
                     ZStack {
                         Circle()
-                            .fill(Color.white.opacity(0.22))
+                            .fill(BentoTokens.coloredInk.opacity(0.10))
                             .frame(width: 40, height: 40)
                         if loading {
                             ProgressView()
                                 .progressViewStyle(.circular)
-                                .tint(.white)
+                                .tint(BentoTokens.coloredInk)
                                 .scaleEffect(0.85)
                         } else {
                             Image(systemName: locked ? "lock.fill" : "lock.open.fill")
                                 .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(.white)
+                                .foregroundStyle(BentoTokens.coloredInk)
                                 .contentTransition(.symbolEffect(.replace))
                         }
                     }
@@ -725,11 +725,11 @@ struct VehicleView: View {
                 VStack(spacing: 2) {
                     Text(loading ? "请求中…" : (locked ? "开机" : "关机"))
                         .font(.system(size: 16, weight: .heavy))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(BentoTokens.coloredInk)
                         .lineLimit(1)
                     Text(online ? (locked ? "车辆已关机" : "车辆已开机") : "离线 · 指令将排队")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.82))
+                        .foregroundStyle(BentoTokens.coloredInk.opacity(0.82))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -739,24 +739,10 @@ struct VehicleView: View {
             .frame(maxWidth: .infinity)
             .frame(height: 72)
             .background {
-                RoundedRectangle(cornerRadius: 22, style: .continuous)
-                    .fill(.ultraThinMaterial)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .fill(
-                                LinearGradient(
-                                    colors: [accent.opacity(0.88), accent.opacity(0.62)],
-                                    startPoint: .top,
-                                    endPoint: .bottom
-                                )
-                            )
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 22, style: .continuous)
-                            .strokeBorder(Color.white.opacity(0.42), lineWidth: 1)
-                    )
+                RoundedRectangle(cornerRadius: BentoTokens.cardRadius, style: .continuous)
+                    .fill(accent)
             }
-            .shadow(color: accent.opacity(0.28), radius: 16, x: 0, y: 8)
+            .shadow(color: Theme.cardShadow, radius: 12, x: 0, y: 4)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(scale: 0.97, brightness: 0.03))
