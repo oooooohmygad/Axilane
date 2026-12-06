@@ -9,7 +9,10 @@ struct FullInstrumentRuntimeLink: View {
     @State private var hostBattery = AxilaneHostBatteryFeed()
 
     var body: some View {
-        AxilaneInstrumentRoot(hostBattery: hostBattery, onCarPlay: onCarPlay)
+        AxilaneInstrumentRoot(hostBattery: hostBattery, hostProjection: AxilaneProjectionHooks {
+            guard let lease = ProjectionSessionGate.shared.acquire(.nativeDashboard) else { return nil }
+            return { ProjectionSessionGate.shared.release(lease) }
+        }, onCarPlay: onCarPlay)
             .task { @MainActor in
                 defer { hostBattery.clear() }
                 while !Task.isCancelled {

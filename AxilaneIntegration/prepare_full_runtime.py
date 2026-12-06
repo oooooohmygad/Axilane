@@ -9,6 +9,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import tempfile
+from apply_transport_overlay import apply as apply_transport_overlay
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -25,9 +26,9 @@ def replace_once(text, before, after):
 def adapt_content(text):
     text = replace_once(text, "struct ContentView: View {", """struct ContentView: View {
     let onCarPlay: () -> Void
-    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed) {
+    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks) {
         self.onCarPlay = onCarPlay
-        _controller = StateObject(wrappedValue: DashboardController(hostBattery: hostBattery))
+        _controller = StateObject(wrappedValue: DashboardController(hostBattery: hostBattery, hostProjection: hostProjection))
     }
 """)
     text = replace_once(text, "    @StateObject private var controller = DashboardController()", "    @StateObject private var controller: DashboardController")
@@ -69,12 +70,13 @@ def adapt_content(text):
 def adapt_controller(text):
     # Module-boundary fix: initialize from the very same upstream streamer.
     text = replace_once(text, "    @Published var streamStats = NinebotStreamStats()", "    @Published var streamStats: NinebotStreamStats")
-    text = replace_once(text, "    private let streamer = NinebotStreamer()", "    private let streamer: NinebotStreamer\n    private let hostBattery: AxilaneHostBatteryFeed")
-    text = replace_once(text, "    init() {\n        UIDevice.current.isBatteryMonitoringEnabled = true", """    init(hostBattery: AxilaneHostBatteryFeed) {
+    text = replace_once(text, "    private let streamer = NinebotStreamer()", "    private let streamer: NinebotStreamer\n    private let hostBattery: AxilaneHostBatteryFeed\n    private let hostProjection: AxilaneProjectionHooks\n    private var releaseHostProjection: (() -> Void)?\n    @Published private(set) var hostProjectionDraining = false")
+    text = replace_once(text, "    init() {\n        UIDevice.current.isBatteryMonitoringEnabled = true", """    init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks) {
         let streamer = NinebotStreamer()
         self.streamer = streamer
         self.streamStats = streamer.stats
         self.hostBattery = hostBattery
+        self.hostProjection = hostProjection
         UIDevice.current.isBatteryMonitoringEnabled = true""")
     text = replace_once(text, "    private let batteryResolver = BatteryTelemetryResolver()", "    private let batteryResolver = BatteryTelemetryResolver()\n    private let hostBattery: AxilaneHostBatteryFeed")
     text = replace_once(text, "        tileProcessor: DarkMapTileProcessor\n    ) {", "        tileProcessor: DarkMapTileProcessor,\n        hostBattery: AxilaneHostBatteryFeed\n    ) {")
@@ -101,6 +103,31 @@ def adapt_controller(text):
     if text.count(before) != 2:
         raise ValueError("Original battery source label changed")
     text = text.replace(before, "                if let hostSample { return hostSample.source }\n" + before)
+    # Guard all original manual and automatic starts at the common entry point.
+    text = replace_once(text, "    func startNinebotStreaming() {\n        refreshLocalIP()", """    func startNinebotStreaming() {
+        guard !isStreamingToNinebot, !hostProjectionDraining, releaseHostProjection == nil else { return }
+        refreshLocalIP()""")
+    text = replace_once(text, "        userManuallyStoppedForWiFiKey = nil\n        stoppedByDashboardExitForWiFiKey = nil\n        confirmedPowerOffSinceDashboardExit = false", """        guard let release = hostProjection.acquire() else {
+            appendLog("其他投屏会话尚未释放，请先停止 CarPlay 或诊断连接", category: "NINEBOT")
+            return
+        }
+        releaseHostProjection = release
+        userManuallyStoppedForWiFiKey = nil
+        stoppedByDashboardExitForWiFiKey = nil
+        confirmedPowerOffSinceDashboardExit = false""")
+    text = replace_once(text, "        streamer.stop()\n        keepAlive.stop()", """        if let release = releaseHostProjection {
+            releaseHostProjection = nil
+            hostProjectionDraining = true
+            streamer.axilaneStopAllAndDrain { [weak self] in
+                Task { @MainActor in
+                    release()
+                    self?.hostProjectionDraining = false
+                }
+            }
+        } else if !hostProjectionDraining {
+            streamer.stop()
+        }
+        keepAlive.stop()""")
     a = text.index("    func checkForUpdates(manual: Bool = false) {")
     b = text.index("    func toggleNinebotStreaming()", a)
     return text[:a] + """    func checkForUpdates(manual: Bool = false) {
@@ -145,15 +172,18 @@ import SwiftUI
 public struct AxilaneInstrumentRoot: View {
     private let onCarPlay: () -> Void
     private let hostBattery: AxilaneHostBatteryFeed
-    public init(hostBattery: AxilaneHostBatteryFeed, onCarPlay: @escaping () -> Void) {
+    private let hostProjection: AxilaneProjectionHooks
+    public init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, onCarPlay: @escaping () -> Void) {
         self.hostBattery = hostBattery
+        self.hostProjection = hostProjection
         self.onCarPlay = onCarPlay
     }
-    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery) }
+    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery, hostProjection: hostProjection) }
 }
 #endif
 """, encoding="utf-8")
     shutil.copyfile(HERE / "AxilaneHostBatteryFeed.swift", sources / "AxilaneHostBatteryFeed.swift")
+    shutil.copyfile(HERE / "AxilaneProjectionHooks.swift", sources / "AxilaneProjectionHooks.swift")
     (destination / "Package.swift").write_text("""// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(
@@ -177,6 +207,33 @@ def generate(upstream, acknowledged):
         raise ValueError("Separate upstream checkout required")
     stage = Path(tempfile.mkdtemp(prefix="axilane-full-runtime-", dir=upstream.parent)) / "Runtime"
     stage_runtime(upstream, stage)
+    # Apply the already reviewed local worker/queue drain overlay on the
+    # disposable core checkout, then add the full-runtime all-transport barrier.
+    apply_transport_overlay(upstream, True)
+    streamer_path = upstream / "Sources/NinebotDashCore/NinebotStreamer.swift"
+    streamer_source = streamer_path.read_text(encoding="utf-8")
+    streamer_source = replace_once(streamer_source,
+        "    /// Submits a rendered BGRA pixel buffer using a latest-frame-wins policy.",
+        """    /// Host lease barrier. The MainActor controller must not restart until
+    /// completion. Wait for both local transport queues, including PXC workers
+    /// left by an earlier model switch. Not a remote or BLE exit acknowledgement.
+    public func axilaneStopAllAndDrain(completion: @escaping () -> Void) {
+        stop()
+        let drains = DispatchGroup()
+        drains.enter()
+        queue.async { [self] in
+            _ = self.stats
+            drains.leave()
+        }
+        drains.enter()
+        zeehoStreamer.axilaneStopAndDrain {
+            drains.leave()
+        }
+        drains.notify(queue: .global(qos: .userInitiated), execute: completion)
+    }
+
+    /// Submits a rendered BGRA pixel buffer using a latest-frame-wins policy.""")
+    streamer_path.write_text(streamer_source, encoding="utf-8")
     spec = (ROOT / "project.yml").read_text()
     anchor = "targets:\n  Axilane:"
     dep = "    dependencies:\n      - target: AxilaneWidget"

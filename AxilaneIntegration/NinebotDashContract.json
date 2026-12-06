@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "full_runtime_compile_fix_and_host_battery_bridge_written",
+  "status": "full_runtime_compiled_host_projection_boundary_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -457,17 +457,23 @@
     ],
     "publication": false,
     "compile_attempt": {
-      "commit": "a6e79f09d763418bcf25b1fa91c9c6f6ceace7a1",
-      "run_id": 47692703900,
-      "result": "failed at inaccessible NinebotStreamStats initializer after successful generation",
-      "fix": "initialize stats from same original streamer"
+      "commit": "6341c7d70b8942847cdb5be9f154df931aa63813",
+      "run_id": 47693086116,
+      "result": "success; all seven checks passed"
     },
     "host_battery": {
-      "status": "source adapter wired to both live and gallery original arbiter/resolver inputs, not mounted or tested",
+      "status": "joint compilation passed; not mounted or runtime tested",
       "source": "existing Axilane BMS/meter adapter; no BLE connection created",
       "freshness": "original observation timestamp, wall/monotonic age <=3s",
       "fallback": "original native BMS when host sample unavailable, original power fallback setting retained",
       "peaks": "host peak history not supplied"
+    },
+    "projection": {
+      "status": "host lease wired to original common start/stop, compilation pending",
+      "owner": "ProjectionSessionGate.nativeDashboard",
+      "scope": "manual and automatic native streaming starts; model restarts retain lease",
+      "release": "original stop plus UDP/KCP queue and PXC worker drain; exact lease, no restart while draining",
+      "limitations": "local transport cleanup only, not remote or BLE exit acknowledgment; host lifecycle and BLE ownership remain pending"
     }
   }
 }
