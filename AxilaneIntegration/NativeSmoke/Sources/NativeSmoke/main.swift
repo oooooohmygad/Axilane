@@ -322,3 +322,40 @@ let farMatcher = DashboardNavigationHUD(route: hudRoute, uptime: 100)
 let far = DashboardNavigationFix(point: .init(latitude: 40.01, longitude: 116.48), reading: gpsSample(speed: 0), course: nil)
 if case .rerouteRequired = farMatcher.update(fix: far, now: sampleTime, uptime: 100) {} else { fatalError("Off-route fix accepted") }
 print("Native HUD route matching, stale fix rejection, off-route gate and native render fixtures passed.")
+
+let suniuSession = DashboardSuniuReadSession()
+let startup = suniuSession.start(at: 100)!
+precondition(!startup.isEmpty && startup.allSatisfy { DashboardSuniuReadPolicy.permits($0.data) })
+precondition(!DashboardSuniuReadPolicy.permits(Data([0,1,2])))
+precondition(DashboardSuniuReadPolicy.checked(startup + [.init(data: Data([0]))]) == nil)
+for packet in startup { precondition(suniuSession.noteDispatched(packet.data, uptime: 100)) }
+let controllerFrame = MockSuniuFrameBuilder.buildRunRealtimeReply(voltageVolts: 72,
+    busCurrentAmps: 12, mosTempC: 35, motorTempC: 40, rpm: 200)
+suniuSession.ingest(Data(controllerFrame.prefix(4)), now: sampleTime, uptime: 100.1)
+precondition(suniuSession.current(now: sampleTime, uptime: 100.1) == nil)
+suniuSession.ingest(Data(controllerFrame.dropFirst(4)), now: sampleTime, uptime: 100.2)
+precondition(suniuSession.current(now: sampleTime, uptime: 100.2)?.power == 864)
+precondition(suniuSession.current(now: sampleTime, uptime: 100.2)?.rpm == 200)
+let controllerPoll = suniuSession.next(at: 101)!
+precondition(controllerPoll.allSatisfy { DashboardSuniuReadPolicy.permits($0.data) })
+suniuSession.ingest(MockSuniuFrameBuilder.buildFuncGearReply(gearIndex: 1),
+    now: sampleTime.addingTimeInterval(2), uptime: 102.2)
+precondition(suniuSession.current(now: sampleTime.addingTimeInterval(3.1), uptime: 103.3) == nil)
+suniuSession.stop()
+precondition(suniuSession.current(now: sampleTime, uptime: 100.2) == nil)
+precondition(suniuSession.next(at: 101) == nil)
+let positivePack = DashboardBatterySample.validated(source: .zx, observedAt: sampleTime,
+    soc: 84, voltage: 72, current: -12, power: -864, flow: .discharging)
+let negativePack = DashboardBatterySample.validated(source: .zx, observedAt: sampleTime,
+    soc: 84, voltage: 72, current: 12, power: 864, flow: .charging)
+let powerPreview = NativeLiveSnapshot.make(gps: gpsSample(), battery: positivePack, now: sampleTime, previewPackDischarge: true)!
+precondition(powerPreview.vehiclePowerWatts == 864 && !powerPreview.isSimulated)
+precondition(NativeLiveSnapshot.make(gps: gpsSample(), battery: negativePack, now: sampleTime, previewPackDischarge: true) == nil)
+precondition(NativeLiveSnapshot.make(gps: gpsSample(), battery: batterySample, now: sampleTime, previewPackDischarge: true) == nil)
+precondition(NativeLiveSnapshot.make(gps: nil, battery: positivePack, now: sampleTime, previewPackDischarge: true) == nil)
+precondition(NativeLiveSnapshot.make(gps: gpsSample(), battery: positivePack, now: sampleTime.addingTimeInterval(4), previewPackDischarge: true) == nil)
+let powerRenderer = DashboardRenderer()
+for model in models {
+    precondition(powerRenderer.renderPixelBuffer(snapshot: powerPreview, theme: .cyberSport, screenProfile: model.screenProfile) != nil)
+}
+print("Suniu read-only frame policy, fragmented telemetry, freshness and positive pack preview fixtures passed.")

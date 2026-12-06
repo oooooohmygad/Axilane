@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "battery_freshness_and_signed_pack_power_diagnostics_written",
+  "status": "suniu_readonly_protocol_boundary_and_pack_power_preview_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -73,6 +73,15 @@
         "startRoute",
         "update",
         "stopNavigation"
+      ]
+    },
+    "suniu_driver": {
+      "path": "Sources/NinebotDashCore/Controllers/SuniuControllerDriver.swift",
+      "blob": "66c59a632a9e088d0eeb9561f13443f01eac6058",
+      "methods": [
+        "initialReadOnlyFrames",
+        "nextReadOnlyFrames",
+        "ingestNotification"
       ]
     }
   },
@@ -297,14 +306,25 @@
       "reroute": "manual replan; suppress guidance on reroute request or >50m off-route"
     },
     "pack_power": {
-      "scope": "existing battery detail only; not motor output, theme power or regen",
+      "scope": "battery detail and explicit phone theme preview; not motor output or regen",
       "source_priority": "existing BMS first, newest fresh meter otherwise; never mix source fields",
       "convention": "positive discharge, negative charge",
       "eligible": "explicit state ANT/Yanyang, BlueBabe, online ZX with unambiguous current channels; other protocols unknown",
       "coherence": "same-frame V/I/P, <=3s, 10–320V, <=1500A, magnitude agreement within max(20W,15%), raw current/power sign agreement",
       "freshness": "connection generation guards; ZX metadata retains realtime timestamp; clear cached meter snapshots at reconnect",
       "hardware_verified": false,
-      "controller": "pending shared BLE ownership review, no new connection"
+      "controller": "pending shared BLE ownership review, no new connection",
+      "theme": "explicit figure 10 实车功率 mode, GPS required, positive pack discharge or verified idle only; charge excluded, no regen inference, no transport",
+      "validation": "new offline tests and iOS compile pending"
+    },
+    "external_controller": {
+      "scope": "offline protocol adapter only",
+      "driver": "pinned SuniuControllerDriver",
+      "outbound": "four exact upstream read-only queries; whole batch rejected on unexpected frame",
+      "freshness": "same realtime frame, <=3s wall/monotonic; non-realtime frames never refresh",
+      "connection": false,
+      "hardware_verified": false,
+      "reason": "shared BLE transport ownership and device matching pending; original speed/light devices unchanged"
     }
   },
   "design_policy": {

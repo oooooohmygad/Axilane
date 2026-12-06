@@ -23,7 +23,8 @@ struct DashboardGPSReading: Sendable {
 enum NativeLiveSnapshot {
     static func make(gps: DashboardGPSReading?, battery: DashboardBatterySample?,
                      now: Date = Date(), estimate: NativeSpeedFusion.Estimate? = nil,
-                     trip: DashboardTripStatistics? = nil) -> TelemetrySnapshot? {
+                     trip: DashboardTripStatistics? = nil,
+                     previewPackDischarge: Bool = false) -> TelemetrySnapshot? {
         guard let gps, let speed = gps.speed(at: now) else { return nil }
         let freshBattery = battery.flatMap { $0.isFresh(at: now) ? $0 : nil }
         let soc = freshBattery?.socPercent.flatMap { value -> Int? in
@@ -39,12 +40,16 @@ enum NativeLiveSnapshot {
         // Phone trip aggregates are measured independently; no vehicle odometer or invented power.
         let stats = trip.flatMap { $0.isValid ? $0 : nil } ?? .init()
         let fused = estimate.flatMap { $0.speedKmh.isFinite && (0...360).contains($0.speedKmh) && $0.forwardG.isFinite ? $0 : nil }
+        // Only the explicitly selected power preview may show validated positive pack draw.
+        // Negative battery power cannot be represented as regenerative braking without evidence.
+        let packPower = previewPackDischarge ? freshBattery?.normalizedPackPower(at: now).flatMap { $0 >= 0 ? $0 : nil } : nil
+        if previewPackDischarge && packPower == nil { return nil }
         return TelemetrySnapshot(speedKmh: fused?.speedKmh ?? speed,
             maxSpeedKmh: stats.maximumKmh, avgSpeedKmh: stats.averageKmh,
             tripDistanceKm: stats.distanceKm, tripDurationSec: stats.movingSeconds,
             gpsAccuracyMeters: gps.horizontalAccuracy,
             hasGPSFix: true, longitudinalG: fused?.forwardG ?? 0, telemetrySource: .gpsIMU,
-            vehiclePowerWatts: nil, vehicleBatteryPercent: soc,
+            vehiclePowerWatts: packPower, vehicleBatteryPercent: soc,
             vehicleBatteryVoltage: freshBattery?.voltageV, batterySourceKind: source,
             batteryIsEstimated: false, bleConnected: freshBattery != nil,
             timestamp: now, isSimulated: false, dashboardConnected: false)

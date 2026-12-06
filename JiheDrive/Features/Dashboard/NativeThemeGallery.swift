@@ -16,6 +16,7 @@ struct NativeThemeGallery: View {
     @State private var info = false
     @State private var simulated = false
     @State private var mode: DataMode = .power
+    @State private var powerRequested = false
 
     private var visible: [DashboardTheme] {
         NativeThemeSelection.filtered(category: category, style: style, favorites: store.favorites)
@@ -26,7 +27,7 @@ struct NativeThemeGallery: View {
         return visible.first
     }
     private var previewMode: NativeDashboardPreview.Mode {
-        simulated ? .demo : mode == .gps ? .gps : mode == .navigation ? .navigation : .still
+        simulated ? .demo : mode == .gps ? .gps : mode == .navigation ? .navigation : powerRequested ? .packPower : .still
     }
 
     var body: some View {
@@ -99,7 +100,7 @@ struct NativeThemeGallery: View {
     private var modeDescription: String {
         if simulated { return "模拟骑行 · 非实时数据" }
         switch mode {
-        case .power: return "实车功率待校准 · 当前静态预览"
+        case .power: return powerRequested ? "电池端放电功率 · 手机 GPS · 非电机输出，待真机校验" : "点击实车功率启用真实电池及手机 GPS 预览"
         case .gps: return "手机 GPS / IMU · 非车机测速"
         case .navigation: return selectedRoute.route == nil ? "点击高德导航选择路线" : "高德导航 · 手机实时匹配预览 · 非正式导航"
         }
@@ -169,6 +170,8 @@ struct NativeThemeGallery: View {
                     ForEach(DataMode.allCases, id: \.self) { value in
                         Button {
                             mode = value
+                            powerRequested = value == .power
+                            if value == .power { simulated = false }
                             if value == .navigation { simulated = false; if selectedRoute.route == nil { showingNavigation = true } }
                         } label: {
                             Text(value.rawValue).font(.caption2.weight(.medium)).lineLimit(1)
