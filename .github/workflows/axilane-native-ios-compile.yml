@@ -1,0 +1,44 @@
+name: Axilane conditional native iOS compile
+on:
+  pull_request:
+    paths:
+      - 'JiheDrive/**'
+      - 'JiheDriveWidget/**'
+      - 'project.yml'
+      - 'AxilaneIntegration/**'
+      - '.github/workflows/axilane-native-ios-compile.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: axilane-native-ios-compile-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          NEWEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$NEWEST/Contents/Developer"
+          xcodebuild -version
+      - name: Fetch reviewed package into disposable checkout
+        run: |
+          set -euo pipefail
+          PIN=b0044cc011259a944f7d490f93c77542aedfb5b4
+          git init "$RUNNER_TEMP/NinebotDash"
+          git -C "$RUNNER_TEMP/NinebotDash" fetch --depth=1 https://github.com/zyfzsi/NinebotDash.git "$PIN"
+          git -C "$RUNNER_TEMP/NinebotDash" checkout --detach FETCH_HEAD
+          python3 AxilaneIntegration/apply_transport_overlay.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-disposable-checkout
+      - run: brew install xcodegen
+      - name: Generate private evaluation project
+        run: |
+          python3 AxilaneIntegration/prepare_native_preview.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-private-evaluation --transport-overlay
+      - name: Compile conditional iOS code (no signing, archive, artifact or release)
+        run: |
+          set -o pipefail
+          xcodebuild -project JiheDrive.xcodeproj -scheme JiheDrive -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build-native CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee native-build.log

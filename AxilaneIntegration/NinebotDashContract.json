@@ -96,7 +96,7 @@
     "catalog": "DashboardTheme.allCases; no hardcoded metadata list",
     "theme_state": "selected applied theme shared by instrument and gallery; inspected theme independent",
     "favorites": "ThemeFavorites upstream encode/decode; Axilane local preferences",
-    "validation": "15 native render cases plus registry, GPS/battery, thumbnail and projection config tests; conditional iOS UI compile pending",
+    "validation": "15 native render cases, registry, GPS/battery, thumbnail, projection configuration and overlay fixtures; dedicated combined iOS compile pending",
     "live_mode": {
       "explicit_opt_in": true,
       "foreground_only": true,
@@ -173,7 +173,7 @@
       "stop_gate": "upstream stop() is not a universal transport-quiescence acknowledgement; need generation-bound completion before native activation",
       "carplay_cleanup": "local receiver queue cleanup only, not hardware disconnect acknowledgement",
       "hardware_verified": false,
-      "adapter": "NativeProjectionTransport (AXILANE_NATIVE_TRANSPORT only; no UI entry)",
+      "adapter": "NativeProjectionTransport (AXILANE_NATIVE_TRANSPORT in isolated smoke and private evaluation build only; no UI entry)",
       "overlay": {
         "source_files": [
           "NinebotStreamer.swift",
@@ -184,7 +184,7 @@
         "stop": "local queue drain and PXC worker group completion; no remote acknowledgement",
         "negotiated_size": "runtime profile only; not new model"
       },
-      "validation": "isolated compile and fixture/idle-drain tests pending; no network or hardware tests"
+      "validation": "isolated transport fixtures plus dedicated conditional iOS compile workflow; results pending; no network or hardware tests"
     }
   }
 }
