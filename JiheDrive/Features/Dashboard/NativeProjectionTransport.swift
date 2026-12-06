@@ -40,6 +40,24 @@ final class NativeProjectionTransport {
 
     init(gate: ProjectionSessionGate = .shared) { self.gate = gate }
 
+    var acceptsFrames: Bool {
+        guard state == .active else { return false }
+        switch engine {
+        case .ninebot(let value): return value.acceptsVideoFrames
+        case .zeeho(let value): return value.acceptsVideoFrames && value.axilaneNegotiatedSize != nil
+        case nil: return false
+        }
+    }
+
+    var negotiatedSizeText: String? {
+        guard state == .active, let config else { return nil }
+        switch engine {
+        case .ninebot: return config.model.resolutionText
+        case .zeeho(let value): return value.axilaneNegotiatedSize?.description
+        case nil: return nil
+        }
+    }
+
     var stats: NinebotStreamStats? {
         switch engine {
         case .ninebot(let value): return value.stats
@@ -50,7 +68,7 @@ final class NativeProjectionTransport {
 
     @discardableResult
     func startBench(configuration: NativeProjectionConfiguration, theme: DashboardTheme,
-                    confirmedStationaryBench: Bool) -> Bool {
+                    confirmedStationaryBench: Bool, powerSaving: Bool = true) -> Bool {
         guard confirmedStationaryBench, state == .idle,
               NativeThemeSelection.canRender(theme, model: configuration.model),
               let token = gate.acquire(.nativeDashboard) else { return false }
@@ -67,6 +85,7 @@ final class NativeProjectionTransport {
         } else {
             let value = NinebotStreamer()
             engine = .ninebot(value)
+            value.setPowerSavingEnabled(powerSaving)
             value.start(targetIP: configuration.targetIP, model: configuration.model,
                         fps: configuration.effectiveFPS)
         }

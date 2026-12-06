@@ -10,6 +10,7 @@ struct NativeDashboardSettings: View {
     @Environment(\.dismiss) private var dismiss
     @AppStorage("axilane.preview.targetIP") private var savedIP = ""
     @AppStorage("axilane.preview.targetFps") private var savedFPS = 0
+    @AppStorage("axilane.preview.powerSaving") private var powerSaving = true
 
     private var fps: Int {
         store.model.availableFpsOptions.contains(savedFPS) ? savedFPS :
@@ -23,7 +24,7 @@ struct NativeDashboardSettings: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: BentoTokens.spacing) {
-                    Text("开发预览设置。仪表尺寸、避让区和速度表刻度已接入原生渲染；投屏地址与帧率仅保存配置，其余功能待控制器接入。")
+                    Text("开发预览设置。仪表尺寸、避让区和速度表刻度已接入原生渲染；投屏地址与帧率用于下次开发台架会话；正式投屏及其他控制器功能待接入。")
                         .font(.footnote).foregroundStyle(BentoTokens.secondary)
                     group("面板外观") {
                         pending("面板外观", "保留全局 Color Bento 外观，独立面板外观待迁移", "paintbrush")
@@ -58,7 +59,7 @@ struct NativeDashboardSettings: View {
                                 .keyboardType(.decimalPad)
                                 .font(.body.monospacedDigit())
                         }
-                        Text(projectionConfig.map { "当前配置：\($0.addressLabel) · 仅保存" } ?? "仪表地址无效，请输入有效 IPv4 地址")
+                        Text(projectionConfig.map { "当前配置：\($0.addressLabel) · 下次台架配置" } ?? "仪表地址无效，请输入有效 IPv4 地址")
                             .font(.caption).foregroundStyle(projectionConfig == nil ? Color.red : BentoTokens.secondary)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("画面帧率")
@@ -67,12 +68,22 @@ struct NativeDashboardSettings: View {
                                     Text("\(value)").tag(value)
                                 }
                             }.pickerStyle(.segmented)
-                            Text("仅保存目标帧率；有效上限 \(min(fps, store.model.maxFps)) FPS，原生预览速率独立。")
+                            Text("台架目标帧率；有效上限 \(min(fps, store.model.maxFps)) FPS，原生预览速率独立。")
                                 .font(.caption).foregroundStyle(BentoTokens.secondary)
                         }
                         Divider()
                         pending("锁屏后台保活", "待接入后台投屏会话", "lock.iphone")
+                        #if AXILANE_NATIVE_TRANSPORT && DEBUG
+                        if store.model == .fiveInch {
+                            Toggle("省电模式（下次台架投屏生效）", isOn: $powerSaving)
+                            Text("使用上游 5 寸 UDP 心跳视频需求机制；BLE 降频尚未接入。")
+                                .font(.caption).foregroundStyle(BentoTokens.secondary)
+                        } else {
+                            pending("省电模式", "该型号的完整省电策略待接入", "leaf.fill")
+                        }
+                        #else
                         pending("省电模式", "待接入心跳、编码及 BLE 降频", "leaf.fill")
+                        #endif
                         if store.model.brand != .zeeho {
                             pending("连上仪表 Wi-Fi 自动投屏", "需有效车辆蓝牙凭证；待接入检测", "play.circle.fill")
                         }

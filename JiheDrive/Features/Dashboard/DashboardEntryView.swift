@@ -11,6 +11,11 @@ struct DashboardEntryView: View {
 
     @State private var section: Section = .dashboard
     @State private var showingCarPlay = false
+    #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
+    @StateObject private var bench = NativeBenchProjectionController()
+    @Environment(\.activeMainTab) private var activeTab
+    @Environment(\.scenePhase) private var scenePhase
+    #endif
     #if canImport(NinebotDashCore)
     @StateObject private var themeStore = NativeThemeStore()
     @State private var showingSettings = false
@@ -48,6 +53,14 @@ struct DashboardEntryView: View {
         .background(BentoTokens.canvas)
         #if canImport(NinebotDashCore)
         .sheet(isPresented: $showingSettings) { NativeDashboardSettings(store: themeStore) }
+        #endif
+        #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
+        .onChange(of: activeTab) { _, value in if value != .mirror { bench.stop(reason: "离开仪表 Tab") } }
+        .onChange(of: scenePhase) { _, value in if value != .active { bench.stop(reason: "离开前台") } }
+        .onChange(of: section) { _, value in if value != .dashboard { bench.stop(reason: "切换主题页") } }
+        .onChange(of: showingCarPlay) { _, value in if value { bench.stop(reason: "进入 CarPlay") } }
+        .onChange(of: showingSettings) { _, value in if value { bench.stop(reason: "打开设置") } }
+        .onDisappear { bench.stop(reason: "仪表页面离开") }
         #endif
     }
 
@@ -88,7 +101,15 @@ struct DashboardEntryView: View {
                     #if canImport(NinebotDashCore)
                     if !showingCarPlay, !showingSettings, let theme = themeStore.activeTheme {
                         VStack(alignment: .leading, spacing: 8) {
+                            #if AXILANE_NATIVE_TRANSPORT && DEBUG
+                            if bench.phase == .idle {
+                                NativeDashboardPreview(model: themeStore.model, theme: theme, guides: themeStore.guides, allowsLive: true, maxScaleKmh: themeStore.maxScaleKmh)
+                            } else {
+                                Text("台架模拟投屏中 · 手机预览暂停").font(.footnote)
+                            }
+                            #else
                             NativeDashboardPreview(model: themeStore.model, theme: theme, guides: themeStore.guides, allowsLive: true, maxScaleKmh: themeStore.maxScaleKmh)
+                            #endif
                             Button("切换主题") { section = .themes }
                                 .font(.footnote)
                         }
@@ -97,6 +118,9 @@ struct DashboardEntryView: View {
                     }
                     #else
                     pendingCard("仪表引擎尚未接入", detail: "当前开发版本仅提供原有 CarPlay；原生仪表、自动分辨率和投屏设置待集成。")
+                    #endif
+                    #if canImport(NinebotDashCore) && AXILANE_NATIVE_TRANSPORT && DEBUG
+                    NativeBenchProjectionCard(controller: bench, store: themeStore)
                     #endif
                     DashboardBatteryStatusCard()
                     Text("车辆与导航")
