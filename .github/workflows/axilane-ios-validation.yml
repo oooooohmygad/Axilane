@@ -4,6 +4,7 @@ on:
     paths:
       - 'JiheDrive/**'
       - 'JiheDriveWidget/**'
+      - 'AxilaneIntegration/Tests/**'
       - 'project.yml'
       - '.github/workflows/axilane-ios-validation.yml'
   workflow_dispatch:
@@ -25,6 +26,10 @@ jobs:
           NEWEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           sudo xcode-select -s "$NEWEST/Contents/Developer"
           xcodebuild -version
+      - name: Verify independent dashboard contracts
+        run: |
+          swiftc JiheDrive/Features/Dashboard/DashboardTelemetry.swift JiheDrive/Features/Dashboard/ProjectionSessionGate.swift AxilaneIntegration/Tests/DashboardContractsTests.swift -o "$RUNNER_TEMP/dashboard-contract-tests"
+          "$RUNNER_TEMP/dashboard-contract-tests"
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Compile only (no signing, packaging or distribution)

@@ -1,0 +1,55 @@
+{
+  "schema_version": "1.0.0",
+  "source": {
+    "repository": "zyfzsi/NinebotDash",
+    "commit": "b0044cc011259a944f7d490f93c77542aedfb5b4",
+    "package": "NinebotDashCore",
+    "license": "GPL-3.0-only plus NOTICE section 7 terms"
+  },
+  "status": "reviewed_interfaces_not_linked",
+  "release_gate": {
+    "base_permission": "unverified",
+    "combined_distribution": "blocked_pending_review",
+    "third_party_theme_assets": "review_individually"
+  },
+  "interfaces": {
+    "renderer": {
+      "path": "Sources/NinebotDashCore/DashboardRenderer.swift",
+      "blob": "bd17075de633c67b40773e33a2cc5d1ecb0546e9",
+      "method": "renderPixelBuffer",
+      "inputs": [
+        "TelemetrySnapshot",
+        "DashboardTheme",
+        "DashScreenProfile"
+      ],
+      "output": "CVPixelBuffer?"
+    },
+    "screen_negotiation": {
+      "path": "Sources/NinebotDashCore/ZeehoPXCProtocol.swift",
+      "blob": "e70918a7b23e50387ec15d5b7ed83529393e1fc3",
+      "method": "ZeehoFrameSize.negotiateSixTwoInch",
+      "verified_source_cases": [
+        "1024x480",
+        "1024x484",
+        "2048x968"
+      ],
+      "note": "PXC negotiation is not universal hardware auto-detection; experimental modes need device testing"
+    },
+    "streamer": {
+      "path": "Sources/NinebotDashCore/ZeehoPXCStreamer.swift",
+      "blob": "cea6731962ca46584b22b724c9998c1a3551c601",
+      "method": "submitFrame"
+    },
+    "theme_compatibility": {
+      "path": "Sources/NinebotDashCore/TelemetryModels.swift",
+      "blob": "491288e1c7f1ba7fcea77e8ca8c15fac8c931811",
+      "method": "ThemeCompatibility.supports(model:)"
+    }
+  },
+  "local": {
+    "telemetry": "implemented battery adapter; no speed/GPS injection yet",
+    "projection_lease": "implemented contract only; not enforced by transport controllers",
+    "native_theme": "not linked",
+    "resolution": "not linked"
+  }
+}
