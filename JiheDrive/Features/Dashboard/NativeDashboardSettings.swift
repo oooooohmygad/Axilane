@@ -37,11 +37,7 @@ struct NativeDashboardSettings: View {
                         pending("外接控制器", "待接入控制器连接与配置", "cpu")
                     }
                     group("仪表与投屏") {
-                        Picker("仪表尺寸", selection: Binding(get: { store.model }, set: { next in
-                            if NinebotDashboardModel.isKnownDefaultIP(savedIP) { savedIP = "" }
-                            savedFPS = 0
-                            store.selectModel(next)
-                        })) {
+                        Picker("仪表尺寸", selection: Binding(get: { store.model }, set: store.selectModel)) {
                             ForEach(NinebotDashboardModel.groupedByBrand) { group in
                                 Section(group.brand.displayName) {
                                     ForEach(group.models) { model in
@@ -132,7 +128,7 @@ struct NativeDashboardSettings: View {
             }
             .background(BentoTokens.canvas)
             .foregroundStyle(BentoTokens.text)
-            .tint(BentoTokens.coloredInk)
+            .tint(BentoTokens.text)
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

@@ -96,7 +96,7 @@
     "catalog": "DashboardTheme.allCases; no hardcoded metadata list",
     "theme_state": "selected applied theme shared by instrument and gallery; inspected theme independent",
     "favorites": "ThemeFavorites upstream encode/decode; Axilane local preferences",
-    "validation": "15 render cases plus registry/filter/allowlist and live snapshot fixture tests; conditional iOS UI compile not yet verified",
+    "validation": "15 render cases plus registry, live snapshot and thumbnail cache fixture tests; conditional iOS UI compile not yet verified",
     "live_mode": {
       "explicit_opt_in": true,
       "foreground_only": true,
@@ -115,7 +115,14 @@
       "source": "native renderer",
       "cache": "bounded in-memory LRU 20 entries",
       "max_width": 360,
-      "scope": "three renderable themes"
+      "scope": "three renderable themes",
+      "tests": [
+        "native aspect ratio",
+        "cache reuse",
+        "capacity 20",
+        "unreviewed theme rejection",
+        "invalid scale rejection"
+      ]
     },
     "fullscreen": "conditional simulated full-screen preview; no transport",
     "settings": {

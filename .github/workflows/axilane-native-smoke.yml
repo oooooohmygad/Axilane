@@ -4,6 +4,7 @@ on:
     paths:
       - 'AxilaneIntegration/NativeSmoke/**'
       - 'JiheDrive/Features/Dashboard/NativeThemeSelection.swift'
+      - 'JiheDrive/Features/Dashboard/NativeThumbnailCache.swift'
       - 'JiheDrive/Features/Dashboard/NativeLiveSnapshot.swift'
       - 'JiheDrive/Features/Dashboard/DashboardTelemetry.swift'
       - 'AxilaneIntegration/NinebotDashContract.json'
@@ -38,7 +39,7 @@ jobs:
           test -f "$RUNNER_TEMP/NinebotDash/LICENSE"
           test -f "$RUNNER_TEMP/NinebotDash/NOTICE"
           cp -R AxilaneIntegration/NativeSmoke "$RUNNER_TEMP/NativeSmoke"
-          cp JiheDrive/Features/Dashboard/NativeThemeSelection.swift JiheDrive/Features/Dashboard/NativeLiveSnapshot.swift JiheDrive/Features/Dashboard/DashboardTelemetry.swift "$RUNNER_TEMP/NativeSmoke/Sources/NativeSmoke/"
+          cp JiheDrive/Features/Dashboard/NativeThemeSelection.swift JiheDrive/Features/Dashboard/NativeLiveSnapshot.swift JiheDrive/Features/Dashboard/DashboardTelemetry.swift JiheDrive/Features/Dashboard/NativeThumbnailCache.swift "$RUNNER_TEMP/NativeSmoke/Sources/NativeSmoke/"
       - name: Native pixel buffer validation (no signing, no package publication)
         run: |
           swift run --package-path "$RUNNER_TEMP/NativeSmoke" NativeSmoke

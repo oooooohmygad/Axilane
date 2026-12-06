@@ -101,3 +101,31 @@ let meter = DashboardBatterySample.validated(source: .dl, observedAt: sampleTime
 let zeroSOC = NativeLiveSnapshot.make(gps: gpsSample(), battery: meter, now: sampleTime)
 precondition(zeroSOC?.vehicleBatteryPercent == 0 && zeroSOC?.batterySourceKind == .vehicleBLE)
 print("Live snapshot validation passed: invalid/expired GPS rejected; missing battery stays nil.")
+
+let thumbnails = NativeThumbnailCache()
+for model in models {
+    for theme in themes {
+        guard let image = await thumbnails.image(theme: theme, model: model, scale: 80) else {
+            fatalError("Thumbnail render failed")
+        }
+        precondition(image.width == 360)
+        let expectedHeight = Int((360.0 * Double(model.height) / Double(model.width)).rounded())
+        precondition(image.height == expectedHeight)
+    }
+}
+let first = await thumbnails.image(theme: .cyberSport, model: .fiveInch, scale: 80)
+let again = await thumbnails.image(theme: .cyberSport, model: .fiveInch, scale: 80)
+precondition(first != nil && first === again)
+let forbidden = await thumbnails.image(theme: .asuka, model: .zeehoSixTwoInch, scale: 80)
+precondition(forbidden == nil)
+let invalidScale = await thumbnails.image(theme: .cyberSport, model: .fiveInch, scale: 0)
+precondition(invalidScale == nil)
+for model in models {
+    for theme in themes {
+        let next = await thumbnails.image(theme: theme, model: model, scale: 120)
+        precondition(next != nil)
+    }
+}
+let cacheCount = await thumbnails.count
+precondition(cacheCount == 20)
+print("Native thumbnail size, cache reuse, LRU capacity and allowlist tests passed.")
