@@ -54,7 +54,12 @@
     "JiheDrive/Core/Theme.swift",
     "JiheDrive/Branding/",
     "JiheDrive/Features/Dashboard/",
-    "AGENTS.md"
+    "AGENTS.md",
+    "JiheDrive/App/JiheDriveApp.swift",
+    "JiheDrive/Assets.xcassets/AppIcon.appiconset/",
+    "JiheDrive/Assets.xcassets/BrandMark.imageset/",
+    "JiheDrive/Assets.xcassets/LaunchBackground.colorset/",
+    "JiheDrive/Features/Update/"
   ],
   "review_required": [
     "license",
