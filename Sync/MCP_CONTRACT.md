@@ -14,3 +14,6 @@ Reports compare pinned baseline to head, not persistent feature history. File-ba
 Tool arrays are wrapped as {items: [...]} on the MCP wire. Input and output use JSON Schema validation. Local database writes by check_upstream are not source-code writes. No model-facing approval or integration mutation exists.
 
 Registered resource `axilane://dashboard-contract` exposes the fixed dashboard model catalog and current native preview integration limits. This is a read-only resource; it grants no release or asset permissions.
+
+## Mandatory three-source UI boundary
+Both axilane://upstreams and axilane://dashboard-contract expose identical design_policy records, checked by the stdio wire test. Color Bento is visual styling throughout phone UI, jihe-drive-ios screenshots define the application shell and non-instrument pages, NinebotDash screenshots define only the instrument tab and its settings. The user's latest explicit correction overrides earlier interpretation. No standalone telemetry panels or structural redesign. Review rendered screenshots before claiming fidelity; compilation is not visual acceptance.
