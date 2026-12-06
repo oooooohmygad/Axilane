@@ -138,18 +138,15 @@ private struct BentoMainTabBar: View {
             ForEach(MainTab.allCases) { item in
                 let selected = tab == item
                 Button { onSelect(item) } label: {
-                    HStack(spacing: 5) {
+                    VStack(spacing: 4) {
                         Image(systemName: item.icon)
                             .font(.system(size: 19, weight: .semibold))
-                        if selected {
-                            Text(item.title)
-                                .font(.subheadline.weight(.semibold))
-                                .lineLimit(1)
-                                .minimumScaleFactor(0.7)
-                        }
+                        Text(item.title)
+                            .font(.caption2.weight(selected ? .semibold : .medium))
+                            .lineLimit(1)
                     }
                     .foregroundStyle(selected ? BentoTokens.coloredInk : Color.white.opacity(0.8))
-                    .frame(maxWidth: selected ? 105 : 66)
+                    .frame(maxWidth: .infinity)
                     .frame(minHeight: 48)
                     .background(selected ? Color.white : Color.clear, in: Capsule())
                     .contentShape(Rectangle())
