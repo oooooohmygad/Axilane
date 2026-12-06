@@ -13,6 +13,12 @@ struct NativeDashboardSettings: View {
     @AppStorage("axilane.preview.powerSaving") private var powerSaving = true
     @AppStorage("axilane.preview.imuFusion") private var imuFusion = false
     @AppStorage("axilane.preview.speedResponse") private var speedResponse = 1.4
+    @AppStorage("axilane.preview.nitroEnabled") private var nitroEnabled = false
+    @AppStorage("axilane.preview.nitroColor") private var nitroColor = NitroColorPreset.purple.rawValue
+    @AppStorage("axilane.preview.nitroMode") private var nitroMode = NitroTriggerMode.auto.rawValue
+    @AppStorage("axilane.preview.nitroDelay") private var nitroDelay = 2.0
+    @AppStorage("axilane.preview.nitroCooldown") private var nitroCooldown = true
+    @AppStorage("axilane.preview.nitroSensitivity") private var nitroSensitivity = NitroSensitivity.standard.rawValue
 
     private var fps: Int {
         store.model.availableFpsOptions.contains(savedFPS) ? savedFPS :
@@ -96,25 +102,44 @@ struct NativeDashboardSettings: View {
                             pending("优先使用车辆蓝牙数据", "待接入车辆 BLE 遥测", "antenna.radiowaves.left.and.right")
                         }
                         pending("下雨天气提醒", "待接入高德天气与定位", "cloud.rain")
-                        pending("氮气加速特效", "待接入原厂及算法触发引擎", "bolt.horizontal.fill")
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text("氮气特效配色").font(.subheadline.weight(.semibold))
-                            LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) {
-                                ForEach(NitroColorPreset.allCases) { preset in
-                                    let rgb = preset.swatchRGB
-                                    VStack(spacing: 4) {
-                                        Circle().fill(Color(red: rgb.r / 255, green: rgb.g / 255, blue: rgb.b / 255))
-                                            .frame(width: 12, height: 12)
-                                        Text(preset.shortLabel).font(.caption2)
-                                    }.frame(maxWidth: .infinity)
+                        Toggle("氮气加速特效（模拟预览）", isOn: $nitroEnabled)
+                        if nitroEnabled {
+                            VStack(alignment: .leading, spacing: 8) {
+                                Text("氮气特效配色").font(.subheadline.weight(.semibold))
+                                LazyVGrid(columns: Array(repeating: GridItem(.flexible()), count: 4)) {
+                                    ForEach(NitroColorPreset.allCases) { preset in
+                                        let rgb = preset.swatchRGB
+                                        Button { nitroColor = preset.rawValue } label: {
+                                            VStack(spacing: 4) {
+                                                Circle().fill(Color(red: rgb.r / 255, green: rgb.g / 255, blue: rgb.b / 255))
+                                                    .frame(width: 24, height: 24)
+                                                    .overlay(Circle().strokeBorder(BentoTokens.text, lineWidth: nitroColor == preset.rawValue ? 2 : 0))
+                                                Text(preset.shortLabel).font(.caption2)
+                                            }.frame(maxWidth: .infinity, minHeight: 44)
+                                        }.buttonStyle(.plain)
+                                            .accessibilityAddTraits(nitroColor == preset.rawValue ? .isSelected : [])
+                                    }
                                 }
                             }
-                            Text("上游配色目录 · 尚未启用特效").font(.caption)
-                        }.foregroundStyle(BentoTokens.secondary)
-                        pending("氮气触发方式", NitroTriggerMode.allCases.map(\.shortLabel).joined(separator: " / "), "bolt")
-                        pending("爆闪延迟", "\(NitroBoostConfig.minStrobeDelaySec)–\(NitroBoostConfig.maxStrobeDelaySec) 秒", "timer")
-                        pending("算法氮气蓄力冷却", "算法或自动模式下适用", "flame.fill")
-                        pending("算法触发灵敏度", NitroSensitivity.allCases.map(\.shortLabel).joined(separator: " / "), "waveform.path")
+                            Picker("氮气触发方式", selection: $nitroMode) {
+                                ForEach(NitroTriggerMode.allCases) { value in Text(value.shortLabel).tag(value.rawValue) }
+                            }.pickerStyle(.segmented)
+                            if nitroMode == NitroTriggerMode.factoryOnly.rawValue {
+                                Text("原厂模式等待真实车辆 BLE 数据；模拟预览不会伪造原厂触发。")
+                                    .font(.caption).foregroundStyle(BentoTokens.secondary)
+                            } else {
+                                Toggle("算法氮气蓄力冷却", isOn: $nitroCooldown)
+                                Picker("算法触发灵敏度", selection: $nitroSensitivity) {
+                                    ForEach(NitroSensitivity.allCases) { value in Text(value.shortLabel).tag(value.rawValue) }
+                                }.pickerStyle(.segmented)
+                            }
+                            VStack(alignment: .leading) {
+                                Text("爆闪延迟：\(nitroDelay, specifier: "%.1f") 秒")
+                                Slider(value: $nitroDelay, in: NitroBoostConfig.minStrobeDelaySec...NitroBoostConfig.maxStrobeDelaySec, step: 0.1)
+                            }
+                            Text("仅作用于手机模拟主题预览；真实 GPS 和车机投屏不启用此特效，不控制车辆动力。")
+                                .font(.caption).foregroundStyle(BentoTokens.secondary)
+                        }
                         Toggle("车速灵敏度优化", isOn: $imuFusion)
                         if imuFusion {
                             Picker("加速跟手度", selection: $speedResponse) {

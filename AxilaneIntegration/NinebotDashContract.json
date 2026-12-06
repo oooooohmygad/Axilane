@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "native_speed_fusion_adapter_written",
+  "status": "native_speed_fusion_and_simulated_nitro_settings_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -51,6 +51,11 @@
         "ingestHorizontalWorldAccel",
         "reset"
       ]
+    },
+    "nitro": {
+      "path": "Sources/NinebotDashCore/NitroBoostEngine.swift",
+      "blob": "81f5a2faea9ec026565eab035913d5b705b0ffc0",
+      "method": "step"
     }
   },
   "local": {
@@ -105,7 +110,7 @@
     "catalog": "DashboardTheme.allCases; no hardcoded metadata list",
     "theme_state": "selected applied theme shared by instrument and gallery; inspected theme independent",
     "favorites": "ThemeFavorites upstream encode/decode; Axilane local preferences",
-    "validation": "existing tests plus speed fusion freshness and response presets; latest CI pending",
+    "validation": "existing tests plus speed fusion and simulated Nitro settings fixtures; latest CI pending",
     "live_mode": {
       "explicit_opt_in": true,
       "foreground_only": true,
@@ -178,6 +183,14 @@
         "targetIP",
         "targetFps",
         "fiveInchPowerSaving"
+      ],
+      "simulated_preview_only": [
+        "nitroEnabled",
+        "nitroColor",
+        "nitroTrigger",
+        "nitroStrobeDelay",
+        "nitroCooldown",
+        "nitroSensitivity"
       ]
     },
     "projection": {
@@ -224,6 +237,15 @@
         "hardware_verified": false,
         "imu": "optional, both raw and fused GPS <=5 km/h required"
       }
+    },
+    "nitro": {
+      "source": "upstream NitroBoostEngine",
+      "scope": "phone simulated preview only",
+      "color_count": 8,
+      "factory": "no factory data; never fabricated",
+      "real_mode": false,
+      "transport": false,
+      "vehicle_control": false
     }
   }
 }

@@ -7,12 +7,14 @@ import NinebotDashCore
 private actor NativePreviewRenderer {
     private let renderer = DashboardRenderer()
     private let simulator = DemoRideSimulator()
+    private let nitro = NativeNitroPreview()
 
     func render(theme: DashboardTheme, model: NinebotDashboardModel, guides: Bool,
                 liveSnapshot: TelemetrySnapshot? = nil, maxScaleKmh: Double = 80) -> CGImage? {
         guard NativeThemeSelection.canRender(theme, model: model) else { return nil }
         var snapshot = liveSnapshot ?? simulator.advance(dt: 0.2, dashboardConnected: false)
         snapshot.maxScaleKmh = maxScaleKmh
+        snapshot = nitro.apply(to: snapshot, config: NativeNitroPreferences.load(), dt: 0.2)
         guard let buffer = renderer.renderPixelBuffer(snapshot: snapshot, theme: theme,
             screenProfile: model.screenProfile, drawKeepoutGuides: guides),
             CVPixelBufferGetWidth(buffer) == model.width,

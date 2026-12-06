@@ -225,3 +225,19 @@ precondition(fusion.estimate(now: sampleTime, uptime: 100.02)?.speedKmh == 36)
 precondition(NativeLiveSnapshot.make(gps: nil, battery: batterySample, now: sampleTime,
     estimate: .init(speedKmh: 10, forwardG: 0.1)) == nil)
 print("Native speed fusion freshness, three response presets and GPS fallback passed.")
+
+let nitro = NativeNitroPreview()
+precondition(NitroColorPreset.allCases.count == 8)
+for color in NitroColorPreset.allCases {
+    let config = NitroBoostConfig(enabled: true, mode: .algorithmOnly, colorPreset: color, strobeDelaySec: 1.5)
+    let rendered = nitro.apply(to: snapshot, config: config, dt: 0.2)
+    precondition(rendered.nitro.colorId == color.rawValue && rendered.nitro.strobeDelaySec == 1.5)
+    precondition(rendered.speedKmh == snapshot.speedKmh && rendered.isSimulated)
+    let real = nitro.apply(to: stationary, config: config, dt: 0.2)
+    precondition(!real.nitro.isActive && !real.nitro.isEnabled && !real.isSimulated)
+}
+let factory = nitro.apply(to: snapshot, config: NitroBoostConfig(enabled: true, mode: .factoryOnly), dt: 0.2)
+precondition(!factory.nitro.isActive && !factory.nitro.hasTank)
+let disabledNitro = nitro.apply(to: snapshot, config: .default, dt: 0.2)
+precondition(!disabledNitro.nitro.isEnabled)
+print("Nitro eight-color settings, factory absence and simulated-only isolation passed.")
