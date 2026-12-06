@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "debug_stationary_live_projection_and_serial_renderer_written",
+  "status": "native_speed_fusion_adapter_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -42,6 +42,15 @@
       "path": "Sources/NinebotDashCore/TelemetryModels.swift",
       "blob": "491288e1c7f1ba7fcea77e8ca8c15fac8c931811",
       "method": "ThemeCompatibility.supports(model:)"
+    },
+    "speed_fusion": {
+      "path": "Sources/NinebotDashCore/SpeedFusionEngine.swift",
+      "blob": "f0aa5a4e5cadc7d1017407a20cbda27dd8e2c94e",
+      "methods": [
+        "ingestGPSSpeed",
+        "ingestHorizontalWorldAccel",
+        "reset"
+      ]
     }
   },
   "local": {
@@ -96,7 +105,7 @@
     "catalog": "DashboardTheme.allCases; no hardcoded metadata list",
     "theme_state": "selected applied theme shared by instrument and gallery; inspected theme independent",
     "favorites": "ThemeFavorites upstream encode/decode; Axilane local preferences",
-    "validation": "15 native render cases, registry, GPS/battery, thumbnail, projection configuration and overlay fixtures; dedicated combined iOS compile pending",
+    "validation": "existing tests plus speed fusion freshness and response presets; latest CI pending",
     "live_mode": {
       "explicit_opt_in": true,
       "foreground_only": true,
@@ -107,7 +116,7 @@
       "battery_max_age_seconds": 8,
       "no_valid_speed": "withhold_live_frame",
       "power": "not_mapped_pending_sign_validation",
-      "imu": "not_integrated",
+      "imu": "optional 50Hz target polling of CoreMotion, upstream fusion engine, fresh GPS mandatory; fallback raw GPS on stale motion",
       "trip": "not_integrated",
       "casting": "DEBUG-only explicit stationary evaluation; no product or road activation"
     },
@@ -130,7 +139,9 @@
       "active": [
         "model",
         "keepout_guides",
-        "maxScaleKmh"
+        "maxScaleKmh",
+        "imuFusion",
+        "gpsLagCompensation"
       ],
       "saved_only": [
         "targetIP",
@@ -154,8 +165,6 @@
         "nitroStrobeDelay",
         "nitroCooldown",
         "nitroSensitivity",
-        "imuFusion",
-        "gpsLagCompensation",
         "httpPreview",
         "httpPort",
         "productUpdate",
@@ -212,7 +221,8 @@
         "limit_note": "conservative test cutoff, not a certified safety interlock",
         "no_simulated_fallback": true,
         "power_and_imu": false,
-        "hardware_verified": false
+        "hardware_verified": false,
+        "imu": "optional, both raw and fused GPS <=5 km/h required"
       }
     }
   }

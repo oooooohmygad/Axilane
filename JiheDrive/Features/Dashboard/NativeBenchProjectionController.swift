@@ -110,7 +110,8 @@ final class NativeBenchProjectionController: ObservableObject {
                     let wall = Date()
                     let battery = DashboardTelemetryAdapter.battery(now: wall)
                     guard let reading = self.gps.reading,
-                          let snapshot = NativeLiveSnapshot.make(gps: reading, battery: battery, now: wall),
+                          let rawSpeed = reading.speed(at: wall), rawSpeed <= 5,
+                          let snapshot = NativeLiveSnapshot.make(gps: reading, battery: battery, now: wall, estimate: self.gps.estimate(now: wall)),
                           snapshot.speedKmh <= 5 else {
                         self.stop(reason: "GPS 无效或检测到移动，停止真实数据台架测试")
                         return

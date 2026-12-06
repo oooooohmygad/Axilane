@@ -11,6 +11,8 @@ struct NativeDashboardSettings: View {
     @AppStorage("axilane.preview.targetIP") private var savedIP = ""
     @AppStorage("axilane.preview.targetFps") private var savedFPS = 0
     @AppStorage("axilane.preview.powerSaving") private var powerSaving = true
+    @AppStorage("axilane.preview.imuFusion") private var imuFusion = false
+    @AppStorage("axilane.preview.speedResponse") private var speedResponse = 1.4
 
     private var fps: Int {
         store.model.availableFpsOptions.contains(savedFPS) ? savedFPS :
@@ -113,8 +115,16 @@ struct NativeDashboardSettings: View {
                         pending("爆闪延迟", "\(NitroBoostConfig.minStrobeDelaySec)–\(NitroBoostConfig.maxStrobeDelaySec) 秒", "timer")
                         pending("算法氮气蓄力冷却", "算法或自动模式下适用", "flame.fill")
                         pending("算法触发灵敏度", NitroSensitivity.allCases.map(\.shortLabel).joined(separator: " / "), "waveform.path")
-                        pending("车速灵敏度优化", "待接入 IMU 融合", "gyroscope")
-                        pending("加速跟手度", "轻度 / 标准 / 激进", "speedometer")
+                        Toggle("车速灵敏度优化", isOn: $imuFusion)
+                        if imuFusion {
+                            Picker("加速跟手度", selection: $speedResponse) {
+                                ForEach(DashboardSpeedResponse.allCases, id: \.rawValue) { response in
+                                    Text(response.label).tag(response.rawValue)
+                                }
+                            }.pickerStyle(.segmented)
+                        }
+                        Text("下次手机测速或真实数据台架会话生效；无新鲜 GPS 时不使用惯导推算。")
+                            .font(.caption).foregroundStyle(BentoTokens.secondary)
                         VStack(alignment: .leading, spacing: 8) {
                             Text("速度表满刻度（km/h）")
                             Picker("速度表满刻度", selection: Binding(get: { store.maxScaleKmh }, set: store.setMaxScale)) {

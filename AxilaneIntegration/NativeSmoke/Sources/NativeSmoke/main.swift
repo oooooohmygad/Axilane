@@ -204,3 +204,24 @@ for model in models {
     if let frame { precondition(CVPixelBufferGetWidth(frame) == model.width && CVPixelBufferGetHeight(frame) == model.height) }
 }
 print("Stationary live data policy and serial native renderer fixtures passed.")
+
+let fusion = NativeSpeedFusion()
+for response in DashboardSpeedResponse.allCases {
+    fusion.reset(enabled: true, response: response)
+    precondition(fusion.estimate(now: sampleTime, uptime: 100) == nil)
+    fusion.ingestGPS(gpsSample(), now: sampleTime, uptime: 100)
+    precondition(fusion.estimate(now: sampleTime, uptime: 100)?.speedKmh == 36)
+    for i in 1...50 {
+        fusion.ingestMotion(x: 0, y: 0, rotation: 0, uptime: 100 + Double(i)/50)
+    }
+    precondition(fusion.estimate(now: sampleTime.addingTimeInterval(1), uptime: 101) != nil)
+    precondition(fusion.estimate(now: sampleTime.addingTimeInterval(4), uptime: 104) == nil)
+    precondition(fusion.estimate(now: sampleTime.addingTimeInterval(2), uptime: 102)?.speedKmh == 36)
+}
+fusion.reset(enabled: false, response: .standard)
+fusion.ingestGPS(gpsSample(), now: sampleTime, uptime: 100)
+fusion.ingestMotion(x: 10, y: 0, rotation: 0, uptime: 100.02)
+precondition(fusion.estimate(now: sampleTime, uptime: 100.02)?.speedKmh == 36)
+precondition(NativeLiveSnapshot.make(gps: nil, battery: batterySample, now: sampleTime,
+    estimate: .init(speedKmh: 10, forwardG: 0.1)) == nil)
+print("Native speed fusion freshness, three response presets and GPS fallback passed.")

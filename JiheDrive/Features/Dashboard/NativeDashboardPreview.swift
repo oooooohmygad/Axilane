@@ -60,7 +60,7 @@ struct NativeDashboardPreview: View {
                     .font(.footnote)
                     .frame(maxWidth: .infinity, minHeight: 100)
             }
-            Text(mode == .demo ? "模拟骑行 · 仅开发预览 · 非实时车速" : "手机 GPS · 非车机测速 · 行程及功率未接入")
+            Text(mode == .demo ? "模拟骑行 · 仅开发预览 · 非实时车速" : "手机 GPS / 可选 IMU · 非车机测速 · 功率未接入")
                 .font(.caption).foregroundStyle(BentoTokens.secondary)
             if mode == .gps {
                 Text(batteryLabel).font(.caption).foregroundStyle(BentoTokens.secondary)
@@ -81,7 +81,7 @@ struct NativeDashboardPreview: View {
                 if requested.mode == .gps {
                     let battery = DashboardTelemetryAdapter.battery()
                     batteryLabel = battery.map { "真实电池来源：\($0.source.rawValue)" } ?? "暂无有效设备数据"
-                    live = NativeLiveSnapshot.make(gps: gps.reading, battery: battery)
+                    live = NativeLiveSnapshot.make(gps: gps.reading, battery: battery, estimate: gps.estimate())
                     guard live != nil else {
                         frame = nil
                         renderedKey = nil

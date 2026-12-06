@@ -1,5 +1,6 @@
 #if canImport(NinebotDashCore)
 import CoreLocation
+import CoreMotion
 import SwiftUI
 
 /// Foreground-only, explicit opt-in GPS. Coordinates are neither retained nor uploaded.
@@ -7,6 +8,10 @@ import SwiftUI
 @MainActor
 final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerDelegate {
     private let manager = CLLocationManager()
+    private let motion = CMMotionManager()
+    private let fusion = NativeSpeedFusion()
+    private var useFusion = false
+    private var motionTimer: Timer?
     private var token: UUID?
     @Published private(set) var reading: DashboardGPSReading?
     @Published private(set) var status = "未启用手机测速"
@@ -21,6 +26,11 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
     }
 
     func start() -> UUID {
+        stopMotion()
+        let defaults = UserDefaults.standard
+        useFusion = defaults.bool(forKey: "axilane.preview.imuFusion")
+        let response = DashboardSpeedResponse(rawValue: defaults.double(forKey: "axilane.preview.speedResponse")) ?? .standard
+        fusion.reset(enabled: useFusion, response: response)
         let id = UUID()
         token = id
         reading = nil
@@ -32,6 +42,7 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
         guard token == id else { return }
         token = nil
         manager.stopUpdatingLocation()
+        stopMotion()
         reading = nil
         status = "未启用手机测速"
     }
@@ -49,8 +60,10 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
         case .authorizedAlways, .authorizedWhenInUse:
             status = "等待有效 GPS 速度"
             manager.startUpdatingLocation()
+            startMotion()
         case .denied, .restricted:
             manager.stopUpdatingLocation()
+            stopMotion()
             reading = nil
             status = "定位权限未开启"
         @unknown default:
@@ -65,7 +78,51 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
             speedMetersPerSecond: latest.speed, horizontalAccuracy: latest.horizontalAccuracy,
             speedAccuracy: latest.speedAccuracy)
         reading = value.speed(at: Date()) == nil ? nil : value
+        if let reading {
+            fusion.ingestGPS(reading, now: Date(), uptime: ProcessInfo.processInfo.systemUptime,
+                             course: latest.course >= 0 ? latest.course : nil, courseAccuracy: latest.courseAccuracy)
+        }
         status = reading == nil ? "GPS 速度暂不可用" : "手机 GPS 已就绪"
+    }
+
+    func estimate(now: Date = Date()) -> NativeSpeedFusion.Estimate? {
+        guard let reading, reading.speed(at: now) != nil else { return nil }
+        return fusion.estimate(now: now, uptime: ProcessInfo.processInfo.systemUptime)
+    }
+
+    private func startMotion() {
+        guard useFusion, motion.isDeviceMotionAvailable, motionTimer == nil else { return }
+        motion.deviceMotionUpdateInterval = 1.0 / 50.0
+        motion.startDeviceMotionUpdates(using: .xArbitraryZVertical)
+        // Poll latest sample on the main run loop; serial GPS and IMU access.
+        let timer = Timer(timeInterval: 1.0 / 50.0, repeats: true) { [weak self] _ in
+            Task { @MainActor in self?.sampleMotion() }
+        }
+        motionTimer = timer
+        RunLoop.main.add(timer, forMode: .common)
+    }
+
+    private func stopMotion() {
+        motionTimer?.invalidate()
+        motionTimer = nil
+        motion.stopDeviceMotionUpdates()
+    }
+
+    private func sampleMotion() {
+        guard token != nil, useFusion, let sample = motion.deviceMotion,
+              let reading, reading.speed(at: Date()) != nil else { return }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now >= sample.timestamp, now - sample.timestamp <= 0.25 else { return }
+        let a = sample.userAcceleration
+        let m = sample.attitude.rotationMatrix
+        let g = sample.gravity
+        // Same horizontal frame and sign convention as pinned upstream LocationMotionProvider.
+        let transpose = abs(m.m13*g.x + m.m23*g.y + m.m33*g.z + 1) <=
+                        abs(m.m31*g.x + m.m32*g.y + m.m33*g.z + 1)
+        let x = -9.80665 * (transpose ? m.m11*a.x + m.m21*a.y + m.m31*a.z : m.m11*a.x + m.m12*a.y + m.m13*a.z)
+        let y = -9.80665 * (transpose ? m.m12*a.x + m.m22*a.y + m.m32*a.z : m.m21*a.x + m.m22*a.y + m.m23*a.z)
+        let r = sample.rotationRate
+        fusion.ingestMotion(x: x, y: y, rotation: sqrt(r.x*r.x+r.y*r.y+r.z*r.z), uptime: sample.timestamp)
     }
 
     func locationManager(_ manager: CLLocationManager, didFailWithError error: Error) {

@@ -22,7 +22,7 @@ struct DashboardGPSReading: Sendable {
 
 enum NativeLiveSnapshot {
     static func make(gps: DashboardGPSReading?, battery: DashboardBatterySample?,
-                     now: Date = Date()) -> TelemetrySnapshot? {
+                     now: Date = Date(), estimate: NativeSpeedFusion.Estimate? = nil) -> TelemetrySnapshot? {
         guard let gps, let speed = gps.speed(at: now) else { return nil }
         let freshBattery = battery.flatMap { $0.isFresh(at: now) ? $0 : nil }
         let soc = freshBattery?.socPercent.flatMap { value -> Int? in
@@ -37,8 +37,9 @@ enum NativeLiveSnapshot {
         }
         // GPS speed is the only live motion signal for now. Do not invent trip,
         // IMU, heading or peak history. Power sign is not verified across protocols.
-        return TelemetrySnapshot(speedKmh: speed, gpsAccuracyMeters: gps.horizontalAccuracy,
-            hasGPSFix: true, telemetrySource: .gpsIMU,
+        let fused = estimate.flatMap { $0.speedKmh.isFinite && (0...360).contains($0.speedKmh) && $0.forwardG.isFinite ? $0 : nil }
+        return TelemetrySnapshot(speedKmh: fused?.speedKmh ?? speed, gpsAccuracyMeters: gps.horizontalAccuracy,
+            hasGPSFix: true, longitudinalG: fused?.forwardG ?? 0, telemetrySource: .gpsIMU,
             vehiclePowerWatts: nil, vehicleBatteryPercent: soc,
             vehicleBatteryVoltage: freshBattery?.voltageV, batterySourceKind: source,
             batteryIsEstimated: false, bleConnected: freshBattery != nil,
