@@ -14,4 +14,14 @@ Default SQLite file: ~/.axilane/observations.sqlite3. Back up using SQLite's bac
 python3 Sync/protection.py --repo . --baseline REVIEWED_FULL_COMMIT --candidate CANDIDATE_FULL_COMMIT
 ```
 Run protection from independently trusted code, with a reviewed baseline SHA provided by the orchestrator, never by an untrusted candidate or model. It reads Git objects and baseline rules, detects protected path adds/deletes/content/mode changes, does not approve exceptions, and does not validate runtime behavior. It is not yet an enforced merge gate. Changes to policy require separate review before pinning a new baseline.
-MCP adapter: expose only the five read-only/observation operations declared in mcp-tools.json. The JSON contract is transport-neutral; an MCP server must wrap non-object outputs in an object for structuredContent and validate requests. No raw shell, arbitrary URL, source write, approval, merge, credential or publish operations. The service is not registered as an MCP server yet.
+MCP adapter: exposes only the five read-only/observation operations declared in mcp-tools.json. The JSON contract is transport-neutral; an MCP server must wrap non-object outputs in an object for structuredContent and validate requests. No raw shell, arbitrary URL, source write, approval, merge, credential or publish operations. The local stdio adapter is implemented. It has no remote HTTP listener and must be installed by the trusted local operator.
+
+## Local MCP setup (v0.2.0)
+From a reviewed private checkout:
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r Sync/requirements-mcp.txt
+.venv/bin/python Sync/mcp_wire_test.py
+```
+For any stdio-compatible MCP host, configure command as the absolute path to .venv/bin/python and args as the absolute path to Sync/mcp_server.py. Optional host env AXILANE_LEDGER_PATH selects the private SQLite location. Only an operator with authorized upstream access may configure JIHE_UPSTREAM_READ_TOKEN; never place tokens in prompts, tracked config or logs. No automatic activation in a client's settings.
+The SDK and jsonschema direct dependency versions are pinned; transitive dependency locking/audit is still required before production. The protocol CI runs without repository secrets and uses fixture data. Public releases and actual remote observations are not exercised by this wire test.
