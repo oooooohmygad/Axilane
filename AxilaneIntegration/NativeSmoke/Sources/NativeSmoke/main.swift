@@ -43,3 +43,27 @@ for profile in profiles {
 }
 precondition(count == 15)
 print("15 native rendering cases passed. No casting or IPA produced.")
+
+let all = DashboardTheme.allCases
+precondition(Set(all).count == all.count)
+precondition(NativeThemeSelection.filtered(category: .all, style: nil, favorites: []).count == all.count)
+let favoriteSet: Set<DashboardTheme> = [.cyberSport, .asuka]
+let encoded = ThemeFavorites.encode(favoriteSet)
+precondition(ThemeFavorites.decode(encoded) == favoriteSet)
+precondition(Set(NativeThemeSelection.filtered(category: .favorites, style: nil, favorites: favoriteSet)) == favoriteSet)
+precondition(NativeThemeSelection.filtered(category: .all, style: nil, favorites: favoriteSet).prefix(2).allSatisfy { favoriteSet.contains($0) })
+precondition(NativeThemeSelection.filtered(category: .official, style: nil, favorites: []).allSatisfy { $0.tier == .official })
+precondition(NativeThemeSelection.filtered(category: .community, style: nil, favorites: []).allSatisfy { $0.tier == .community })
+for tag in ThemeStyleTag.allCases {
+    let actual = NativeThemeSelection.filtered(category: .all, style: tag, favorites: [])
+    precondition(Set(actual) == Set(all.filter { $0.styleTags.contains(tag) }))
+}
+for model in models {
+    precondition(!NativeThemeSelection.canRender(.asuka, model: model))
+    precondition(NativeThemeSelection.resolved(.asuka, model: model) != .asuka)
+    for theme in themes {
+        precondition(NativeThemeSelection.canRender(theme, model: model))
+        precondition(NativeThemeSelection.resolved(theme, model: model) == theme)
+    }
+}
+print("Registry, favorites, category/style filters and preview allowlist passed: \(all.count) registered themes.")

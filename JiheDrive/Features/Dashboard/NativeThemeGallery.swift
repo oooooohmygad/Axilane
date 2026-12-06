@@ -4,6 +4,7 @@ import NinebotDashCore
 
 /// Original registry metadata and favorites format, with Bento phone chrome.
 /// Unreviewed themes remain discoverable as metadata, not rendered or applied.
+@MainActor
 struct NativeThemeGallery: View {
     @ObservedObject var store: NativeThemeStore
     @State private var category: NativeThemeSelection.Category = .all
@@ -13,7 +14,11 @@ struct NativeThemeGallery: View {
     private var visible: [DashboardTheme] {
         NativeThemeSelection.filtered(category: category, style: style, favorites: store.favorites)
     }
-    private var focused: DashboardTheme? { inspected ?? store.activeTheme }
+    private var focused: DashboardTheme? {
+        if let inspected, visible.contains(inspected) { return inspected }
+        if let active = store.activeTheme, visible.contains(active) { return active }
+        return visible.first
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {

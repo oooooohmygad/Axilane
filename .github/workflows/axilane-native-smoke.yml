@@ -3,6 +3,7 @@ on:
   pull_request:
     paths:
       - 'AxilaneIntegration/NativeSmoke/**'
+      - 'JiheDrive/Features/Dashboard/NativeThemeSelection.swift'
       - 'AxilaneIntegration/NinebotDashContract.json'
       - '.github/workflows/axilane-native-smoke.yml'
   workflow_dispatch:
@@ -35,6 +36,7 @@ jobs:
           test -f "$RUNNER_TEMP/NinebotDash/LICENSE"
           test -f "$RUNNER_TEMP/NinebotDash/NOTICE"
           cp -R AxilaneIntegration/NativeSmoke "$RUNNER_TEMP/NativeSmoke"
+          cp JiheDrive/Features/Dashboard/NativeThemeSelection.swift "$RUNNER_TEMP/NativeSmoke/Sources/NativeSmoke/"
       - name: Native pixel buffer validation (no signing, no package publication)
         run: |
           swift run --package-path "$RUNNER_TEMP/NativeSmoke" NativeSmoke

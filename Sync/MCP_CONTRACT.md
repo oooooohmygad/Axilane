@@ -12,3 +12,5 @@ axilane://policy; axilane://upstreams; axilane://contract; axilane://architectur
 Reports compare pinned baseline to head, not persistent feature history. File-based candidate groups are heuristics, not proven features or dependency closures. GitHub compare file cap and bounded pagination block incomplete plans. Private-source access and licensing are pending. No auto merge, no release, no source mirroring implemented. Schedule workflows require activation on default branch of final private repository.
 
 Tool arrays are wrapped as {items: [...]} on the MCP wire. Input and output use JSON Schema validation. Local database writes by check_upstream are not source-code writes. No model-facing approval or integration mutation exists.
+
+Registered resource `axilane://dashboard-contract` exposes the fixed dashboard model catalog and current native preview integration limits. This is a read-only resource; it grants no release or asset permissions.

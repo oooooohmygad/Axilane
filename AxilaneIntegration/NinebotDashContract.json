@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "opt_in_private_preview_adapter_written",
+  "status": "shared_native_preview_and_catalog_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -47,7 +47,7 @@
   "local": {
     "telemetry": "implemented battery adapter; no speed/GPS injection yet",
     "projection_lease": "implemented contract only; not enforced by transport controllers",
-    "native_theme": "conditional SwiftUI native preview; default project not linked; no live telemetry injection",
+    "native_theme": "conditional shared instrument/gallery theme store; upstream registry metadata, favorites and filters; three previewable themes only; default app unlinked",
     "resolution": "manual upstream model screen profiles for private preview; negotiated transport not wired"
   },
   "preview": {
@@ -92,6 +92,10 @@
         "height": 770
       }
     ],
-    "render_test_cases": 15
+    "render_test_cases": 15,
+    "catalog": "DashboardTheme.allCases; no hardcoded metadata list",
+    "theme_state": "selected applied theme shared by instrument and gallery; inspected theme independent",
+    "favorites": "ThemeFavorites upstream encode/decode; Axilane local preferences",
+    "validation": "15 render cases plus actual registry/filter/allowlist tests; conditional iOS UI compile not yet verified"
   }
 }

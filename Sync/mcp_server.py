@@ -63,6 +63,7 @@ def build_server(db_path):
         "axilane://policy": (ROOT.parent / "AGENTS.md", "text/plain"),
         "axilane://upstreams": (ROOT / "upstreams.json", "application/json"),
         "axilane://contract": (ROOT / "mcp-tools.json", "application/json"),
+        "axilane://dashboard-contract": (ROOT.parent / "AxilaneIntegration" / "NinebotDashContract.json", "application/json"),
         "axilane://architecture": (ROOT.parent / "AxilaneIntegration" / "README.md", "text/plain"),
     }
     @server.list_resources()

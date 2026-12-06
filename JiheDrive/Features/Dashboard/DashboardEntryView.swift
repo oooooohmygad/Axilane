@@ -2,6 +2,7 @@ import SwiftUI
 
 /// Stage 2 routing host. No fake theme frames or enabled dashboard casting
 /// before the authorized native renderer and projection coordinator are integrated.
+@MainActor
 struct DashboardEntryView: View {
     private enum Section: String, CaseIterable {
         case dashboard = "仪表"
