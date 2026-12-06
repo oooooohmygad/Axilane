@@ -25,8 +25,12 @@ def replace_once(text, before, after):
 def adapt_content(text):
     text = replace_once(text, "struct ContentView: View {", """struct ContentView: View {
     let onCarPlay: () -> Void
-    init(onCarPlay: @escaping () -> Void) { self.onCarPlay = onCarPlay }
+    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed) {
+        self.onCarPlay = onCarPlay
+        _controller = StateObject(wrappedValue: DashboardController(hostBattery: hostBattery))
+    }
 """)
+    text = replace_once(text, "    @StateObject private var controller = DashboardController()", "    @StateObject private var controller: DashboardController")
     text = replace_once(text, "                liveTelemetrySection\n", "                // No standalone telemetry panel in Axilane reference layout.\n")
     text = replace_once(text, "                    navigationRow\n", """                    navigationRow
                     RowDivider()
@@ -63,6 +67,40 @@ def adapt_content(text):
     return text
 
 def adapt_controller(text):
+    # Module-boundary fix: initialize from the very same upstream streamer.
+    text = replace_once(text, "    @Published var streamStats = NinebotStreamStats()", "    @Published var streamStats: NinebotStreamStats")
+    text = replace_once(text, "    private let streamer = NinebotStreamer()", "    private let streamer: NinebotStreamer\n    private let hostBattery: AxilaneHostBatteryFeed")
+    text = replace_once(text, "    init() {\n        UIDevice.current.isBatteryMonitoringEnabled = true", """    init(hostBattery: AxilaneHostBatteryFeed) {
+        let streamer = NinebotStreamer()
+        self.streamer = streamer
+        self.streamStats = streamer.stats
+        self.hostBattery = hostBattery
+        UIDevice.current.isBatteryMonitoringEnabled = true""")
+    text = replace_once(text, "    private let batteryResolver = BatteryTelemetryResolver()", "    private let batteryResolver = BatteryTelemetryResolver()\n    private let hostBattery: AxilaneHostBatteryFeed")
+    text = replace_once(text, "        tileProcessor: DarkMapTileProcessor\n    ) {", "        tileProcessor: DarkMapTileProcessor,\n        hostBattery: AxilaneHostBatteryFeed\n    ) {")
+    text = replace_once(text, "        self.tileProcessor = tileProcessor", "        self.tileProcessor = tileProcessor\n        self.hostBattery = hostBattery")
+    text = replace_once(text, "        tileProcessor: tileProcessor\n    )", "        tileProcessor: tileProcessor,\n        hostBattery: hostBattery\n    )")
+    # Both the live and gallery paths go through the existing arbiter and resolver.
+    # Base BMS/meter takes precedence when present; no new BLE poller.
+    before = """            let bmsConnected = bmsStateSnapshot.isConnected
+            let bmsTel = smartBMSClient.telemetry
+            let bmsPowerFallback: Double? = (curBmsCfg.enabled && curBmsCfg.usePowerFallbackWhenNoVehicleOrController && bmsConnected)"""
+    after = """            let hostSample = hostBattery.read(now: Date(), uptime: now)
+            let bmsConnected = hostSample != nil || bmsStateSnapshot.isConnected
+            let bmsTel = hostSample?.telemetry ?? smartBMSClient.telemetry
+            let bmsEnabled = hostSample != nil || curBmsCfg.enabled
+            let bmsPowerFallback: Double? = (bmsEnabled && curBmsCfg.usePowerFallbackWhenNoVehicleOrController && bmsConnected)"""
+    if text.count(before) != 2:
+        raise ValueError("Original BMS input points changed")
+    text = text.replace(before, after)
+    before = "                bmsEnabled: curBmsCfg.enabled,"
+    if text.count(before) != 2:
+        raise ValueError("Original resolver input points changed")
+    text = text.replace(before, "                bmsEnabled: bmsEnabled,")
+    before = "                if case .connected(let name) = bmsStateSnapshot { return name }"
+    if text.count(before) != 2:
+        raise ValueError("Original battery source label changed")
+    text = text.replace(before, "                if let hostSample { return hostSample.source }\n" + before)
     a = text.index("    func checkForUpdates(manual: Bool = false) {")
     b = text.index("    func toggleNinebotStreaming()", a)
     return text[:a] + """    func checkForUpdates(manual: Bool = false) {
@@ -106,11 +144,16 @@ def stage_runtime(upstream, destination):
 import SwiftUI
 public struct AxilaneInstrumentRoot: View {
     private let onCarPlay: () -> Void
-    public init(onCarPlay: @escaping () -> Void) { self.onCarPlay = onCarPlay }
-    public var body: some View { ContentView(onCarPlay: onCarPlay) }
+    private let hostBattery: AxilaneHostBatteryFeed
+    public init(hostBattery: AxilaneHostBatteryFeed, onCarPlay: @escaping () -> Void) {
+        self.hostBattery = hostBattery
+        self.onCarPlay = onCarPlay
+    }
+    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery) }
 }
 #endif
 """, encoding="utf-8")
+    shutil.copyfile(HERE / "AxilaneHostBatteryFeed.swift", sources / "AxilaneHostBatteryFeed.swift")
     (destination / "Package.swift").write_text("""// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(

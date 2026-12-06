@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "full_upstream_runtime_migration_compile_lane_written",
+  "status": "full_runtime_compile_fix_and_host_battery_bridge_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -455,6 +455,19 @@
       "runtime activation and parity acceptance",
       "signed distribution"
     ],
-    "publication": false
+    "publication": false,
+    "compile_attempt": {
+      "commit": "a6e79f09d763418bcf25b1fa91c9c6f6ceace7a1",
+      "run_id": 47692703900,
+      "result": "failed at inaccessible NinebotStreamStats initializer after successful generation",
+      "fix": "initialize stats from same original streamer"
+    },
+    "host_battery": {
+      "status": "source adapter wired to both live and gallery original arbiter/resolver inputs, not mounted or tested",
+      "source": "existing Axilane BMS/meter adapter; no BLE connection created",
+      "freshness": "original observation timestamp, wall/monotonic age <=3s",
+      "fallback": "original native BMS when host sample unavailable, original power fallback setting retained",
+      "peaks": "host peak history not supplied"
+    }
   }
 }
