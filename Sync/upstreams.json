@@ -50,7 +50,11 @@
     "project.yml",
     "JiheDrive/Info.plist",
     "JiheDrive/JiheDrive.entitlements",
-    "JiheDriveWidget/"
+    "JiheDriveWidget/",
+    "JiheDrive/Core/Theme.swift",
+    "JiheDrive/Branding/",
+    "JiheDrive/Features/Dashboard/",
+    "AGENTS.md"
   ],
   "review_required": [
     "license",
