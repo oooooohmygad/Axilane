@@ -187,3 +187,20 @@ await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>)
 precondition(!idleUDP.stats.isRunning && !idlePXC.stats.isRunning)
 precondition(idlePXC.axilaneNegotiatedSize == nil)
 print("Transport overlay, profile and denied-start/idle-drain tests passed. No network session started.")
+
+let stationary = NativeLiveSnapshot.make(gps: gpsSample(speed: 0), battery: batterySample, now: sampleTime)!
+let deadline = sampleTime.addingTimeInterval(3)
+precondition(NativeProjectionFramePolicy.accepts(stationary, mode: .liveGPS, deadline: deadline, now: sampleTime))
+precondition(!NativeProjectionFramePolicy.accepts(stationary, mode: .simulated, deadline: nil, now: sampleTime))
+precondition(!NativeProjectionFramePolicy.accepts(snapshot, mode: .liveGPS, deadline: deadline, now: sampleTime))
+precondition(!NativeProjectionFramePolicy.accepts(live, mode: .liveGPS, deadline: deadline, now: sampleTime))
+precondition(!NativeProjectionFramePolicy.accepts(stationary, mode: .liveGPS, deadline: deadline, now: sampleTime.addingTimeInterval(4)))
+precondition(!NativeProjectionFramePolicy.accepts(stationary, mode: .liveGPS, deadline: nil, now: sampleTime))
+precondition(NativeProjectionFramePolicy.accepts(snapshot, mode: .simulated, deadline: nil))
+let worker = NativeProjectionFrameRenderer()
+for model in models {
+    let frame = await worker.render(snapshot: stationary, theme: .cyberSport, profile: model.screenProfile)
+    precondition(frame != nil)
+    if let frame { precondition(CVPixelBufferGetWidth(frame) == model.width && CVPixelBufferGetHeight(frame) == model.height) }
+}
+print("Stationary live data policy and serial native renderer fixtures passed.")

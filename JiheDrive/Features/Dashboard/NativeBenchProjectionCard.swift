@@ -10,6 +10,7 @@ struct NativeBenchProjectionCard: View {
     @AppStorage("axilane.preview.targetFps") private var fps = 0
     @AppStorage("axilane.preview.powerSaving") private var powerSaving = true
     @State private var confirm = false
+    @State private var mode: NativeProjectionDataMode = .simulated
     @State private var showLog = false
     private var config: NativeProjectionConfiguration? {
         try? NativeProjectionConfiguration(model: store.model, address: address, fps: fps)
@@ -18,8 +19,11 @@ struct NativeBenchProjectionCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Text("原生仪表台架测试").font(.headline)
-            Text("仅限车辆静止、非骑行状态测试。车机显示模拟数据，不是实际车速。")
+            Text("仅限车辆静止测试。真实数据模式读取手机 GPS 和现有电池设备，不代替原车仪表。")
                 .font(.footnote).foregroundStyle(BentoTokens.secondary)
+            Picker("数据模式", selection: $mode) {
+                ForEach(NativeProjectionDataMode.allCases, id: \.self) { Text($0.rawValue).tag($0) }
+            }.pickerStyle(.segmented).disabled(controller.phase != .idle)
             Text(controller.status).font(.subheadline.weight(.medium))
             if let stats = controller.stats {
                 LabeledContent("连接", value: stats.isConnected ? "已连接" : "等待连接")
@@ -52,14 +56,14 @@ struct NativeBenchProjectionCard: View {
         .padding(BentoTokens.cardInset)
         .background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: BentoTokens.cardRadius))
         .confirmationDialog("确认车辆静止并仅用于台架测试", isPresented: $confirm, titleVisibility: .visible) {
-            Button("确认开始模拟投屏") {
+            Button(mode == .simulated ? "确认开始模拟投屏" : "确认读取真实数据") {
                 guard let config, let theme = store.activeTheme else { return }
                 controller.start(config: config, theme: theme, maxScale: store.maxScaleKmh,
-                                 powerSaving: powerSaving, confirmed: true)
+                                 powerSaving: powerSaving, confirmed: true, mode: mode)
             }
             Button("取消", role: .cancel) {}
         } message: {
-            Text("投屏期间仪表可能显示模拟速度。离开仪表、打开设置或切到后台将自动请求停止。")
+            Text("模拟模式不代表实际车速；真实模式须授权定位，GPS 无效或检测到移动将停止。离开仪表、打开设置或切到后台也会停止。")
         }
         .sheet(isPresented: $showLog) {
             NavigationStack {

@@ -34,7 +34,9 @@ final class NativeProjectionTransport {
     private var lease: ProjectionSessionGate.Lease?
     private var config: NativeProjectionConfiguration?
     private var theme: DashboardTheme?
-    private var renderer: DashboardRenderer?
+    private var renderer: NativeProjectionFrameRenderer?
+    private var mode: NativeProjectionDataMode = .simulated
+    private var rendering = false
     private let gate: ProjectionSessionGate
     private(set) var state: State = .idle
 
@@ -68,14 +70,16 @@ final class NativeProjectionTransport {
 
     @discardableResult
     func startBench(configuration: NativeProjectionConfiguration, theme: DashboardTheme,
-                    confirmedStationaryBench: Bool, powerSaving: Bool = true) -> Bool {
+                    confirmedStationaryBench: Bool, powerSaving: Bool = true,
+                    mode: NativeProjectionDataMode = .simulated) -> Bool {
         guard confirmedStationaryBench, state == .idle,
               NativeThemeSelection.canRender(theme, model: configuration.model),
               let token = gate.acquire(.nativeDashboard) else { return false }
         lease = token
         config = configuration
         self.theme = theme
-        renderer = DashboardRenderer()
+        self.mode = mode
+        renderer = NativeProjectionFrameRenderer()
         state = .active
         if configuration.model.brand == .zeeho {
             let value = ZeehoPXCStreamer()
@@ -92,12 +96,15 @@ final class NativeProjectionTransport {
         return true
     }
 
-    /// Bench snapshots only. Upstream performs encoding, pacing and packetization.
+    /// Explicit stationary test snapshots only. Mode and freshness are checked before and after render.
     /// No frame is submitted when the upstream has no video demand or PXC dimensions.
     @discardableResult
-    func submitBench(_ snapshot: TelemetrySnapshot) -> Bool {
-        guard state == .active, snapshot.isSimulated, let engine, let config,
-              let theme, let renderer else { return false }
+    func submitBench(_ snapshot: TelemetrySnapshot, deadline: Date? = nil) async -> Bool {
+        guard state == .active, !rendering, let token = lease, let engine, let config,
+              let theme, let renderer,
+              NativeProjectionFramePolicy.accepts(snapshot, mode: mode, deadline: deadline) else { return false }
+        rendering = true
+        defer { if lease == token { rendering = false } }
         let profile: DashScreenProfile?
         switch engine {
         case .ninebot(let value):
@@ -108,11 +115,13 @@ final class NativeProjectionTransport {
             profile = NativeProjectionProfile.resolve(model: config.model, negotiated: value.axilaneNegotiatedSize)
         }
         guard let profile, profile.isCoveredBy(theme.compatibility),
-              let frame = renderer.renderPixelBuffer(snapshot: snapshot, theme: theme, screenProfile: profile),
-              CVPixelBufferGetWidth(frame) == Int(profile.width),
-              CVPixelBufferGetHeight(frame) == Int(profile.height) else { return false }
+              let frame = await renderer.render(snapshot: snapshot, theme: theme, profile: profile),
+              !Task.isCancelled, state == .active, lease == token,
+              NativeProjectionFramePolicy.accepts(snapshot, mode: mode, deadline: deadline) else { return false }
         switch engine {
-        case .ninebot(let value): value.submitFrame(frame)
+        case .ninebot(let value):
+            guard value.acceptsVideoFrames else { return false }
+            value.submitFrame(frame)
         case .zeeho(let value):
             // Reject a frame if a reconnect changed the negotiated size while rendering.
             guard let size = value.axilaneNegotiatedSize,
@@ -131,6 +140,7 @@ final class NativeProjectionTransport {
                 guard state == .stopping, lease == token else { return }
                 self.engine = nil
                 renderer = nil
+                rendering = false
                 config = nil
                 theme = nil
                 lease = nil

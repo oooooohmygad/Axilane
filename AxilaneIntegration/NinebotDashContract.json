@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "debug_stationary_bench_controls_written",
+  "status": "debug_stationary_live_projection_and_serial_renderer_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -109,7 +109,7 @@
       "power": "not_mapped_pending_sign_validation",
       "imu": "not_integrated",
       "trip": "not_integrated",
-      "casting": false
+      "casting": "DEBUG-only explicit stationary evaluation; no product or road activation"
     },
     "thumbnails": {
       "source": "native renderer",
@@ -189,9 +189,9 @@
         "stop": "local queue drain and PXC worker group completion; no remote acknowledgement",
         "negotiated_size": "runtime profile only; not new model"
       },
-      "validation": "isolated transport fixtures plus dedicated conditional iOS compile workflow; results pending; no network or hardware tests",
-      "debug_bench_ui": "explicit confirmation only in DEBUG && AXILANE_NATIVE_TRANSPORT; stationary simulated snapshots, no real riding",
-      "frame_schedule": "effectiveFPS target; no catch-up burst; demand gated; main actor rendering pending profiling",
+      "validation": "fixture tests and combined iOS compile pending for this change",
+      "debug_bench_ui": "explicit DEBUG-only stationary evaluation: simulated or GPS + BMS/meter data; no riding or release activation",
+      "frame_schedule": "demand-gated, serial render actor; recheck lease, cancellation, mode and data deadline before submit; no catch-up burst",
       "stop_on": [
         "tab change",
         "theme page",
@@ -203,7 +203,17 @@
         "transport stopped"
       ],
       "power_saving": "upstream five-inch UDP demand gate; next bench start; no BLE reduction",
-      "diagnostics": "local status history 40 entries, stats/frames/fps, negotiated size"
+      "diagnostics": "local status history 40 entries, stats/frames/fps, negotiated size",
+      "live_stationary": {
+        "gps_max_age_seconds": 3,
+        "battery_max_age_seconds": 8,
+        "wait_timeout_seconds": 30,
+        "stop_above_kmh": 5,
+        "limit_note": "conservative test cutoff, not a certified safety interlock",
+        "no_simulated_fallback": true,
+        "power_and_imu": false,
+        "hardware_verified": false
+      }
     }
   }
 }

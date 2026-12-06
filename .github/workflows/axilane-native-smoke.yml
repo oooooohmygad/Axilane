@@ -5,6 +5,7 @@ on:
       - 'AxilaneIntegration/NativeSmoke/**'
       - 'AxilaneIntegration/apply_transport_overlay.py'
       - 'JiheDrive/Features/Dashboard/NativeProjectionTransport.swift'
+      - 'JiheDrive/Features/Dashboard/NativeProjectionFramePolicy.swift'
       - 'JiheDrive/Features/Dashboard/ProjectionSessionGate.swift'
       - 'JiheDrive/Features/Dashboard/NativeThemeSelection.swift'
       - 'JiheDrive/Features/Dashboard/NativeThumbnailCache.swift'
@@ -44,7 +45,7 @@ jobs:
           test -f "$RUNNER_TEMP/NinebotDash/NOTICE"
           python3 AxilaneIntegration/apply_transport_overlay.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-disposable-checkout
           cp -R AxilaneIntegration/NativeSmoke "$RUNNER_TEMP/NativeSmoke"
-          cp JiheDrive/Features/Dashboard/NativeThemeSelection.swift JiheDrive/Features/Dashboard/NativeLiveSnapshot.swift JiheDrive/Features/Dashboard/DashboardTelemetry.swift JiheDrive/Features/Dashboard/NativeThumbnailCache.swift JiheDrive/Features/Dashboard/NativeProjectionConfiguration.swift JiheDrive/Features/Dashboard/NativeProjectionTransport.swift JiheDrive/Features/Dashboard/ProjectionSessionGate.swift "$RUNNER_TEMP/NativeSmoke/Sources/NativeSmoke/"
+          cp JiheDrive/Features/Dashboard/NativeThemeSelection.swift JiheDrive/Features/Dashboard/NativeLiveSnapshot.swift JiheDrive/Features/Dashboard/DashboardTelemetry.swift JiheDrive/Features/Dashboard/NativeThumbnailCache.swift JiheDrive/Features/Dashboard/NativeProjectionConfiguration.swift JiheDrive/Features/Dashboard/NativeProjectionTransport.swift JiheDrive/Features/Dashboard/ProjectionSessionGate.swift JiheDrive/Features/Dashboard/NativeProjectionFramePolicy.swift "$RUNNER_TEMP/NativeSmoke/Sources/NativeSmoke/"
       - name: Native pixel buffer validation (no signing, no package publication)
         run: |
           swift run --package-path "$RUNNER_TEMP/NativeSmoke" NativeSmoke

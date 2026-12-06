@@ -6,22 +6,62 @@ import NinebotDashCore
 /// no background casting and no simulated data labelled as real riding telemetry.
 @MainActor
 final class NativeBenchProjectionController: ObservableObject {
-    enum Phase: Equatable { case idle, running, stopping }
+    enum Phase: Equatable { case idle, preparing, running, stopping }
     @Published private(set) var phase: Phase = .idle
     @Published private(set) var status = "未开始台架投屏"
     @Published private(set) var stats: NinebotStreamStats?
     @Published private(set) var resolution: String?
     @Published private(set) var submittedFrames: UInt64 = 0
     @Published private(set) var log: [String] = []
+    @Published private(set) var dataMode: NativeProjectionDataMode = .simulated
+    private let gps = DashboardGPSProvider()
+    private var gpsToken: UUID?
     private let transport = NativeProjectionTransport()
     private var task: Task<Void, Never>?
     private var runID = UUID()
 
     func start(config: NativeProjectionConfiguration, theme: DashboardTheme,
-               maxScale: Double, powerSaving: Bool, confirmed: Bool) {
+               maxScale: Double, powerSaving: Bool, confirmed: Bool,
+               mode: NativeProjectionDataMode = .simulated) {
         guard phase == .idle, confirmed else { return }
+        dataMode = mode
+        if mode == .liveGPS {
+            phase = .preparing
+            status = "等待真实 GPS 数据，尚未开启投屏"
+            gpsToken = gps.start()
+            let id = UUID()
+            runID = id
+            task = Task { [weak self] in
+                let start = ProcessInfo.processInfo.systemUptime
+                while !Task.isCancelled {
+                    guard let self, self.runID == id, self.phase == .preparing else { return }
+                    let now = Date()
+                    if let gps = self.gps.reading, let speed = gps.speed(at: now) {
+                        guard speed <= 5 else { self.stop(reason: "检测到移动，结束静止测试"); return }
+                        self.begin(config: config, theme: theme, maxScale: maxScale,
+                                   powerSaving: powerSaving, mode: mode)
+                        return
+                    }
+                    self.status = self.gps.status
+                    if ProcessInfo.processInfo.systemUptime - start > 30 {
+                        self.stop(reason: "GPS 等待超时")
+                        return
+                    }
+                    try? await Task.sleep(nanoseconds: 200_000_000)
+                }
+            }
+        } else {
+            begin(config: config, theme: theme, maxScale: maxScale, powerSaving: powerSaving, mode: mode)
+        }
+    }
+
+    private func begin(config: NativeProjectionConfiguration, theme: DashboardTheme,
+                       maxScale: Double, powerSaving: Bool, mode: NativeProjectionDataMode) {
         guard transport.startBench(configuration: config, theme: theme,
-                                    confirmedStationaryBench: confirmed, powerSaving: powerSaving) else {
+                                    confirmedStationaryBench: true, powerSaving: powerSaving, mode: mode) else {
+            stopGPS()
+            phase = .idle
+            task = nil
             status = "无法启动：主题不兼容或另一投屏会话占用资源"
             append(status)
             return
@@ -31,7 +71,7 @@ final class NativeBenchProjectionController: ObservableObject {
         stats = nil
         resolution = nil
         status = "正在等待仪表连接"
-        append("台架投屏：\(config.model.displayName) · \(config.effectiveFPS) FPS 上限")
+        append("台架投屏：\(config.model.displayName) · \(mode.rawValue) · \(config.effectiveFPS) FPS 上限")
         let id = UUID()
         runID = id
         task = Task { [weak self] in
@@ -64,11 +104,37 @@ final class NativeBenchProjectionController: ObservableObject {
                         return
                     }
                 }
+                var live: TelemetrySnapshot?
+                var deadline: Date?
+                if mode == .liveGPS {
+                    let wall = Date()
+                    let battery = DashboardTelemetryAdapter.battery(now: wall)
+                    guard let reading = self.gps.reading,
+                          let snapshot = NativeLiveSnapshot.make(gps: reading, battery: battery, now: wall),
+                          snapshot.speedKmh <= 5 else {
+                        self.stop(reason: "GPS 无效或检测到移动，停止真实数据台架测试")
+                        return
+                    }
+                    live = snapshot
+                    deadline = reading.observedAt.addingTimeInterval(3)
+                    if let battery, let gpsDeadline = deadline {
+                        deadline = min(gpsDeadline, battery.observedAt.addingTimeInterval(8))
+                    }
+                }
                 if self.transport.acceptsFrames {
-                    var snapshot = simulator.advance(dt: min(0.25, max(0, now - lastFrame)),
+                    var snapshot: TelemetrySnapshot
+                    if mode == .liveGPS {
+                        guard let live else { self.stop(reason: "缺少真实数据"); return }
+                        snapshot = live
+                        snapshot.dashboardConnected = self.transport.stats?.isConnected == true
+                    } else {
+                        snapshot = simulator.advance(dt: min(0.25, max(0, now - lastFrame)),
                                                      dashboardConnected: self.transport.stats?.isConnected == true)
+                    }
                     snapshot.maxScaleKmh = maxScale
-                    if self.transport.submitBench(snapshot) { self.submittedFrames += 1 }
+                    let submitted = await self.transport.submitBench(snapshot, deadline: deadline)
+                    guard !Task.isCancelled, self.runID == id, self.phase == .running else { return }
+                    if submitted { self.submittedFrames += 1 }
                 }
                 lastFrame = now
                 // No catch-up burst: if rendering exceeds the period, skip missed slots.
@@ -79,8 +145,9 @@ final class NativeBenchProjectionController: ObservableObject {
     }
 
     func stop(reason: String = "用户停止投屏") {
-        guard phase == .running else { return }
+        guard phase == .running || phase == .preparing else { return }
         phase = .stopping
+        stopGPS()
         runID = UUID()
         task?.cancel()
         task = nil
@@ -101,6 +168,11 @@ final class NativeBenchProjectionController: ObservableObject {
             append(status)
             task = nil
         }
+    }
+
+    private func stopGPS() {
+        if let token = gpsToken { gps.stop(token) }
+        gpsToken = nil
     }
 
     private func append(_ value: String) {

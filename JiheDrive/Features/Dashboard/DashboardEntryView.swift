@@ -105,7 +105,7 @@ struct DashboardEntryView: View {
                             if bench.phase == .idle {
                                 NativeDashboardPreview(model: themeStore.model, theme: theme, guides: themeStore.guides, allowsLive: true, maxScaleKmh: themeStore.maxScaleKmh)
                             } else {
-                                Text("台架模拟投屏中 · 手机预览暂停").font(.footnote)
+                                Text("台架测试 · 手机预览暂停").font(.footnote)
                             }
                             #else
                             NativeDashboardPreview(model: themeStore.model, theme: theme, guides: themeStore.guides, allowsLive: true, maxScaleKmh: themeStore.maxScaleKmh)
