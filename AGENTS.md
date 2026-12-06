@@ -9,3 +9,5 @@ This is a private staging branch, not the final product repository. Preserve the
 - Keep source baselines, pending features and actual integration state distinct. Review changes and dependencies before integrating. Never update a lock or hashes simply to bypass a failing check.
 - GPL and resource authorization must be verified before incorporating or distributing upstream code/assets. No legacy signing material or MFi credentials copied. If legally required signing credentials are missing, release fails closed. Use independent three-part product versions.
 - No direct push to main, no weakening tests, no unsigned product release. Do not call a mockup a working implementation.
+
+- Dashboard model catalog: use only the five registered NinebotDash models (4.3inch, 5inch, 7inch, zeeho6.2inch, zeehoae3). Do not infer additional hardware models from PXC-reported dimensions, comments, or pixel-buffer tests. Review actual upstream registry changes before introducing new entries. Preserve original negotiation behavior independently of the catalog.

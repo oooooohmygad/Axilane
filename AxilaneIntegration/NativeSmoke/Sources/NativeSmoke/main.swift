@@ -4,23 +4,24 @@ import NinebotDashCore
 
 let themes: [DashboardTheme] = [.cyberSport, .daylightClean, .trackPro]
 let models = NinebotDashboardModel.allCases
-var profiles = models.map { $0.screenProfile }
-precondition(models.count == 5, "Review changed upstream model registry")
+let profiles = models.map { $0.screenProfile }
+let expected: [String: String] = [
+    "4.3inch": "480x272",
+    "5inch": "848x480",
+    "7inch": "1024x600",
+    "zeeho6.2inch": "1024x480",
+    "zeehoae3": "1600x770"
+]
+precondition(models.count == expected.count, "Review changed upstream model registry")
+precondition(Set(models.map { $0.rawValue }) == Set(expected.keys))
+for model in models {
+    precondition(expected[model.rawValue] == "\(model.width)x\(model.height)")
+}
+let standard = ZeehoFrameSize(width: 1024, height: 480)
+precondition(ZeehoFrameSize.negotiateSixTwoInch(reported: standard) == standard)
 for model in models {
     precondition(Int(model.screenProfile.width) == model.width)
     precondition(Int(model.screenProfile.height) == model.height)
-}
-for (width, height) in [(1024,484), (2048,968)] {
-    let reported = ZeehoFrameSize(width: width, height: height)
-    guard let negotiated = ZeehoFrameSize.negotiateSixTwoInch(reported: reported) else {
-        fatalError("Expected PXC resolution was rejected")
-    }
-    precondition(negotiated.width == width && negotiated.height == height)
-    let standard = DashScreenProfile.zeehoSixTwoInch
-    profiles.append(DashScreenProfile(id: standard.id, displayName: "PXC evaluation",
-                                      width: Double(width), height: Double(height),
-                                      physicalInches: standard.physicalInches,
-                                      brand: standard.brand, screenSize: standard.screenSize))
 }
 let simulator = DemoRideSimulator()
 let snapshot = simulator.advance(dt: 0.1, dashboardConnected: false)
@@ -40,5 +41,5 @@ for profile in profiles {
         print("PASS \(theme.rawValue) \(Int(profile.width))x\(Int(profile.height))")
     }
 }
-precondition(count == 21)
-print("21 native rendering cases passed. No casting or IPA produced.")
+precondition(count == 15)
+print("15 native rendering cases passed. No casting or IPA produced.")

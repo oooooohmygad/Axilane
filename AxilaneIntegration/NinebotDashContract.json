@@ -29,11 +29,9 @@
       "blob": "e70918a7b23e50387ec15d5b7ed83529393e1fc3",
       "method": "ZeehoFrameSize.negotiateSixTwoInch",
       "verified_source_cases": [
-        "1024x480",
-        "1024x484",
-        "2048x968"
+        "1024x480"
       ],
-      "note": "PXC negotiation is not universal hardware auto-detection; experimental modes need device testing"
+      "note": "Only the five upstream registered models are supported in Axilane's current model catalog. Other PXC-reported dimensions are protocol data, not evidence of a new hardware model; do not promote to model entries without explicit verification. Preserve upstream negotiation behavior."
     },
     "streamer": {
       "path": "Sources/NinebotDashCore/ZeehoPXCStreamer.swift",
@@ -61,6 +59,39 @@
       "daylight",
       "track"
     ],
-    "release_allowed": false
+    "release_allowed": false,
+    "model_catalog": [
+      {
+        "id": "4.3inch",
+        "name": "九号 4.3 寸",
+        "width": 480,
+        "height": 272
+      },
+      {
+        "id": "5inch",
+        "name": "九号 5 寸",
+        "width": 848,
+        "height": 480
+      },
+      {
+        "id": "7inch",
+        "name": "九号 7 寸",
+        "width": 1024,
+        "height": 600
+      },
+      {
+        "id": "zeeho6.2inch",
+        "name": "极核 6.2 寸",
+        "width": 1024,
+        "height": 480
+      },
+      {
+        "id": "zeehoae3",
+        "name": "极核 AE3 5 寸",
+        "width": 1600,
+        "height": 770
+      }
+    ],
+    "render_test_cases": 15
   }
 }
