@@ -1,47 +1,24 @@
 import SwiftUI
 import UIKit
 
-/// Apple HIG 设计令牌：语义色随浅/深色自动切换，字号走 SF Pro 默认层级。
+/// Axilane 手机界面视觉桥接：保留业务状态语义色与原有排版。
 enum Theme {
-    // MARK: - 背景与表面（冷灰蓝，避免系统白过刺）
-
-    /// 页面底：#EEF1F5 / 深色 #111825
-    static let groupedBackground = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.067, green: 0.094, blue: 0.145, alpha: 1) // #111825
-            : UIColor(red: 0.933, green: 0.945, blue: 0.961, alpha: 1) // #EEF1F5
-    })
-    /// 卡片：白 / 深色 #1C2534
-    static let surface = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.110, green: 0.145, blue: 0.204, alpha: 1) // #1C2534
-            : UIColor.white
-    })
-    /// 行内弱填充
+    // MARK: - Axilane Color Bento phone surfaces
+    // Keep semantic warning/control colors and original vehicle/theme artwork unchanged.
+    static let groupedBackground = BentoTokens.canvas
+    static let surface = BentoTokens.surface
     static let surfaceAlt = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
             ? UIColor.white.withAlphaComponent(0.08)
-            : UIColor(red: 0.47, green: 0.52, blue: 0.59, alpha: 0.12)
+            : UIColor.black.withAlphaComponent(0.05)
     })
-    /// 抬升一层
-    static let elevated = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.106, green: 0.141, blue: 0.196, alpha: 1)
-            : UIColor(red: 0.969, green: 0.976, blue: 0.988, alpha: 1) // #F7F9FC
-    })
-    /// 顶部氛围 #E4EEF8
-    static let canvasTop = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor(red: 0.078, green: 0.110, blue: 0.165, alpha: 1) // #141C2A
-            : UIColor(red: 0.894, green: 0.933, blue: 0.973, alpha: 1) // #E4EEF8
-    })
+    static let elevated = BentoTokens.elevated
+    static let canvasTop = BentoTokens.canvas
 
-    // MARK: - 文字
-
-    static let label = Color(uiColor: .label)
-    static let secondary = Color(uiColor: .secondaryLabel)
+    static let label = BentoTokens.text
+    static let secondary = BentoTokens.secondary
     static let tertiary = Color(uiColor: .tertiaryLabel)
-    static let ink = Color(uiColor: .label)
+    static let ink = BentoTokens.text
 
     // MARK: - 分隔
 
@@ -76,17 +53,13 @@ enum Theme {
     // MARK: - 布局（8pt 网格，4pt 细分）
 
     static let page: CGFloat = 16
-    static let cardRadius: CGFloat = 12
+    static let cardRadius: CGFloat = BentoTokens.cardRadius
     static let buttonRadius: CGFloat = 10
     static let tap: CGFloat = 44
 
     // MARK: - 阴影（深色略加强，浅色保持极淡）
 
-    static let cardShadow = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor.black.withAlphaComponent(0.45)
-            : UIColor.black.withAlphaComponent(0.06)
-    })
+    static let cardShadow = Color.clear
 
     static let softShadow = Color(uiColor: UIColor { traits in
         traits.userInterfaceStyle == .dark
