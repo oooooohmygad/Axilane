@@ -8,7 +8,7 @@ import Security
 /// 来源优先级：
 /// 1. Keychain（首次导入后持久化）
 /// 2. App 内置资源 Certificate.p7b / Leaf.cer / Private.x963
-/// 3. 「文件」App → JiheDrive → IdentityImport/ 目录下的三件套（导入后删除私钥暂存）
+/// 3. 「文件」App → Axilane → IdentityImport/ 目录下的三件套（导入后删除私钥暂存）
 struct CPAccessoryIdentity {
 
     let certificateChain: Data
@@ -84,11 +84,11 @@ struct CPAccessoryIdentity {
 
     // MARK: - 持久化
 
-    private static let service = "com.qianxu.jihedrive.cp.identity.v1"
+    private static let service = "com.hanlin.axilane.cp.identity.v1"
     private static let chainAccount = "certificate-chain"
     private static let leafAccount = "leaf-certificate"
     private static let keyAccount = "private-key-x963"
-    private static let accessGroup = "com.qianxu.jihedrive"
+    private static var accessGroup: String? { KeychainStore.sharedAccessGroup }
 
     static func load() throws -> CPAccessoryIdentity {
         if let (chain, leaf, keyData) = readKeychain() {
@@ -104,7 +104,7 @@ struct CPAccessoryIdentity {
             persist(chain: chain, leaf: leaf, key: keyData)
             return identity
         }
-        throw IdentityError.missing("未找到身份。请把 certificate.p7b、leaf.cer、private.x963 放入「文件」App 的 JiheDrive/IdentityImport/ 目录，或联系构建者内置身份。")
+        throw IdentityError.missing("未找到身份。请把 certificate.p7b、leaf.cer、private.x963 放入「文件」App 的 Axilane/IdentityImport/ 目录，或联系构建者内置身份。")
     }
 
     static func deleteStoredIdentity() {
@@ -172,7 +172,7 @@ struct CPAccessoryIdentity {
             var add = query(account: account, returnData: false)
             add[kSecValueData as String] = value
             add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            add[kSecAttrAccessGroup as String] = accessGroup
+            if let accessGroup { add[kSecAttrAccessGroup as String] = accessGroup }
             var status = SecItemAdd(add as CFDictionary, nil)
             if status == errSecDuplicateItem {
                 SecItemUpdate(query(account: account, returnData: false) as CFDictionary,

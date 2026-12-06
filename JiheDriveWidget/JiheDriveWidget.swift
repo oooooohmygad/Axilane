@@ -614,7 +614,7 @@ struct AxilaneWidgetBundle: WidgetBundle {
 }
 
 struct AxilaneHomeWidget: Widget {
-    let kind = "JiheDriveWidget"
+    let kind = "AxilaneWidget"
 
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: kind, provider: SnapshotProvider()) { entry in

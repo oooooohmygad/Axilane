@@ -71,7 +71,11 @@
     "DISCLAIMER.md",
     "branding/",
     "JiheDrive/Features/Login/LoginView.swift",
-    "JiheDrive/Features/Settings/DisclaimerSheet.swift"
+    "JiheDrive/Features/Settings/DisclaimerSheet.swift",
+    "JiheDrive/Core/KeychainStore.swift",
+    "JiheDrive/Core/WidgetSnapshot.swift",
+    "JiheDrive/Core/CarPlayMirror/CPIdentity.swift",
+    "JiheDrive/Core/ZeehoMirror/ZeehoMirrorIdentity.swift"
   ],
   "review_required": [
     "license",
@@ -188,8 +192,12 @@
     "release_repository": null,
     "updates_enabled": false,
     "release_enabled": false,
-    "legacy_identity": "retain existing bundle IDs, App Group, Keychain, WidgetKit kind and local storage keys until explicit signing/data migration; no credentials changed",
+    "legacy_identity": "new isolated app namespace; existing legacy UserDefaults keys remain internally for compatibility; no automatic old container or keychain migration; signed profile/MFi verification pending",
     "repository_rename": "pending: existing Axilane repository name occupied; connector has no rename/admin action",
-    "source_provenance": "real upstream names and source paths retained"
+    "source_provenance": "actual upstream names and existing source paths retained",
+    "bundle_identifier": "com.hanlin.axilane",
+    "widget_bundle_identifier": "com.hanlin.axilane.widget",
+    "app_group": "group.com.hanlin.axilane",
+    "keychain_access_group": "$(AppIdentifierPrefix)com.hanlin.axilane"
   }
 }

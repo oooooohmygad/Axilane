@@ -1,7 +1,7 @@
 name: Axilane
 
 options:
-  bundleIdPrefix: com.qianxu
+  bundleIdPrefix: com.hanlin
   deploymentTarget:
     iOS: "17.0"
   createIntermediateGroups: true
@@ -27,7 +27,7 @@ targets:
           - "JiheDrive.entitlements"
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.qianxu.jihedrive
+        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane
         PRODUCT_NAME: Axilane
         INFOPLIST_FILE: JiheDrive/Info.plist
         CODE_SIGN_ENTITLEMENTS: JiheDrive/JiheDrive.entitlements
@@ -81,7 +81,7 @@ targets:
       - path: JiheDrive/Core/BatteryInfo.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.qianxu.jihedrive.widget
+        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane.widget
         PRODUCT_NAME: AxilaneWidget
         INFOPLIST_FILE: JiheDriveWidget/Info.plist
         CODE_SIGN_ENTITLEMENTS: JiheDriveWidget/JiheDriveWidget.entitlements
@@ -102,6 +102,7 @@ targets:
       path: JiheDriveWidget/Info.plist
       properties:
         CFBundleDisplayName: Axilane
+        AxilaneKeychainAccessGroup: "$(AppIdentifierPrefix)com.hanlin.axilane"
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
 

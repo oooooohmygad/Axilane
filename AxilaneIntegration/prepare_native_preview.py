@@ -48,7 +48,7 @@ def generate(upstream, acknowledged, transport_overlay=False):
     spec = spec.replace(anchor, "packages:\n  NinebotDash:\n    path: " + json.dumps(str(upstream)) + "\n\n" + anchor)
     spec = spec.replace(dep, "    dependencies:\n      - package: NinebotDash\n        product: NinebotDashCore\n      - target: AxilaneWidget")
     if transport_overlay:
-        setting = "        PRODUCT_BUNDLE_IDENTIFIER: com.qianxu.jihedrive\n"
+        setting = "        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane\n"
         if spec.count(setting) != 1:
             raise ValueError("App settings changed; review generator")
         spec = spec.replace(setting, setting + '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) AXILANE_NATIVE_TRANSPORT"\n')

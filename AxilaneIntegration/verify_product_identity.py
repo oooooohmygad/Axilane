@@ -42,4 +42,33 @@ require(cfg["identity"]["release_repository"] is None and not cfg["identity"]["r
 require(cfg["sources"]["jihe"]["release_repo"] == "SerendipityBro/jihe-drive-releases", "real upstream release provenance")
 require(cfg["sources"]["jihe"]["source_repo"] == "SerendipityBro/jihe-drive-ios", "real upstream source provenance")
 require(cfg["interval_hours"] == 6, "six-hour cadence")
-print("Axilane product identity, build configuration, update isolation and upstream provenance verified.")
+identity = cfg["identity"]
+bundle = "com.hanlin.axilane"
+group = "group." + bundle
+keychain = "$(AppIdentifierPrefix)" + bundle
+require(identity["bundle_identifier"] == bundle and identity["widget_bundle_identifier"] == bundle + ".widget", "bundle identity config")
+require(identity["app_group"] == group and identity["keychain_access_group"] == keychain, "shared identity config")
+require("bundleIdPrefix: com.hanlin" in project, "bundle prefix")
+require("PRODUCT_BUNDLE_IDENTIFIER: " + bundle + "\n" in project and
+        "PRODUCT_BUNDLE_IDENTIFIER: " + bundle + ".widget\n" in project, "bundle IDs")
+for filename in ("JiheDrive/JiheDrive.entitlements", "JiheDriveWidget/JiheDriveWidget.entitlements"):
+    ent = plistlib.loads((root / filename).read_bytes())
+    require(ent["com.apple.security.application-groups"] == [group], filename + " app group")
+    require(ent["keychain-access-groups"] == [keychain], filename + " keychain")
+for info in (app, widget):
+    require(info["AxilaneKeychainAccessGroup"] == keychain, "keychain group expansion")
+for filename in ("JiheDrive/Core/KeychainStore.swift", "JiheDrive/Core/WidgetSnapshot.swift",
+                 "JiheDrive/Core/CarPlayMirror/CPIdentity.swift", "JiheDrive/Core/ZeehoMirror/ZeehoMirrorIdentity.swift",
+                 "AxilaneIntegration/prepare_native_preview.py"):
+    require(bundle in read(filename), filename + " namespace")
+require('static let kind = "AxilaneWidget"' in read("JiheDrive/Core/WidgetSnapshot.swift"), "widget kind")
+require('let kind = "AxilaneWidget"' in read("JiheDriveWidget/JiheDriveWidget.swift"), "extension widget kind")
+# Scan tracked first-party source/config, not credential files or historical docs.
+# Construct old string so this check cannot match itself.
+legacy = "com.qianxu." + "jihedrive"
+for directory in ("JiheDrive", "JiheDriveWidget"):
+    for file in (root / directory).rglob("*"):
+        if file.suffix in (".swift", ".plist", ".entitlements") and "Identity" not in file.parts:
+            require(legacy not in file.read_text(encoding="utf-8").lower(), str(file.relative_to(root)) + " legacy namespace")
+require(legacy not in project.lower(), "legacy project namespace")
+print("Axilane product identity, bundle groups, update isolation and upstream provenance verified.")

@@ -14,8 +14,15 @@ final class KeychainStore {
         case widgetImage = "widget_vehicle_image"
     }
 
-    private let service = "com.qianxu.jihedrive"
-    private let accessGroup = "com.qianxu.jihedrive"
+    private let service = "com.hanlin.axilane"
+    // A signed build supplies AppIdentifierPrefix through Info.plist. Simulator or
+    // independently re-signed builds may not have a usable shared group.
+    static var sharedAccessGroup: String? {
+        guard let value = Bundle.main.object(forInfoDictionaryKey: "AxilaneKeychainAccessGroup") as? String,
+              value.hasSuffix(".com.hanlin.axilane"),
+              !value.contains("$(") else { return nil }
+        return value
+    }
 
     func value(for key: Key) -> String? {
         if let data = data(for: key) {
@@ -29,13 +36,13 @@ final class KeychainStore {
     }
 
     func data(for key: Key) -> Data? {
-        if let data = read(key, group: accessGroup), !data.isEmpty { return data }
+        if let group = Self.sharedAccessGroup, let data = read(key, group: group), !data.isEmpty { return data }
         return read(key, group: nil)
     }
 
     func setData(_ value: Data?, for key: Key) {
         write(value, key: key, group: nil)
-        write(value, key: key, group: accessGroup)
+        if let group = Self.sharedAccessGroup { write(value, key: key, group: group) }
     }
 
     private func read(_ key: Key, group: String?) -> Data? {
