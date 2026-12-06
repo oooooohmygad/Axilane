@@ -1,0 +1,106 @@
+#!/usr/bin/env python3
+"""Apply a narrow, pinned transport lifecycle overlay to a disposable checkout only.
+Preserve upstream license/NOTICE and all original protocol/authentication behavior.
+"""
+import argparse
+import hashlib
+import subprocess
+from pathlib import Path
+
+PIN = "b0044cc011259a944f7d490f93c77542aedfb5b4"
+CORE = "Sources/NinebotDashCore/"
+BLOBS = {"NinebotStreamer.swift": "4ee1076b55f3d6d2f4d91f4f4dd65437f1f240a6",
+         "ZeehoPXCStreamer.swift": "cea6731962ca46584b22b724c9998c1a3551c601"}
+
+def git(path, *args):
+    return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
+
+def git_blob(data):
+    return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+
+def replace_once(text, old, new):
+    if text.count(old) != 1:
+        raise ValueError("Overlay anchor changed; review upstream before adapting")
+    return text.replace(old, new, 1)
+
+def transform(name, text):
+    if name == "NinebotStreamer.swift":
+        return replace_once(text, "    /// Submits a rendered BGRA pixel buffer using a latest-frame-wins policy.",
+            """    /// Axilane local UDP/KCP queue drain. Caller owns a single-use non-ZEEHO streamer
+    /// and must not call start again. This is NOT a remote disconnect acknowledgement.
+    public func axilaneStopAndDrain(completion: @escaping () -> Void) {
+        stop()
+        queue.async { [self] in
+            _ = self.stats
+            completion()
+        }
+    }
+
+    /// Submits a rendered BGRA pixel buffer using a latest-frame-wins policy.""")
+    text = replace_once(text, "    private let frameScaler = NinebotFrameScaler()",
+        """    private let frameScaler = NinebotFrameScaler()
+    // Axilane: track the whole PXC worker lifetime, including encoder cleanup.
+    private let axilaneWorkers = DispatchGroup()
+    private var axilaneMediaSize: ZeehoFrameSize?
+
+    public var axilaneNegotiatedSize: ZeehoFrameSize? {
+        stateLock.withLock { active && currentStats.isConnected ? axilaneMediaSize : nil }
+    }""")
+    text = replace_once(text, "        active = true\n        activeModel = model",
+        "        active = true\n        axilaneMediaSize = nil\n        activeModel = model")
+    text = replace_once(text,
+        """        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            self?.runSessionLoop(""",
+        """        let workers = axilaneWorkers
+        workers.enter()
+        DispatchQueue.global(qos: .userInitiated).async { [weak self] in
+            defer { workers.leave() }
+            self?.runSessionLoop(""")
+    text = replace_once(text, "        let wasActive = active\n        active = false",
+        "        let wasActive = active\n        active = false\n        axilaneMediaSize = nil")
+    text = replace_once(text, "    // MARK: - Worker Loop",
+        """    /// Axilane local worker drain, for a single-use streamer. No restart until completion.
+    public func axilaneStopAndDrain(completion: @escaping () -> Void) {
+        DispatchQueue.global(qos: .userInitiated).async { [self] in
+            stop()
+            axilaneWorkers.notify(queue: .global(qos: .userInitiated), execute: completion)
+        }
+    }
+
+    // MARK: - Worker Loop""")
+    text = replace_once(text,
+        "            currentStats.isConnected = true\n            currentStats.targetIP = negotiated.targetIP",
+        "            currentStats.isConnected = true\n            axilaneMediaSize = size\n            currentStats.targetIP = negotiated.targetIP")
+    text = replace_once(text,
+        "                guard generation == gen, _acceptsVideoFrames else { return false }\n                _acceptsVideoFrames = false",
+        """                guard generation == gen else { return false }
+                axilaneMediaSize = nil
+                guard _acceptsVideoFrames else { return false }
+                _acceptsVideoFrames = false""")
+    return text
+
+def apply(path, acknowledged):
+    path = Path(path).resolve()
+    if not acknowledged:
+        raise ValueError("Explicit disposable-checkout acknowledgement required")
+    if git(path, "rev-parse", "HEAD") != PIN or git(path, "status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("Need clean disposable checkout at the pinned revision")
+    if not all((path / name).is_file() for name in ("LICENSE", "NOTICE", "Package.swift")):
+        raise ValueError("Upstream legal files or manifest missing")
+    changes = {}
+    for name, expected in BLOBS.items():
+        file = path / CORE / name
+        data = file.read_bytes()
+        if git_blob(data) != expected:
+            raise ValueError("Unexpected source blob: " + name)
+        changes[file] = transform(name, data.decode("utf-8"))
+    for file, text in changes.items():
+        file.write_bytes(text.encode("utf-8"))
+    print("Applied two reviewed transport overlay files; no model catalog or protocol changes.")
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--upstream", type=Path, required=True)
+    p.add_argument("--acknowledge-disposable-checkout", action="store_true")
+    a = p.parse_args()
+    apply(a.upstream, a.acknowledge_disposable_checkout)

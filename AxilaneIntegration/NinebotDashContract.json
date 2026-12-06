@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "carplay_lease_and_native_projection_configuration_written",
+  "status": "native_transport_adapter_and_pinned_overlay_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -46,9 +46,9 @@
   },
   "local": {
     "telemetry": "conditional foreground GPS and real battery snapshot adapter; GPS max age 3s, battery 8s; no valid GPS means no live frame; power/IMU/trip not integrated",
-    "projection_lease": "CarPlay acquires shared lease before start; releases after local receiver cleanup callback; native transport not activated",
+    "projection_lease": "CarPlay local cleanup gate; optional single-use native transport adapter acquires same lease and releases after local queue/worker drain; no UI start yet",
     "native_theme": "conditional shared theme store and live GPS/battery preview; default app unlinked; three renderable themes",
-    "resolution": "manual upstream model screen profiles for private preview; negotiated transport not wired"
+    "resolution": "conditional native adapter renders to reported PXC size using existing model identity; no new model catalog entries"
   },
   "preview": {
     "mode": "private_evaluation_only",
@@ -172,7 +172,19 @@
       "transport": "NinebotStreamer routes all five models including ZEEHO to ZeehoPXCStreamer",
       "stop_gate": "upstream stop() is not a universal transport-quiescence acknowledgement; need generation-bound completion before native activation",
       "carplay_cleanup": "local receiver queue cleanup only, not hardware disconnect acknowledgement",
-      "hardware_verified": false
+      "hardware_verified": false,
+      "adapter": "NativeProjectionTransport (AXILANE_NATIVE_TRANSPORT only; no UI entry)",
+      "overlay": {
+        "source_files": [
+          "NinebotStreamer.swift",
+          "ZeehoPXCStreamer.swift"
+        ],
+        "pin": "b0044cc011259a944f7d490f93c77542aedfb5b4",
+        "scope": "disposable external checkout, exact blob checks; preserves upstream protocol and legal files",
+        "stop": "local queue drain and PXC worker group completion; no remote acknowledgement",
+        "negotiated_size": "runtime profile only; not new model"
+      },
+      "validation": "isolated compile and fixture/idle-drain tests pending; no network or hardware tests"
     }
   }
 }

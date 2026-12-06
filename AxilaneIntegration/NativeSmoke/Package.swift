@@ -8,6 +8,6 @@ let package = Package(
     targets: [
         .executableTarget(name: "NativeSmoke",
             dependencies: [.product(name: "NinebotDashCore", package: "NinebotDash")],
-            swiftSettings: [.swiftLanguageMode(.v5)])
+            swiftSettings: [.swiftLanguageMode(.v5), .define("AXILANE_NATIVE_TRANSPORT")])
     ]
 )

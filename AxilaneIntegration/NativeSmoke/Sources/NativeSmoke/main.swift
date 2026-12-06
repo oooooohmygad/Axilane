@@ -151,3 +151,39 @@ do {
     fatalError("Unsupported FPS accepted")
 } catch NativeProjectionConfiguration.ValidationError.invalidFrameRate {}
 print("Projection configuration: all five model profiles, automatic/default IP and FPS bounds passed.")
+
+for model in models {
+    let nominal = ZeehoFrameSize(width: model.width, height: model.height)
+    let profile = NativeProjectionProfile.resolve(model: model, negotiated: model.brand == .zeeho ? nominal : nil)
+    precondition(profile == model.screenProfile)
+    if model.brand == .zeeho {
+        precondition(NativeProjectionProfile.resolve(model: model, negotiated: nil) == nil)
+        precondition(NativeProjectionProfile.resolve(model: model, negotiated: ZeehoFrameSize(width: 0, height: 0)) == nil)
+    }
+}
+// Pure runtime size adaptation test; not a new instrument model or a hardware claim.
+let runtime = ZeehoFrameSize(width: 1200, height: 600)
+let resized = NativeProjectionProfile.resolve(model: .zeehoSixTwoInch, negotiated: runtime)
+precondition(resized?.width == 1200 && resized?.height == 600)
+precondition(resized?.brand == .zeeho && resized?.id == DashScreenProfile.zeehoSixTwoInch.id)
+precondition(NinebotDashboardModel.allCases.count == 5)
+let benchGate = ProjectionSessionGate()
+let bench = await MainActor.run { NativeProjectionTransport(gate: benchGate) }
+let benchConfig = try NativeProjectionConfiguration(model: .fiveInch, address: "", fps: 15)
+let refused = await bench.startBench(configuration: benchConfig, theme: .cyberSport, confirmedStationaryBench: false)
+precondition(!refused && benchGate.owner == nil)
+let owner = benchGate.acquire(.carPlay)!
+let occupied = await bench.startBench(configuration: benchConfig, theme: .cyberSport, confirmedStationaryBench: true)
+precondition(!occupied && benchGate.owner == .carPlay)
+precondition(benchGate.release(owner))
+let idleUDP = NinebotStreamer()
+await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+    idleUDP.axilaneStopAndDrain { continuation.resume() }
+}
+let idlePXC = ZeehoPXCStreamer()
+await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+    idlePXC.axilaneStopAndDrain { continuation.resume() }
+}
+precondition(!idleUDP.stats.isRunning && !idlePXC.stats.isRunning)
+precondition(idlePXC.axilaneNegotiatedSize == nil)
+print("Transport overlay, profile and denied-start/idle-drain tests passed. No network session started.")
