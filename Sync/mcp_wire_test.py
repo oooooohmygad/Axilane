@@ -10,7 +10,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from check_upstream import check
 from ledger import Ledger
-from test_upstream import SyncTests as UpstreamFixture
+import test_upstream
 
 ROOT = Path(__file__).resolve().parent
 
@@ -20,7 +20,7 @@ class WireTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as d:
                 db = Path(d)/"observations.sqlite3"
                 ledger = Ledger(db)
-                report = check("ninebot", UpstreamFixture().request)
+                report = check("ninebot", test_upstream.SyncTests().request)
                 rid = ledger.record(report)
                 cid = report["candidates"][0]["id"]
                 ledger.close()
