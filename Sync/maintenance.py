@@ -24,7 +24,7 @@ class Maintenance:
     def list_candidates(self, report_id):
         return self.ledger.list_candidates(report_id)
     def plan_integration(self, report_id, candidate_ids):
-        if not isinstance(candidate_ids, list) or not candidate_ids or len(candidate_ids)>100 or any(not isinstance(x,str) for x in candidate_ids):
+        if not isinstance(candidate_ids, list) or not candidate_ids or len(candidate_ids)>100 or any(not isinstance(x,str) for x in candidate_ids) or len(set(candidate_ids)) != len(candidate_ids):
             raise ValueError("invalid candidate IDs")
         return self.ledger.plan(report_id, candidate_ids)
 
