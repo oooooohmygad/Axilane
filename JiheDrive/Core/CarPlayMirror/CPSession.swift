@@ -86,8 +86,15 @@ final class CPReceiver {
 
     var port: UInt16 { 7000 }
 
-    func stop() {
-        queue.async { [weak self] in self?.stopOnQueue() }
+    /// Completion follows receiver-queue cancellation and scheduled main-queue discovery cleanup.
+    /// This is a local cleanup acknowledgement, not a remote hardware disconnect acknowledgement.
+    func stop(completion: (() -> Void)? = nil) {
+        queue.async { [self] in
+            stopOnQueue()
+            if let completion {
+                DispatchQueue.main.async { completion() }
+            }
+        }
     }
 
     /// 锁屏/后台暂停本机预览解码：转码器（仪表投屏 / 网页预览 / 画中画推帧）不受影响。

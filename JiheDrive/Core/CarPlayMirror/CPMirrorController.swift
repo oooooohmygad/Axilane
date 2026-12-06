@@ -229,6 +229,9 @@ final class CPMirrorController: ObservableObject {
     private var currentConfiguration: CPInfo.Configuration?
     private var currentIdentity: CPAccessoryIdentity?
     private var startToken = UUID()
+    // Main-queue ownership; keep lease until local receiver cleanup completes.
+    private var projectionLease: ProjectionSessionGate.Lease?
+    private var projectionStopping = false
 
     private var pipWanted = false
     /// 会话中断后的自动重连计数（出画即清零，最多 2 次）
@@ -248,7 +251,18 @@ final class CPMirrorController: ObservableObject {
     /// 先起 RTSP 接收端；拿到实际监听端口后再发起 iAP2 引导（端口就绪前发会话会白等）。
     /// castToZeeho = false 时完全不触碰极核链路，本地 CarPlay 独立运行。
     func start(dashboardIP: String, localIP: String, castToZeeho: Bool) {
-        guard !phase.isRunning else { return }
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in
+                self?.start(dashboardIP: dashboardIP, localIP: localIP, castToZeeho: castToZeeho)
+            }
+            return
+        }
+        guard !phase.isRunning, !projectionStopping, projectionLease == nil else { return }
+        guard let lease = ProjectionSessionGate.shared.acquire(.carPlay) else {
+            setPhase(.failed("仪表投屏会话仍占用资源，请先停止另一投屏模式"))
+            return
+        }
+        projectionLease = lease
         let token = UUID()
         startToken = token
         // 息屏开关：关掉后投屏中允许自动锁屏（锁屏存活靠 CPKeepAlive + 画中画）
@@ -429,7 +443,14 @@ final class CPMirrorController: ObservableObject {
 
     /// 用户点停止：reason 为空。异常收尾：failed=true 时首页显示红色原因，并拆掉仪表投屏和本机 CarPlay。
     func stop(reason: String? = nil, failed: Bool = false) {
+        if !Thread.isMainThread {
+            DispatchQueue.main.async { [weak self] in self?.stop(reason: reason, failed: failed) }
+            return
+        }
+        guard !projectionStopping, let lease = projectionLease else { return }
+        projectionStopping = true
         startToken = UUID()
+        let closingReceiver = receiver
         UIApplication.shared.isIdleTimerDisabled = false
         CPKeepAlive.shared.stop()
         bootstrapWatchTask?.cancel()
@@ -457,7 +478,6 @@ final class CPMirrorController: ObservableObject {
         pipWanted = false
         bootstrap?.stop()
         bootstrap = nil
-        receiver?.stop()
         receiver = nil
         zeehoLink?.stop()
         zeehoLink = nil
@@ -488,10 +508,25 @@ final class CPMirrorController: ObservableObject {
         }
         appendLog(explained.map { "已停止：\($0)" } ?? "投屏已停止")
         CastLiveActivityController.sync(hasVideo: false, running: false, dashboard: false, sizeText: "")
+        // Keep the receiver alive until its queued teardown has actually run.
+        // The callback owns this controller until the lease is released.
+        if let closingReceiver {
+            closingReceiver.stop { [self] in finishProjectionStop(lease) }
+        } else {
+            finishProjectionStop(lease)
+        }
+    }
+
+    private func finishProjectionStop(_ lease: ProjectionSessionGate.Lease) {
+        guard projectionLease == lease else { return }
+        projectionLease = nil
+        projectionStopping = false
+        ProjectionSessionGate.shared.release(lease)
     }
 
     /// start() 在发会话前失败：收掉已激活的保活，避免身份缺失后音频会话还挂着。
     private func rollbackPartialStart() {
+        startToken = UUID()
         UIApplication.shared.isIdleTimerDisabled = false
         CPKeepAlive.shared.stop()
         firstFrameWatchTask?.cancel()
@@ -500,6 +535,7 @@ final class CPMirrorController: ObservableObject {
         memoryWatchTask = nil
         previewServer.stop()
         Task { @MainActor in BMSStore.shared.setCastKeepAlive(false) }
+        if let lease = projectionLease { finishProjectionStop(lease) }
     }
 
     /// 引导失败后重试（不重启接收端，画面/触控不中断）。重试也带上 IP 盯守。

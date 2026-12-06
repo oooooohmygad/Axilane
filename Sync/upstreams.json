@@ -59,7 +59,9 @@
     "JiheDrive/Assets.xcassets/AppIcon.appiconset/",
     "JiheDrive/Assets.xcassets/BrandMark.imageset/",
     "JiheDrive/Assets.xcassets/LaunchBackground.colorset/",
-    "JiheDrive/Features/Update/"
+    "JiheDrive/Features/Update/",
+    "JiheDrive/Core/CarPlayMirror/CPMirrorController.swift",
+    "JiheDrive/Core/CarPlayMirror/CPSession.swift"
   ],
   "review_required": [
     "license",
