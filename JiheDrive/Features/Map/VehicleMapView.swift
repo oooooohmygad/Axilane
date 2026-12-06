@@ -157,13 +157,11 @@ struct VehicleMapView: UIViewRepresentable {
                 applyMarker(on: map)
             }
             guard let url else { return }
-            markerTask = Task { [weak self] in
+            markerTask = Task { @MainActor [weak self] in
                 let image = await ResourceCache.image(for: url)
-                await MainActor.run {
-                    guard let self, !Task.isCancelled else { return }
-                    self.markerImage = image ?? fallback
-                    self.applyMarker(on: map)
-                }
+                guard let self, !Task.isCancelled else { return }
+                self.markerImage = image ?? fallback
+                self.applyMarker(on: map)
             }
         }
 

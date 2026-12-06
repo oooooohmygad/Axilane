@@ -193,7 +193,9 @@ struct DonateView: View {
                 }
                 Button {
                     if let image = UIImage(named: qrName) {
-                        SystemSheetPresenter.share([image])
+                        Task { @MainActor in
+                            SystemSheetPresenter.share([image])
+                        }
                     }
                 } label: {
                     Image(qrName)

@@ -224,8 +224,9 @@ final class DashcamThumbnailStore: ObservableObject {
                 received.append(chunk)
                 if received.count >= 3_000_000 { break }
             }
+            let payload = received
             decoded = await Task.detached(priority: .userInitiated) {
-                DashcamThumbnail.extract(from: received)
+                DashcamThumbnail.extract(from: payload)
             }.value
             return decoded
         } catch {

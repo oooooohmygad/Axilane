@@ -122,13 +122,13 @@ final class AppearanceStore: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
+            guard let store = self else { return }
             Task { @MainActor in
-                guard let self else { return }
                 // 后台期间系统可能切了深浅色，跟随模式下重新解析
-                if self.mode == .system {
-                    self.refreshResolved()
+                if store.mode == .system {
+                    store.refreshResolved()
                 } else {
-                    self.applyToWindows(setStyle: false)
+                    store.applyToWindows(setStyle: false)
                 }
             }
         })
@@ -137,13 +137,13 @@ final class AppearanceStore: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
+            guard let store = self else { return }
             Task { @MainActor in
-                guard let self else { return }
                 // 控制中心切深浅色不触发 willEnterForeground，这里再兜一次
-                if self.mode == .system {
-                    self.refreshResolved()
+                if store.mode == .system {
+                    store.refreshResolved()
                 } else {
-                    self.applyToWindows(setStyle: false)
+                    store.applyToWindows(setStyle: false)
                 }
             }
         })
@@ -167,14 +167,15 @@ final class AppearanceStore: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
+            guard let store = self else { return }
             Task { @MainActor in
-                guard let self, self.mode == .system else { return }
+                guard store.mode == .system else { return }
                 // 录屏 / 控制中心会把 trait 变成 unspecified，不能当成浅色
                 if Self.currentInterfaceStyle() == .unspecified {
-                    self.applyToWindows(setStyle: false)
+                    store.applyToWindows(setStyle: false)
                     return
                 }
-                self.refreshResolved()
+                store.refreshResolved()
             }
         })
         observers.append(center.addObserver(
@@ -182,13 +183,14 @@ final class AppearanceStore: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] note in
+            let store = self
             Task { @MainActor in
                 guard let window = note.object as? UIWindow else {
-                    self?.applyToWindows(setStyle: false)
+                    store?.applyToWindows(setStyle: false)
                     return
                 }
                 guard Self.shouldPaint(window) else { return }
-                let dark = self?.resolvedScheme == .dark
+                let dark = store?.resolvedScheme == .dark
                 Self.paint(
                     window,
                     style: dark ? .dark : .light,
@@ -202,9 +204,10 @@ final class AppearanceStore: ObservableObject {
             object: nil,
             queue: .main
         ) { [weak self] _ in
+            let store = self
             Task { @MainActor in
                 // 开始/结束录屏不要切 ColorScheme，只保证窗口不是系统白
-                self?.applyToWindows(setStyle: false)
+                store?.applyToWindows(setStyle: false)
             }
         })
     }

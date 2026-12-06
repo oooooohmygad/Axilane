@@ -182,7 +182,8 @@ final class CPPictureInPicture: NSObject, AVPictureInPictureSampleBufferPlayback
         }
         if #available(iOS 17.4, *) {
             NotificationCenter.default.addObserver(self, selector: #selector(displayReadinessChanged),
-                name: .AVSampleBufferDisplayLayerReadyForDisplayDidChange, object: surface.displayLayer)
+                name: Notification.Name("AVSampleBufferDisplayLayerReadyForDisplayDidChange"),
+                object: surface.displayLayer)
         }
     }
 

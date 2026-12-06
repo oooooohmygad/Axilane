@@ -411,7 +411,8 @@ final class CPDisplaySurface: UIView {
         } else if pending.count >= 30 || pendingBytes > 16 * 1024 * 1024 {
             recover(reason: "显示积压 \(pending.count) 帧")
         } else if #available(iOS 17.4, *) {
-            if displayLayer.isReadyForDisplay {
+            let ready = (displayLayer.value(forKey: "isReadyForDisplay") as? Bool) ?? true
+            if ready {
                 checkingDisplaySince = nil
             } else if !pending.isEmpty || requesting {
                 let started = checkingDisplaySince ?? now

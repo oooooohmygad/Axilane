@@ -516,6 +516,7 @@ struct DashcamDownloadPlayer: View {
         }
     }
 
+    @MainActor
     private func downloadAndPlay() async {
         guard let url = item.streamURL else {
             error = "无效的文件地址"

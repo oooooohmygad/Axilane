@@ -657,7 +657,8 @@ struct BatterySheet: View {
 
     private func load(manual: Bool) async {
         if manual { refreshing = true }
-        async let batteryTask: Void = model.loadBattery(vin: vehicle.vinNo, quiet: !manual && hasData)
+        let quietLoad = !manual && hasData
+        async let batteryTask: Void = model.loadBattery(vin: vehicle.vinNo, quiet: quietLoad)
         async let rideTask: Void = loadTodayKm()
         _ = await (batteryTask, rideTask)
         fetchedAt = Date()

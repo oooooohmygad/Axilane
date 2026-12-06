@@ -222,7 +222,8 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     /// 渲染仍受节流 + key 去重，静止时零开销
     private func startAutoRefresh() {
         let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            Task { @MainActor in self?.autoRefresh() }
+            guard let card = self else { return }
+            Task { @MainActor in card.autoRefresh() }
         }
         RunLoop.main.add(timer, forMode: .common)
     }

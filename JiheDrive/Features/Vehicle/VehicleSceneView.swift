@@ -107,9 +107,10 @@ struct VehicleSceneView: UIViewRepresentable {
             let fromA = azimuth
             let fromE = elevation
             let fromD = distance
-            var dA = homeAzimuth - fromA
-            while dA > .pi { dA -= 2 * .pi }
-            while dA < -.pi { dA += 2 * .pi }
+            var rawDA = homeAzimuth - fromA
+            while rawDA > .pi { rawDA -= 2 * .pi }
+            while rawDA < -.pi { rawDA += 2 * .pi }
+            let dA = rawDA
             let dE = homeElevation - fromE
             let dD = homeDistance - fromD
             view?.rendersContinuously = true
@@ -202,11 +203,12 @@ struct VehicleSceneView: UIViewRepresentable {
                     view.preferredFramesPerSecond = 30
                     return
                 }
-                var step = velocity
+                final class StepBox { var value: Float; init(_ v: Float) { value = v } }
+                let step = StepBox(velocity)
                 Task { @MainActor in
                     for _ in 0..<18 {
-                        step *= 0.88
-                        azimuth -= step
+                        step.value *= 0.88
+                        azimuth -= step.value
                         apply()
                         try? await Task.sleep(nanoseconds: 16_000_000)
                     }

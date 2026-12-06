@@ -380,23 +380,27 @@ final class ZeehoMirrorLink {
         }
     }
 
+    private final class ResultBox<Value> {
+        var value: Result<Value, Error>?
+    }
+
     private func awaitConnect(host: String, port: UInt16, name: String) throws -> ZeehoMirrorChannel {
         log("正在连接\(name) \(host):\(port)…")
         let semaphore = DispatchSemaphore(value: 0)
-        var result: Result<ZeehoMirrorChannel, Error>?
+        let box = ResultBox<ZeehoMirrorChannel>()
         Task.detached {
             do {
                 let channel = try await ZeehoMirrorChannel.connect(host: host, port: port, name: name)
-                result = .success(channel)
+                box.value = .success(channel)
             } catch {
-                result = .failure(error)
+                box.value = .failure(error)
             }
             semaphore.signal()
         }
         if semaphore.wait(timeout: .now() + 6) == .timedOut {
             throw CPError.timeout("连接\(name)超时——请确认仪表已开启投屏/互联功能")
         }
-        switch result! {
+        switch box.value! {
         case .success(let channel):
             log("\(name)已连接")
             return channel
@@ -407,19 +411,19 @@ final class ZeehoMirrorLink {
     private func awaitRead(_ channel: ZeehoMirrorChannel, count: Int,
                            timeout: TimeInterval = 5, waitForFirstByte: Bool = false) throws -> Data {
         let semaphore = DispatchSemaphore(value: 0)
-        var result: Result<Data, Error>?
+        let box = ResultBox<Data>()
         Task.detached {
             do {
                 let data = try await channel.readExactly(count, timeout: timeout,
                                                          waitForFirstByte: waitForFirstByte)
-                result = .success(data)
+                box.value = .success(data)
             } catch {
-                result = .failure(error)
+                box.value = .failure(error)
             }
             semaphore.signal()
         }
         semaphore.wait()
-        switch result! {
+        switch box.value! {
         case .success(let data): return data
         case .failure(let error): throw error
         }
@@ -427,18 +431,18 @@ final class ZeehoMirrorLink {
 
     private func awaitWrite(_ channel: ZeehoMirrorChannel, _ data: Data) throws {
         let semaphore = DispatchSemaphore(value: 0)
-        var result: Result<Void, Error>?
+        let box = ResultBox<Void>()
         Task.detached {
             do {
                 try await channel.write(data)
-                result = .success(())
+                box.value = .success(())
             } catch {
-                result = .failure(error)
+                box.value = .failure(error)
             }
             semaphore.signal()
         }
         semaphore.wait()
-        switch result! {
+        switch box.value! {
         case .success: break
         case .failure(let error): throw error
         }
@@ -528,7 +532,7 @@ final class ZeehoMirrorLink {
             condition.unlock()
             let signature = try ZeehoMirrorIdentity.signHUID(identity, huid)
             let whitelistPackage = "com.motexaqixing.app.beta"
-            payload = try ZeehoMirrorFrame.json([
+            payload = try await ZeehoMirrorFrame.json([
                 "pxcVersion": "1.0.2",
                 "phoneUUID": identity.phoneID,
                 "phoneBrand": "Apple",

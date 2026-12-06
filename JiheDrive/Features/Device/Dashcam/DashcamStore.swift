@@ -284,20 +284,22 @@ final class DashcamStore: ObservableObject {
         stopTimers()
         // 心跳 cmd=8888：App 每 10 秒发一次，否则部分固件断连
         heartbeatTimer = Timer.scheduledTimer(withTimeInterval: 10, repeats: true) { [weak self] _ in
+            guard let store = self else { return }
             Task { @MainActor in
-                guard let self, self.isConnected else { return }
-                let (response, httpStatus) = await self.command(8888)
+                guard store.isConnected else { return }
+                let (response, httpStatus) = await store.command(8888)
                 if httpStatus == 200, !Self.isDashcamCGI(response) {
-                    self.appendLog("当前网络不是记录仪，取消已连接")
-                    self.disconnect()
+                    store.appendLog("当前网络不是记录仪，取消已连接")
+                    store.disconnect()
                 }
             }
         }
         // 状态轮询：电量 8013 + 录像状态 3014
         pollTimer = Timer.scheduledTimer(withTimeInterval: 5, repeats: true) { [weak self] _ in
+            guard let store = self else { return }
             Task { @MainActor in
-                guard let self, self.isConnected else { return }
-                self.refreshStatus()
+                guard store.isConnected else { return }
+                store.refreshStatus()
             }
         }
     }

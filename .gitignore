@@ -22,3 +22,10 @@ _carwithin102/
 *.glb
 wx*/
 ZLink*/
+
+# Local build output
+/build/
+/build-local.log
+/Payload/
+/JiheDrive-unsigned.ipa
+/JiheDrive.xcodeproj/

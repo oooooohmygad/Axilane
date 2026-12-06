@@ -214,7 +214,7 @@ struct RideReplayView: View {
             replayScene = hit
             return
         }
-        if replayScene == nil, let cached = VehicleModelLoader.cachedScene(vin: vin) {
+        if replayScene == nil, let cached = await VehicleModelLoader.cachedScene(vin: vin) {
             replayScene = ReplayMapModel.prepared(from: cached, vin: vin)
             return
         }

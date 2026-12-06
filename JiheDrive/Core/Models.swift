@@ -277,16 +277,16 @@ extension Vehicle {
         self.modelName = Self.firstString(json, keys: ["vehicleTypeName", "modelName", "vehicleType"])
         self.soc = Self.intValue(json["bmssoc"] ?? iot["BMSSOC"] ?? iot["bmssoc"])
         self.socKnown = (json["bmssoc"] ?? iot["BMSSOC"] ?? iot["bmssoc"]) != nil
-        self.rangeKm = Self.intValue(
-            json["hmiRidableMile"]
-                ?? iot["HMIRidableMile"]
-                ?? iot["hmiRidableMile"]
-                ?? json["ridableMile"]
-                ?? json["remainMileage"]
-                ?? json["remainMile"]
-                ?? json["rangeKm"]
-                ?? json["hmiRideableMile"]
-        )
+        var rangeSource: Any?
+        for key in ["hmiRidableMile", "ridableMile", "remainMileage", "remainMile", "rangeKm", "hmiRideableMile"] {
+            if let value = json[key] { rangeSource = value; break }
+        }
+        if rangeSource == nil {
+            for key in ["HMIRidableMile", "hmiRidableMile"] {
+                if let value = iot[key] { rangeSource = value; break }
+            }
+        }
+        self.rangeKm = Self.intValue(rangeSource)
         self.totalMileKm = Self.doubleValue(json["totalRideMile"] ?? iot["TotalRideMile"]) ?? 0
         let online = Self.onlineHint(json)
         self.isOnline = online ?? false
