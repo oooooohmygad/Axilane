@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "shared_native_preview_and_catalog_written",
+  "status": "shared_native_preview_with_live_gps_battery_adapter_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -45,9 +45,9 @@
     }
   },
   "local": {
-    "telemetry": "implemented battery adapter; no speed/GPS injection yet",
+    "telemetry": "conditional foreground GPS and real battery snapshot adapter; GPS max age 3s, battery 8s; no valid GPS means no live frame; power/IMU/trip not integrated",
     "projection_lease": "implemented contract only; not enforced by transport controllers",
-    "native_theme": "conditional shared instrument/gallery theme store; upstream registry metadata, favorites and filters; three previewable themes only; default app unlinked",
+    "native_theme": "conditional shared theme store and live GPS/battery preview; default app unlinked; three renderable themes",
     "resolution": "manual upstream model screen profiles for private preview; negotiated transport not wired"
   },
   "preview": {
@@ -96,6 +96,20 @@
     "catalog": "DashboardTheme.allCases; no hardcoded metadata list",
     "theme_state": "selected applied theme shared by instrument and gallery; inspected theme independent",
     "favorites": "ThemeFavorites upstream encode/decode; Axilane local preferences",
-    "validation": "15 render cases plus actual registry/filter/allowlist tests; conditional iOS UI compile not yet verified"
+    "validation": "15 render cases plus registry/filter/allowlist and live snapshot fixture tests; conditional iOS UI compile not yet verified",
+    "live_mode": {
+      "explicit_opt_in": true,
+      "foreground_only": true,
+      "location_upload": false,
+      "gps_max_age_seconds": 3,
+      "gps_horizontal_accuracy_max_m": 50,
+      "gps_speed_accuracy_max_mps": 3,
+      "battery_max_age_seconds": 8,
+      "no_valid_speed": "withhold_live_frame",
+      "power": "not_mapped_pending_sign_validation",
+      "imu": "not_integrated",
+      "trip": "not_integrated",
+      "casting": false
+    }
   }
 }

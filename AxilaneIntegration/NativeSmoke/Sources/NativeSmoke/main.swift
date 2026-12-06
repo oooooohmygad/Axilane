@@ -67,3 +67,37 @@ for model in models {
     }
 }
 print("Registry, favorites, category/style filters and preview allowlist passed: \(all.count) registered themes.")
+
+let sampleTime = Date(timeIntervalSince1970: 1000)
+func gpsSample(age: Double = 0, speed: Double = 10, accuracy: Double = 12, speedAccuracy: Double = 1) -> DashboardGPSReading {
+    DashboardGPSReading(observedAt: sampleTime.addingTimeInterval(-age),
+                        speedMetersPerSecond: speed, horizontalAccuracy: accuracy, speedAccuracy: speedAccuracy)
+}
+let batterySample = DashboardBatterySample.validated(source: .bms, observedAt: sampleTime,
+    soc: 84, voltage: 79.4, current: -12, power: -952.8)
+guard let live = NativeLiveSnapshot.make(gps: gpsSample(), battery: batterySample, now: sampleTime) else {
+    fatalError("Valid GPS snapshot rejected")
+}
+precondition(live.speedKmh == 36 && live.hasGPSFix && !live.isSimulated)
+precondition(live.vehicleBatteryPercent == 84 && live.vehicleBatteryVoltage == 79.4)
+precondition(live.batterySourceKind == .smartBMS && !live.batteryIsEstimated)
+precondition(live.vehiclePowerWatts == nil && !live.dashboardConnected)
+precondition(NativeLiveSnapshot.make(gps: nil, battery: batterySample, now: sampleTime) == nil)
+for invalid in [gpsSample(age: 4), gpsSample(age: -1), gpsSample(speed: -1),
+                gpsSample(speed: .nan), gpsSample(accuracy: 51), gpsSample(speedAccuracy: -1),
+                gpsSample(speedAccuracy: 4)] {
+    precondition(NativeLiveSnapshot.make(gps: invalid, battery: batterySample, now: sampleTime) == nil)
+}
+precondition(NativeLiveSnapshot.make(gps: gpsSample(speed: 0), battery: nil, now: sampleTime)?.speedKmh == 0)
+let expired = DashboardBatterySample.validated(source: .zx, observedAt: sampleTime.addingTimeInterval(-9),
+    soc: 90, voltage: 80, current: nil, power: nil)
+guard let noBattery = NativeLiveSnapshot.make(gps: gpsSample(), battery: expired, now: sampleTime) else {
+    fatalError("Missing battery must not block valid GPS")
+}
+precondition(noBattery.vehicleBatteryPercent == nil && noBattery.vehicleBatteryVoltage == nil)
+precondition(noBattery.batterySourceKind == .none)
+let meter = DashboardBatterySample.validated(source: .dl, observedAt: sampleTime,
+    soc: 0, voltage: 70, current: nil, power: nil)
+let zeroSOC = NativeLiveSnapshot.make(gps: gpsSample(), battery: meter, now: sampleTime)
+precondition(zeroSOC?.vehicleBatteryPercent == 0 && zeroSOC?.batterySourceKind == .vehicleBLE)
+print("Live snapshot validation passed: invalid/expired GPS rejected; missing battery stays nil.")
