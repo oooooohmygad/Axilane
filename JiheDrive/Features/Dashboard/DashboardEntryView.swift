@@ -67,6 +67,7 @@ struct DashboardEntryView: View {
 
                 if section == .dashboard {
                     pendingCard("仪表引擎尚未接入", detail: "当前开发版本仅提供原有 CarPlay；原生仪表、自动分辨率和投屏设置待集成。")
+                    DashboardBatteryStatusCard()
                     Text("车辆与导航")
                         .font(.headline)
                         .foregroundStyle(BentoTokens.text)

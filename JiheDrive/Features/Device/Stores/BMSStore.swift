@@ -61,6 +61,8 @@ final class BMSStore: ObservableObject {
     /// 实时帧发布节流：设备可能不管轮询间隔地连续推 0x11。realtime 是 @Published，
     /// 每帧发布都会让投屏页/设备页整棵树重算，投屏期间必须压到 ~3Hz。
     private var lastRealtimeAt = Date.distantPast
+    /// Timestamp of a published sample; invalidated on device lifecycle transitions.
+    private(set) var dashboardRealtimeObservedAt: Date?
     /// 蚂蚁通道自动诊断任务：轮询启动后短时间内无 0x11 实时帧 → 自动轮换 GATT 通道
     private var autoDiagTask: Task<Void, Never>?
     private var lastAutoDiagAt = Date.distantPast
@@ -70,6 +72,7 @@ final class BMSStore: ObservableObject {
     private static let antComAddressRegister: UInt16 = 0x02C2
 
     func attach(_ ble: DeviceBLEManager) {
+        dashboardRealtimeObservedAt = nil
         self.ble = ble
         channel = ble.bmsChannel
         // 按已连接设备名判定品牌
@@ -92,6 +95,7 @@ final class BMSStore: ObservableObject {
     }
 
     func deactivate() {
+        dashboardRealtimeObservedAt = nil
         ble?.unregisterDataHandler("bms")
         pollLoop.stop()
         autoDiagTask?.cancel()
@@ -134,6 +138,7 @@ final class BMSStore: ObservableObject {
 
     /// 清空缓存数据（实时帧/日志），不动用户设置（轮询间隔/通道）
     func clearCache() {
+        dashboardRealtimeObservedAt = nil
         realtime = nil
         lastAck = ""
         channelStatus = "尚未检测"
@@ -271,6 +276,7 @@ final class BMSStore: ObservableObject {
         let now = Date()
         if realtime == nil || now.timeIntervalSince(lastRealtimeAt) >= 0.5 {
             lastRealtimeAt = now
+            dashboardRealtimeObservedAt = now
             realtime = snap
         }
     }
