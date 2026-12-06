@@ -200,10 +200,13 @@ struct DashboardEntryView: View {
 
     private var vehicleGroup: some View {
         DashboardReferenceGroup(title: "车辆与导航") {
-            DashboardReferenceRow(title: "高德骑行导航", subtitle: "导航服务待接入", symbol: "location.north.line.fill", accent: .lime) {
-                Text("去哪儿").font(.caption.weight(.semibold)).padding(8)
-                    .background(BentoTokens.elevated, in: Capsule()).foregroundStyle(BentoTokens.secondary)
+            #if canImport(NinebotDashCore)
+            DashboardNavigationReferenceRow()
+            #else
+            DashboardReferenceRow(title: "高德骑行导航", subtitle: "原生导航引擎未启用", symbol: "location.north.line.fill", accent: .lime) {
+                Text("不可用").font(.caption2).foregroundStyle(BentoTokens.secondary)
             }
+            #endif
             DashboardRowDivider()
             Button { showingCarPlay = true } label: {
                 DashboardReferenceRow(title: "CarPlay", subtitle: "本机 CarPlay · 原有投屏功能", symbol: "airplayvideo", accent: .lavender) {

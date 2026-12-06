@@ -93,7 +93,8 @@
     "JiheDrive/Core/CarPlayMirror/ZeehoMirrorLink.swift",
     "JiheDrive/Core/CarPlayMirror/CPPairing.swift",
     "JiheDrive/Features/Mirror/MirrorStore.swift",
-    "AxilaneIntegration/verify_product_identity.py"
+    "AxilaneIntegration/verify_product_identity.py",
+    "JiheDrive/Core/NavigationLauncher.swift"
   ],
   "review_required": [
     "license",

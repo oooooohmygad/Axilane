@@ -275,3 +275,26 @@ precondition(trip.statistics == DashboardTripStatistics())
 trip.ingest(tripFix(16), now: tripNow(16))
 precondition(trip.statistics.distanceKm == 0)
 print("GPS trip integration, deduplication, gaps, moving time, persistence format and reset fixtures passed.")
+
+let navOrigin = DashboardNavigationPolicy.origin(latitude: 39.99, longitude: 116.48,
+    accuracy: 10, observedAt: sampleTime, now: sampleTime)
+precondition(navOrigin != nil)
+precondition(DashboardNavigationPolicy.origin(latitude: 39.99, longitude: 116.48,
+    accuracy: 36, observedAt: sampleTime, now: sampleTime) == nil)
+precondition(DashboardNavigationPolicy.origin(latitude: 39.99, longitude: 116.48,
+    accuracy: 10, observedAt: sampleTime, now: sampleTime.addingTimeInterval(31)) == nil)
+precondition(DashboardNavigationPolicy.origin(latitude: .nan, longitude: 116.48,
+    accuracy: 10, observedAt: sampleTime, now: sampleTime) == nil)
+let navPoint = navOrigin!
+let navStep = NavigationRouteStep(instruction: "测试", roadName: "", orientation: "",
+    distanceMeters: 100, durationSeconds: 60, maneuver: .straight, rawAction: "", polyline: [navPoint])
+func fixtureRoute(fallback: Bool, distance: Double = 100) -> NavigationRoute {
+    NavigationRoute(travelMode: .electrobike, origin: navPoint, destination: navPoint,
+        destinationName: "测试", totalDistanceMeters: distance, totalDurationSeconds: 60,
+        steps: [navStep], usedLongDistanceFallback: fallback)
+}
+precondition(DashboardNavigationPolicy.acceptable(fixtureRoute(fallback: false), mode: .electrobike))
+precondition(!DashboardNavigationPolicy.acceptable(fixtureRoute(fallback: true), mode: .electrobike))
+precondition(!DashboardNavigationPolicy.acceptable(fixtureRoute(fallback: false), mode: .bicycling))
+precondition(!DashboardNavigationPolicy.acceptable(fixtureRoute(fallback: false, distance: .nan), mode: .electrobike))
+print("Navigation origin freshness, accuracy and mode-specific route policy passed; no live requests.")

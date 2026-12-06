@@ -33,7 +33,7 @@ struct NativeDashboardSettings: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: BentoTokens.spacing) {
                     group("功能") {
-                        pending("高德骑行导航", "待接入导航服务及 Key 配置", "location.north.line.fill")
+                        DashboardNavigationReferenceRow()
                         DashboardRowDivider()
                         DashboardBatteryReferenceRow()
                         DashboardRowDivider()

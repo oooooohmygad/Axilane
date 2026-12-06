@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "gps_preview_trip_statistics_and_reference_reset_written",
+  "status": "amap_route_planning_entry_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -56,6 +56,15 @@
       "path": "Sources/NinebotDashCore/NitroBoostEngine.swift",
       "blob": "81f5a2faea9ec026565eab035913d5b705b0ffc0",
       "method": "step"
+    },
+    "amap_client": {
+      "path": "Sources/NinebotDashCore/Navigation/AmapWebServiceClient.swift",
+      "blob": "d17e9da1db99c3584059d485bad02827aab08811",
+      "methods": [
+        "validateKey",
+        "searchPlaceText",
+        "planRouteOptions"
+      ]
     }
   },
   "local": {
@@ -261,6 +270,18 @@
       "bench": "read existing aggregate only; no accumulation",
       "power_peak": "pending verified polarity",
       "validation": "fixture tests and iOS compilation pending; GPS accuracy unverified"
+    },
+    "navigation": {
+      "scope": "foreground route planning only, reference figures 9 and 11 existing rows",
+      "key": "user-provided Web service key, device-only Keychain; no inherited credentials",
+      "origin": "explicit GPS acquisition, <=35m accuracy, <=30s age, WGS84 to GCJ02",
+      "route_options": 3,
+      "long_distance_driving_fallback": false,
+      "motorcycle": "upstream driving avoidance approximation, disclosed",
+      "live_guidance": false,
+      "hud": false,
+      "hardware_verified": false,
+      "validation": "policy fixtures and combined iOS compile pending; no real key or network validation in CI"
     }
   },
   "design_policy": {

@@ -74,3 +74,18 @@ struct DashboardBatteryReferenceRow: View {
         }
     }
 }
+
+#if canImport(NinebotDashCore)
+struct DashboardNavigationReferenceRow: View {
+    @State private var showing = false
+    var body: some View {
+        Button { showing = true } label: {
+            DashboardReferenceRow(title: "高德骑行导航", subtitle: "目的地搜索 · 骑行路线规划", symbol: "location.north.line.fill", accent: .lime) {
+                Text("去哪儿").font(.caption.weight(.semibold)).padding(8)
+                    .background(BentoTokens.elevated, in: Capsule()).foregroundStyle(BentoTokens.actionInk)
+            }
+        }.buttonStyle(.plain)
+        .sheet(isPresented: $showing) { DashboardNavigationSheet() }
+    }
+}
+#endif

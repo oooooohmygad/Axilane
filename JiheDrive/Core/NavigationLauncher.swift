@@ -64,18 +64,18 @@ enum NavigationLauncher {
     private static func amapURL(lat: Double, lon: Double, name: String) -> String {
         let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
         // dev=0：lat/lon 为 GCJ-02
-        return "iosamap://navi?sourceApplication=JiheDrive&poiname=\(encoded)&lat=\(lat)&lon=\(lon)&dev=0&style=2"
+        return "iosamap://navi?sourceApplication=Axilane&poiname=\(encoded)&lat=\(lat)&lon=\(lon)&dev=0&style=2"
     }
 
     private static func baiduURL(lat: Double, lon: Double, name: String) -> String {
         let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
         let (bdLat, bdLon) = gcjToBD(lat: lat, lon: lon)
-        return "baidumap://map/direction?destination=latlng:\(bdLat),\(bdLon)|name:\(encoded)&coord_type=bd09ll&mode=driving&src=ios.jihedrive"
+        return "baidumap://map/direction?destination=latlng:\(bdLat),\(bdLon)|name:\(encoded)&coord_type=bd09ll&mode=driving&src=ios.axilane"
     }
 
     private static func tencentURL(lat: Double, lon: Double, name: String) -> String {
         let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
-        return "qqmap://map/routeplan?type=drive&to=\(encoded)&tocoord=\(lat),\(lon)&referer=jihedrive&policy=1"
+        return "qqmap://map/routeplan?type=drive&to=\(encoded)&tocoord=\(lat),\(lon)&referer=axilane&policy=1"
     }
 
     private static func openAppleMaps(lat: Double, lon: Double, name: String) {
