@@ -75,7 +75,11 @@ struct DashboardEntryView: View {
                         showingCarPlay = true
                     }
                 } else {
-                    pendingCard("主题引擎尚未接入", detail: "后续使用 NinebotDash 原生主题渲染、收藏和兼容性筛选，不以示意图代替真实主题。")
+                    #if canImport(NinebotDashCore)
+                    if !showingCarPlay { NativeDashboardPreview() }
+                    #else
+                    pendingCard("主题引擎尚未接入", detail: "默认构建尚未启用原生引擎；独立开发预览需使用固定版本的 NinebotDashCore。")
+                    #endif
                 }
             }
             .padding(BentoTokens.pageInset)

@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "reviewed_interfaces_not_linked",
+  "status": "opt_in_private_preview_adapter_written",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -49,7 +49,18 @@
   "local": {
     "telemetry": "implemented battery adapter; no speed/GPS injection yet",
     "projection_lease": "implemented contract only; not enforced by transport controllers",
-    "native_theme": "not linked",
-    "resolution": "not linked"
+    "native_theme": "conditional SwiftUI native preview; default project not linked; no live telemetry injection",
+    "resolution": "manual upstream model screen profiles for private preview; negotiated transport not wired"
+  },
+  "preview": {
+    "mode": "private_evaluation_only",
+    "enabled_by_default": false,
+    "source_checkout": "external pinned clean checkout",
+    "allowed_theme_ids": [
+      "cyber",
+      "daylight",
+      "track"
+    ],
+    "release_allowed": false
   }
 }
