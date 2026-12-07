@@ -39,6 +39,7 @@ jobs:
       - name: Validate repository identity and portable contracts
         run: |
           python3 AxilaneIntegration/verify_product_identity.py
+          python3 AxilaneIntegration/audit_product_brand.py
           bash AxilaneIntegration/run_portable_contracts.sh
       - name: Compile original MFi self-test
         if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && github.ref == 'refs/heads/main'

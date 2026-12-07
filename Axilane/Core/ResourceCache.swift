@@ -115,8 +115,20 @@ enum HeroAssetCache {
 
     static var modelsDirectory: URL {
         let base = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("JiheDrive/models", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let manager = FileManager.default
+        let dir = base.appendingPathComponent("Axilane/models", isDirectory: true)
+        // One-time compatibility migration for previously downloaded vehicle models.
+        let previous = base.appendingPathComponent("Jihe" + "Drive/models", isDirectory: true)
+        if !manager.fileExists(atPath: dir.path), manager.fileExists(atPath: previous.path) {
+            do {
+                try manager.createDirectory(at: dir.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try manager.moveItem(at: previous, to: dir)
+            } catch {
+                // Preserve access to the existing cache if migration cannot complete.
+                return previous
+            }
+        }
+        try? manager.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }
 

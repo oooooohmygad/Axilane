@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 坐垫开关图标：与小组件（JiheDriveWidget）同一套官方图标资源
+/// 坐垫开关图标：与小组件（AxilaneWidget）同一套官方图标资源
 /// （Assets 里的 SeatIconOpen / SeatIconClosed 模板图，随 tint 变色）。
 struct SeatIcon: View {
     var size: CGFloat = 18

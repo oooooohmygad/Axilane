@@ -55,7 +55,7 @@ enum CPLocalNetworkGate {
                     case .failed(let error):
                         let text = error.localizedDescription
                         if text.contains("NoAuth") || text.contains("-65555") {
-                            finish(false, "本地网络未授权（-65555 NoAuth）。请到 设置 → Ride智行 → 本地网络 打开。")
+                            finish(false, "本地网络未授权（-65555 NoAuth）。请到 设置 → Axilane → 本地网络 打开。")
                         } else {
                             finish(false, "TCP 监听失败：\(text)")
                         }

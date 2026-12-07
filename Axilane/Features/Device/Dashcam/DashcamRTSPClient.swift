@@ -133,7 +133,7 @@ final class DashcamRTSPClient {
         default:
             break
         }
-        text += "User-Agent: JiheDrive\r\n\r\n"
+        text += "User-Agent: Axilane\r\n\r\n"
         // OPTIONS 阶段先置位：响应到达时 handleResponse 才能按状态机推进
         if method == "OPTIONS" { stage = .options }
         connection.send(content: text.data(using: .utf8),
