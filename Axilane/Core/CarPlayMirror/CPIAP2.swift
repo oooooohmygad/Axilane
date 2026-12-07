@@ -134,7 +134,7 @@ enum CPIAP2 {
             Parameter(id: id, value: try values.reduce(into: Data()) { $0.append(try $1.encoded()) })
         }
         var fields = [
-            string(0, name), string(1, "CP-Receiver-1"), string(2, "JiheDrive"),
+            string(0, name), string(1, "CP-Receiver-1"), string(2, "Axilane"),
             string(3, "SN000001"), string(4, "1.0.0"), string(5, "1.0.0"),
             Parameter(id: 6, value: Data([0x43, 1])), Parameter(id: 7, value: Data([0x43, 0])),
             Parameter(id: 8, value: Data([0])), Parameter(id: 9, value: Data([0, 0])),

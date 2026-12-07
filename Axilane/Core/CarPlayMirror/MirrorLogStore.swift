@@ -13,7 +13,7 @@ enum MirrorLogStore {
     static let appGroupID = "group.com.hanlin.axilane"
 
     private static let lock = NSLock()
-    private static let queue = DispatchQueue(label: "jihedrive.mirror.log", qos: .utility)
+    private static let queue = DispatchQueue(label: "axilane.mirror.log", qos: .utility)
     private static var currentDay: String = ""
 
     private static let redactionPatterns: [(String, String)] = [
@@ -54,7 +54,7 @@ enum MirrorLogStore {
         defer { lock.unlock() }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
-        var combined = "JiheDrive 投屏日志（导出时间 \(timestamp())）\n\n"
+        var combined = "Axilane 投屏日志（导出时间 \(timestamp())）\n\n"
         var found = false
         for offset in 0..<days {
             guard let date = Calendar.current.date(byAdding: .day, value: -offset, to: Date()) else { continue }

@@ -6,7 +6,7 @@ import CryptoKit
 /// （OPTIONS → /auth-setup → /pair-setup → /pair-verify → SETUP → RECORD → 媒体流）。
 /// 视频访问单元通过 onVideo 回调上抛（Annex-B，可直接投给极核仪表）。
 final class CPReceiver {
-    private let queue = DispatchQueue(label: "jihedrive.cp.receiver")
+    private let queue = DispatchQueue(label: "axilane.cp.receiver")
     private var listener: NWListener?
     private var connections: [UUID: NWConnection] = [:]
     private var sessions: [UUID: SessionState] = [:]
@@ -508,7 +508,7 @@ final class CPReceiver {
             "deviceid": configuration.deviceID,
             "features": "0x5A7FFFF7,0x1E",
             "flags": "0x4",
-            "model": "JiheDrive1,1",
+            "model": "Axilane1,1",
             "srcvers": "509.11",
             "protovers": "1.1",
             "vv": "2",
