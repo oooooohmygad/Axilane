@@ -285,7 +285,16 @@
       "snapshot_commit": "690251c0ee31633846dc403ca1f0c34980263618",
       "source_compile_run": 47743294573,
       "scope": "new commits record integration, not authorship of upstream contributions; preserve attribution and notices",
-      "status": "candidate pending independent CI and review; historical refs remain exposed; no claim of complete credential purge"
+      "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
+    },
+    "release_candidate": {
+      "version": "1.0.0",
+      "build": 370,
+      "tag": "v1.0.0",
+      "name": "Axilane v1.0.0",
+      "ipa": "Axilane-1.0.0.ipa",
+      "state": "version metadata preparation only; no release authorized",
+      "build_metadata": "<!-- Axilane build metadata\\nbuild: 370\\nSHA256: <64 hex>\\nsize: <bytes>\\n-->"
     }
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"

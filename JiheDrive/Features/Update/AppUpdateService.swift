@@ -129,7 +129,7 @@ struct AppUpdatePolicy {
 // MARK: - 更新服务
 
 /// 应用内在线更新（GitHub Releases 源）：
-/// 1. 拉取 GitHub Releases latest，解析 tag v<版本>-b<构建>；
+/// 1. 拉取 GitHub Releases latest，解析三段式 tag v<版本> 及 Release 元数据构建号；
 /// 2. build 大于本机 CFBundleVersion 即视为有新版；
 /// 3. 流式下载 Axilane IPA 附件（进度/大小/必需 SHA-256/ZIP 头校验）；
 /// 4. 未签名 IPA 无法走 itms-services 直接安装，
@@ -343,18 +343,22 @@ final class AppUpdateService: ObservableObject {
     nonisolated private static func manifest(from payload: GitHubReleasePayload) throws -> AppUpdateManifest {
         let tag = payload.tagName.trimmingCharacters(in: .whitespaces)
 
-        guard tag.hasPrefix("v"), let bRange = tag.range(of: "-b") else {
+        guard tag.range(of: #"^v[0-9]+\.[0-9]+\.[0-9]+$"#, options: .regularExpression) != nil else {
             throw AppUpdateError.invalid("Release tag 格式无法识别（\(tag)）")
         }
-        let version = String(tag[tag.index(after: tag.startIndex)..<bRange.lowerBound])
-        guard let build = Int(tag[bRange.upperBound...]), build > 0 else {
-            throw AppUpdateError.invalid("Release tag 缺构建号（\(tag)）")
+        let version = String(tag.dropFirst())
+        let body = payload.body ?? ""
+        // Build is independent of the three-segment public version.
+        guard let metadataRange = body.range(of: #"<!--\s*Axilane build metadata[\s\S]*?-->"#, options: .regularExpression),
+              let buildRange = body[metadataRange].range(of: #"(?m)^build:[ \t]*[0-9]+[ \t]*$"#, options: .regularExpression),
+              let build = Int(body[metadataRange][buildRange].dropFirst("build:".count).trimmingCharacters(in: .whitespaces)),
+              build > 0 else {
+            throw AppUpdateError.invalid("Release 缺构建号（\(tag)）")
         }
-        guard let asset = payload.assets.first(where: { $0.name.hasPrefix("Axilane-") && $0.name.lowercased().hasSuffix(".ipa") }) else {
+        guard let asset = payload.assets.first(where: { $0.name == "Axilane-\(version).ipa" }) else {
             throw AppUpdateError.invalid("Release 缺 IPA 附件")
         }
 
-        let body = payload.body ?? ""
         // SHA256 元数据行（gh_release.py 写入）
         var sha = String(repeating: "0", count: 64)
         if let range = body.range(of: #"SHA256:\s*([0-9a-fA-F]{64})"#,
@@ -425,7 +429,7 @@ final class AppUpdateService: ObservableObject {
     /// 按当前生效源排优先级的镜像下载列表：同一 tag 在 GitHub/Gitee 两个源都有
     /// 固定路径直链，可由 manifest 直接构造；检查源的附件直链最优先。
     private func mirrorURLs(for manifest: AppUpdateManifest) -> [URL] {
-        let tag = "v\(manifest.version)-b\(manifest.build)"
+        let tag = "v\(manifest.version)"
         let github = URL(string: "https://github.com/\(Self.githubRepo)/releases/download/\(tag)/\(manifest.ipaName)")
         let gitee = URL(string: "https://gitee.com/\(Self.giteeRepo)/releases/download/\(tag)/\(manifest.ipaName)")
         var urls: [URL] = []
