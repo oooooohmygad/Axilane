@@ -57,8 +57,7 @@ targets:
       - sdk: VideoToolbox.framework
       - sdk: CoreMedia.framework
       - sdk: ExternalAccessory.framework
-    entitlements:
-      path: JiheDrive/JiheDrive.entitlements
+    # Use the tracked App entitlements via CODE_SIGN_ENTITLEMENTS.
 
   AxilaneWidget:
     type: app-extension
@@ -99,8 +98,7 @@ targets:
       - sdk: ActivityKit.framework
       - sdk: Security.framework
       - sdk: CryptoKit.framework
-    entitlements:
-      path: JiheDriveWidget/JiheDriveWidget.entitlements
+    # Use the tracked Widget entitlements via CODE_SIGN_ENTITLEMENTS.
     # Use the tracked Widget Info.plist via INFOPLIST_FILE; do not regenerate it.
 
 schemes:
