@@ -47,7 +47,7 @@ final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate {
         try await withCheckedThrowingContinuation { continuation in
             var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData,
                                      timeoutInterval: 60)
-            request.setValue("JiheDrive-iOS", forHTTPHeaderField: "User-Agent")
+            request.setValue("Axilane-iOS", forHTTPHeaderField: "User-Agent")
             let task = session.downloadTask(with: request)
 
             lock.lock()
@@ -101,7 +101,7 @@ final class AppUpdateDownloader: NSObject, URLSessionDownloadDelegate {
 
         // 这个方法一返回系统就删临时文件，必须当场搬走
         let dest = FileManager.default.temporaryDirectory
-            .appendingPathComponent("JiheDrive-update-\(UUID().uuidString).ipa")
+            .appendingPathComponent("Axilane-update-\(UUID().uuidString).ipa")
         do {
             try? FileManager.default.removeItem(at: dest)
             try FileManager.default.moveItem(at: location, to: dest)

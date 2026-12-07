@@ -15,6 +15,7 @@ struct AxilaneApp: App {
         signal(SIGPIPE, SIG_IGN)
         #endif
         ResourceCache.bootstrap()
+        CPAccessoryIdentity.prepareImportDirectory()
         UNUserNotificationCenter.current().delegate = NotificationGate.shared
         // 崩溃留痕：异常退出写 crash-report.txt，下次启动并入投屏日志
         MirrorCrashCatcher.install()

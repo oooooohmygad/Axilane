@@ -219,7 +219,7 @@
     "scheme": "Axilane",
     "widget_target": "AxilaneWidget",
     "release_repository": "oooooohmygad/Axilane",
-    "updates_enabled": false,
+    "updates_enabled": true,
     "release_enabled": true,
     "legacy_identity": "new isolated app namespace; existing legacy UserDefaults keys remain internally for compatibility; no automatic old container or keychain migration; signed profile/MFi verification pending",
     "repository_rename": "independent public Axilane repository; independent-history candidate imported from reviewed integration snapshot; original repository untouched",
@@ -288,13 +288,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.0",
-      "build": 370,
-      "tag": "v1.0.0",
-      "name": "Axilane v1.0.0",
-      "ipa": "Axilane-1.0.0.ipa",
-      "state": "owner authorized unsigned self-signing distribution; first release pending",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 370\nSHA256: <64 hex>\nsize: <bytes>\n-->"
+      "version": "1.0.1",
+      "build": 371,
+      "tag": "v1.0.1",
+      "name": "Axilane v1.0.1",
+      "ipa": "Axilane-1.0.1.ipa",
+      "state": "patch release preparation; existing v1.0.0 published and immutable",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 371\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "changes": [
+        "统一 Axilane 品牌与 CarPlay 配件身份提示，启动时创建 Files 身份导入目录。",
+        "移除开发者赞赏、微信及支付宝二维码、车友合作伙伴相关入口和资源。",
+        "版本更新与历史版本固定读取 Axilane 仓库 GitHub Releases，下载执行 SHA256 与大小校验。"
+      ]
     }
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"

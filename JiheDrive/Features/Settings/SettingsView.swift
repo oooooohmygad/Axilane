@@ -7,9 +7,9 @@ struct SettingsView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.activeMainTab) private var activeMainTab
 
-    /// 四个弹层收成一个。iOS 17 在滚动页上叠多个 sheet，点进去会把整页点死。
+    /// 多个弹层收成一个。iOS 17 在滚动页上叠多个 sheet，点进去会把整页点死。
     private enum PageSheet: Identifiable {
-        case signin, donate, update, disclaimer
+        case signin, update, disclaimer
         var id: Self { self }
     }
     @State private var pageSheet: PageSheet?
@@ -60,8 +60,6 @@ struct SettingsView: View {
             case .signin:
                 SigninDetailSheet()
                     .environmentObject(signin)
-            case .donate:
-                DonateView()
             case .update:
                 UpdateSheet()
                     .environmentObject(AppUpdateService.shared)
@@ -164,7 +162,7 @@ struct SettingsView: View {
         .padding(.vertical, 14)
     }
 
-    /// 功能行合并分组卡：坐垫联动 / 版本更新 / 支持开发者 / 免责声明，
+    /// 功能行合并分组卡：坐垫联动 / 版本更新 / 免责声明，
     /// 行与行之间只放细分隔线，不再各自成卡、卡间留间隔
     private var settingsGroup: some View {
         AppleCard(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
@@ -172,8 +170,6 @@ struct SettingsView: View {
                 modelSection
                 HairLine()
                 UpdateEntryCard { pageSheet = .update }
-                HairLine()
-                DonateEntryCard { pageSheet = .donate }
                 HairLine()
                 disclaimerSection
             }
