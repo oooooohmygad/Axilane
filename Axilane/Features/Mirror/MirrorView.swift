@@ -258,7 +258,9 @@ struct MirrorView: View {
                                 fields: bmsOverlayFields,
                                 realtime: overlaySource.previewRealtime,
                                 connected: overlaySource.previewConnected,
-                                canvas: geo.size
+                                canvas: geo.size,
+                                batterySample: overlaySource.previewBattery,
+                                controllerSample: overlaySource.previewController
                             )
                         }
                     }
@@ -597,7 +599,9 @@ struct MirrorView: View {
             enabled: bmsOverlayEnabled,
             position: bmsOverlayPosition,
             size: bmsOverlaySize,
-            fields: bmsOverlayFields
+            fields: bmsOverlayFields,
+            batterySample: overlaySource.previewBattery,
+            controllerSample: overlaySource.previewController
         )
     }
 
@@ -753,7 +757,9 @@ struct MirrorView: View {
                             fields: bmsOverlayFields,
                             realtime: overlaySource.previewRealtime,
                             connected: overlaySource.previewConnected,
-                            canvas: geo.size
+                            canvas: geo.size,
+                            batterySample: overlaySource.previewBattery,
+                            controllerSample: overlaySource.previewController
                         )
                     }
                 }.clipped()
