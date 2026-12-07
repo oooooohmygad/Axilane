@@ -160,7 +160,17 @@ for config in (cfg, dashboard_contract):
     require(orders and all(order == ["功能", "仪表与投屏", "测速与表盘", "网页预览服务"] for order in orders), "instrument settings order")
 print("Axilane product identity, bundle groups, update isolation and upstream provenance verified.")
 
-require('AxilaneControllerDeviceDetail(session: session)' in read('Axilane/Features/Device/Views/DeviceTabView.swift'), 'controller device destination')
+device_view = read('Axilane/Features/Device/Views/DeviceTabView.swift')
+device_scan = read('Axilane/Features/Device/Views/DeviceSharedViews.swift')
+require('AxilaneControllerDeviceDetail(session: session, scanOnEntry: route == .controllerScan)' in device_view,
+        'controller device destination and scanner route')
+require('onOpenController: controllerScanAction' in device_view and 'path.append(InstrumentDeviceRoute.controllerScan)' in device_view
+        and 'ble.stopScan()\n        onOpenController()' in device_scan, 'controller discovery handoff')
+mine = read('Axilane/Features/Settings/SettingsView.swift')
+require('modelSection\n                HairLine()\n                #if AXILANE_FULL_RUNTIME\n                diagnosticLogsSection' in mine
+        and 'AxilaneInstrumentDiagnosticLogs(session: session)' in mine, 'diagnostic log migration below seat linkage')
 require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
 require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
-require('projectionController()' in read('Axilane/Features/Mirror/BMSOverlayCard.swift'), 'CarPlay reads shared controller data')
+require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Features/Mirror/BMSOverlayCard.swift')
+        and 'controller: projectionController(now: now)' in read('Axilane/Features/Dashboard/DashboardTelemetryAdapter.swift'),
+        'CarPlay reads shared controller and battery snapshot')
