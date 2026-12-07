@@ -37,3 +37,8 @@ The `axilane/independent-history` branch is based on the original Axilane main, 
 
 ## Independent first release version preparation
 Main was promoted at 28dd61f55e27 after all six candidate CI checks passed. The first planned Axilane version is 1.0.0, internal build 370 (incremented from imported 369 to preserve monotonic build ordering), tag v1.0.0, Release title Axilane v1.0.0, asset Axilane-1.0.0.ipa. The disabled updater parser now expects the three-segment tag, matching asset name, and positive build number inside the existing Axilane build metadata comment. This prepares metadata only; no tag, IPA or publication is enabled. The independent candidate must compile again after the version change. Credential exposure remediation, distribution rights, signing, and physical validation remain pending.
+
+
+## Current release handoff
+
+See [Axilane v1.0.0 release handoff](AxilaneIntegration/RELEASE_HANDOFF.md) for current verified CI evidence and remaining owner-controlled prerequisites. Older build notes above are historical.
