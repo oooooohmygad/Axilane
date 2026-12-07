@@ -8,7 +8,8 @@ import sys
 ROOT = Path(__file__).resolve().parent.parent
 paths = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"], text=True).split("\0")
 legacy = re.compile("jihe" + "drive|" + "Ride" + r"\s*(?:智行|智[控能]云盒)|" + "极核" + "智行", re.I)
-removed = re.compile(r"Donate(?:EntryCard|View|Config|WechatQR|AlipayQR|DouyinQR)|请开发者喝杯咖啡|微信赞赏码|车友.{0,4}合作伙伴")
+# Owner requested exactly one voluntary WeChat reward entry. Legacy donation and partner UI stay removed.
+removed = re.compile(r"Donate(?:EntryCard|View|Config|WechatQR|AlipayQR|DouyinQR)|支付宝|Alipay|请开发者喝杯咖啡|车友.{0,4}合作伙伴", re.I)
 app_roots = ("Axilane/", "AxilaneWidget/")
 matches = []
 for path in filter(None, paths):
@@ -24,4 +25,4 @@ for path in filter(None, paths):
 if matches:
     print("\n".join(matches))
     sys.exit(f"Brand audit found {len(matches)} residual references; review storage compatibility rather than blindly replacing keys.")
-print("Brand audit passed: no legacy filenames or first-party source references; donation UI absent.")
+print("Brand audit passed: no legacy identity, partner or Alipay UI; owner-authorized WeChat reward only.")

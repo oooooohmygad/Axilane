@@ -15,7 +15,7 @@ struct SettingsView: View {
 
     /// 多个弹层收成一个。iOS 17 在滚动页上叠多个 sheet，点进去会把整页点死。
     private enum PageSheet: Identifiable {
-        case signin, update, disclaimer
+        case signin, update, disclaimer, authorReward
         #if AXILANE_FULL_RUNTIME
         case diagnosticLogs
         #endif
@@ -74,6 +74,8 @@ struct SettingsView: View {
                     .environmentObject(AppUpdateService.shared)
             case .disclaimer:
                 DisclaimerSheet()
+            case .authorReward:
+                AuthorRewardSheet()
             #if AXILANE_FULL_RUNTIME
             case .diagnosticLogs:
                 NavigationStack {
@@ -196,6 +198,8 @@ struct SettingsView: View {
                 UpdateEntryCard { pageSheet = .update }
                 HairLine()
                 disclaimerSection
+                HairLine()
+                authorRewardSection
             }
         }
     }
@@ -356,6 +360,28 @@ struct SettingsView: View {
                 .shadow(color: Theme.cardShadow, radius: 24, x: 0, y: 4)
         }
         .buttonStyle(PressableStyle(scale: 0.99, brightness: 0))
+    }
+
+    private var authorRewardSection: some View {
+        Button { pageSheet = .authorReward } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "heart")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(BentoTokens.actionInk)
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("赞赏作者").font(.system(size: 17)).foregroundStyle(Theme.label)
+                    Text("自愿支持 · 微信赞赏").font(.system(size: 12)).foregroundStyle(Theme.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.tertiary)
+            }
+            .contentShape(Rectangle())
+            .padding(.vertical, 14)
+        }
+        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
     }
 
     // MARK: - 免责声明

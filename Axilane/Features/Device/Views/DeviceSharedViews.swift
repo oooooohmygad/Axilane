@@ -435,7 +435,7 @@ struct DeviceScanSheet: View {
                     ProgressView()
                         .tint(Theme.brand)
                 } else {
-                    Image(systemName: "bluetooth")
+                    Image(systemName: "antenna.radiowaves.left.and.right")
                         .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(Theme.secondary)
                 }

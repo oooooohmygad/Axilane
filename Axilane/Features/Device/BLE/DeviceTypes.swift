@@ -82,13 +82,11 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         switch self {
         case .bms: return "battery.100.bolt"
         case .shilanLight: return "headlight.high.beam"
-        case .charger: return "powerplug.fill"
+        case .charger: return "powerplug"
         case .dianjingMeter: return "speedometer"
-        case .lamp: return "lightbulb.fill"
-        case .dashcam: return "videocam.fill"
-        case .meterZX: return "gauge"
-        case .meterBlueBabe: return "cpu.fill"
-        case .meterDL: return "dial.medium"
+        case .lamp: return "sun.max"
+        case .dashcam: return "videocam"
+        case .meterZX, .meterBlueBabe, .meterDL: return "gauge.with.dots.needle.50percent"
         }
     }
 

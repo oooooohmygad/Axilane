@@ -141,7 +141,17 @@ require("CPAccessoryIdentity.importInstructions" in read("Axilane/Core/CarPlayMi
 require("CPAccessoryIdentity.prepareImportDirectory()" in read("Axilane/App/AxilaneApp.swift"), "identity directory on startup")
 require(not (root / "Axilane/Features/Settings/DonateView.swift").exists(), "donation view removed")
 require(not list((root / "Axilane/Assets.xcassets").glob("Donate*QR.imageset")), "donation and partner QR resources removed")
-require("DonateEntryCard" not in read("Axilane/Features/Settings/SettingsView.swift"), "donation entry removed")
+require("DonateEntryCard" not in read("Axilane/Features/Settings/SettingsView.swift"), "legacy donation entry removed")
+reward = read("Axilane/Features/Settings/AuthorRewardSheet.swift")
+require('UIImage(named: "AuthorWeChatReward")' in reward and '微信赞赏码暂不可用' in reward
+        and '支付宝' not in reward and 'Alipay' not in reward, "WeChat-only owner reward with honest missing-image state")
+require('case .authorReward:' in read("Axilane/Features/Settings/SettingsView.swift"), "owner reward entry")
+reward_dir = root / "Axilane/Assets.xcassets/AuthorWeChatReward.imageset"
+if reward_dir.exists():
+    import hashlib
+    image = reward_dir / "AuthorWeChatReward.png"
+    require(image.is_file() and hashlib.sha256(image.read_bytes()).hexdigest() == "ec1ee67fdd71bd102a9131e444f553cf994e2492715273e0c4c5165a1ddba1d0", "exact owner-supplied reward pixels")
+    require(json.loads((reward_dir / "Contents.json").read_text())["images"][0]["filename"] == image.name, "reward asset catalog")
 require(not (root / ("Jihe" + "Drive")).exists() and not (root / ("Jihe" + "DriveWidget")).exists(), "no legacy source directories")
 require('group("关于")' not in read("Axilane/Features/Dashboard/NativeDashboardSettings.swift"), "preview instrument About removed")
 dashboard_contract = json.loads(read("AxilaneIntegration/NinebotDashContract.json"))

@@ -66,7 +66,7 @@ struct HeadlightDetailView: View {
             .padding(.bottom, 40)
         }
         .background(Theme.groupedBackground)
-        .navigationTitle("石栏")
+        .navigationTitle("LED大灯")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItemGroup(placement: .topBarTrailing) {
@@ -188,7 +188,7 @@ struct HeadlightDetailView: View {
                 Text("大灯高度")
                     .font(.system(size: 18, weight: .semibold))
                     .foregroundStyle(stageFg)
-                Text(model.selectedVehicle?.name ?? "石栏大灯")
+                Text(model.selectedVehicle?.name ?? "LED大灯")
                     .font(Theme.caption)
                     .foregroundStyle(stageFgSoft)
             }
