@@ -383,6 +383,7 @@ def stage_runtime(upstream, destination):
     (sources / "AxilaneInstrumentRoot.swift").write_text("""// Axilane integration adapter, 2026-12-07.
 #if os(iOS)
 import SwiftUI
+import NinebotDashCore
 @MainActor
 public final class AxilaneInstrumentSession: ObservableObject {
     fileprivate let controller: DashboardController
