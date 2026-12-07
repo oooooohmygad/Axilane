@@ -5,6 +5,7 @@ No upstream scripts, credentials, original App entry or publication.
 import argparse
 import hashlib
 import json
+import plistlib
 from pathlib import Path
 import shutil
 import subprocess
@@ -234,6 +235,23 @@ def adapt_credentials(text):
     # Only change its service namespace; never import old app credentials.
     return replace_once(text, '"com.zyfzsi.ninebotdash.ble"', '"com.hanlin.axilane.instrument.ble"')
 
+def verify_host_capabilities(upstream):
+    """Check the original runtime's OS declarations survive host integration."""
+    with (upstream / "iOSApp" / "Info.plist").open("rb") as f:
+        original = plistlib.load(f)
+    with (ROOT / "JiheDrive" / "Info.plist").open("rb") as f:
+        host = plistlib.load(f)
+    for key, value in original.items():
+        if key.startswith("NS") and key.endswith("UsageDescription"):
+            if not isinstance(host.get(key), str) or not host[key].strip():
+                raise ValueError("Missing host privacy usage description: " + key)
+    for key in ("UIBackgroundModes", "UIRequiredDeviceCapabilities",
+                "UISupportedInterfaceOrientations"):
+        missing = set(original.get(key, [])) - set(host.get(key, []))
+        if missing:
+            raise ValueError("Missing host " + key + ": " + ", ".join(sorted(missing)))
+    print("Original iOS privacy descriptions, background modes, capabilities and orientations covered by host.")
+
 def stage_runtime(upstream, destination):
     upstream = Path(upstream).resolve()
     destination = Path(destination).resolve()
@@ -243,6 +261,7 @@ def stage_runtime(upstream, destination):
         return subprocess.check_output(["git", "-C", str(upstream), *args], text=True).strip()
     if git("rev-parse", "HEAD") != LOCK["commit"] or git("status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Full runtime requires a pristine pinned checkout")
+    verify_host_capabilities(upstream)
     actual = {p.name for p in (upstream / "iOSApp").glob("*.swift")}
     if actual != set(LOCK["files"]) | {LOCK["excluded_entry"]}:
         raise ValueError("Runtime file closure changed")

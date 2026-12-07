@@ -85,7 +85,7 @@
         <true/>
     </dict>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>投屏功能需要访问本地网络：接收 CarPlay 音视频，并把画面发送到极核仪表。</string>
+	<string>用于接收 CarPlay 音视频、向兼容仪表发送投屏画面，以及在本地网络提供原生仪表实时预览。</string>
 	<!-- iOS 14+：未声明 Bonjour 服务时 NWListener/NetService 会报 -65555 NoAuth，控制口 7000 随即被掐 -->
 	<key>NSBonjourServices</key>
 	<array>
@@ -93,7 +93,7 @@
 		<string>_tds-carkit._tcp</string>
 	</array>
 	<key>NSBluetoothAlwaysUsageDescription</key>
-	<string>设备页需要连接蚂蚁保护板与石栏大灯等蓝牙设备，读取实时状态并下发控制指令。</string>
+	<string>用于连接车辆、控制器、保护板、计量模块及灯具等蓝牙设备；原生仪表读取车速、功率、电量等数据，设备页按用户操作下发控制指令。</string>
 	<key>NSBluetoothPeripheralUsageDescription</key>
 	<string>用于连接车辆蓝牙设备（蚂蚁保护板、石栏大灯、控制器）。</string>
     <key>UIBackgroundModes</key>
