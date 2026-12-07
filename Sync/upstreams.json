@@ -260,23 +260,23 @@
     },
     "visibility_transition": {
       "requested": "public",
-      "current": "private",
-      "state": "blocked_pending_history_and_distribution_review",
+      "current": "public",
+      "state": "owner_changed_visibility_before_historical_remediation",
       "credential_paths_removed_from_development_tip": [
         "JiheDrive/Resources/Identity/certificate.p7b",
         "JiheDrive/Resources/Identity/leaf.cer",
         "JiheDrive/Resources/Identity/private.x963"
       ],
-      "history_cleanup": "not performed; imported history and baseline still contain credential objects",
+      "history_cleanup": "not performed; treat historical accessory private key as exposed; revoke/rotate through authorized issuer and remediate historical refs",
       "rights_review": "pending source and assets redistribution permission",
       "release_enabled": false
     },
     "cloud_build": {
       "workflow": ".github/workflows/axilane-ios-release-candidate.yml",
-      "trigger": "trusted Axilane development branch push; no local Mac required",
-      "scope": "mandatory original MFi identity self-test, pinned complete runtime, Release configuration device target compile, app and resource checks",
+      "trigger": "trusted Axilane development branch push; public credential-free compile supported",
+      "scope": "pinned full runtime, Release configuration device compile and resource checks; MFi self-test restricted to remediated private evaluation only",
       "publication": "disabled; not a signed IPA; no embedded credentials or downloadable artifacts",
-      "state": "implemented, runner execution pending"
+      "state": "public compatible compile wiring, execution pending; publication remains disabled"
     }
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"

@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   device-build:
-    if: github.repository == 'oooooohmygad/Axilane' && github.event.repository.private == true && (github.ref == 'refs/heads/axilane/bootstrap' || github.ref == 'refs/heads/main')
+    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/bootstrap' || github.ref == 'refs/heads/main')
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -40,6 +40,7 @@ jobs:
           python3 AxilaneIntegration/verify_product_identity.py
           bash AxilaneIntegration/run_portable_contracts.sh
       - name: Compile original MFi self-test
+        if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true'
         shell: bash
         run: |
           set -eu
@@ -48,7 +49,8 @@ jobs:
             JiheDrive/Core/KeychainStore.swift \
             AxilaneIntegration/MFiIdentityPreflight.swift \
             -o "$RUNNER_TEMP/axilane-mfi-preflight"
-      - name: Mandatory MFi credential pairing self-test
+      - name: MFi credential pairing self-test (restricted validation only)
+        if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true'
         shell: bash
         env:
           AXILANE_MFI_CERTIFICATE_P7B_B64: ${{ secrets.AXILANE_MFI_CERTIFICATE_P7B_B64 }}
@@ -57,6 +59,8 @@ jobs:
         run: |
           set -eu
           "$RUNNER_TEMP/axilane-mfi-preflight"
+      - name: Report compile-only scope
+        run: echo 'Credential-free public compile; no MFi certification, signing, IPA or publication.'
       - name: Fetch pinned upstream and generate the complete runtime
         shell: bash
         run: |
