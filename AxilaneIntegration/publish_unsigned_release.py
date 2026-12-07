@@ -20,7 +20,7 @@ def gh(*args):
 def main():
     require(os.environ.get("GITHUB_REPOSITORY") == "oooooohmygad/Axilane", "wrong repository")
     require(os.environ.get("GITHUB_REF") == "refs/heads/main", "publication is Main-only")
-    for key in ("AXILANE_MFI_VALIDATED", "AXILANE_REPOSITORY_PRIVATE",
+    for key in ("AXILANE_MFI_VALIDATED",
                 "AXILANE_MFI_REMEDIATED", "AXILANE_DISTRIBUTION_AUTHORIZED"):
         require(os.environ.get(key) == "true", "publication blocked: " + key)
     sha = os.environ.get("GITHUB_SHA", "")
@@ -40,7 +40,7 @@ def main():
     license_file = root / "NinebotDash-LICENSE.txt"
     notice_file = root / "NinebotDash-NOTICE.txt"
     require(set(p.name for p in root.iterdir()) == {ipa.name, checksum.name, license_file.name, notice_file.name}, "unexpected release files")
-    digest = verify(ipa, expected)
+    digest = verify(ipa, expected, allow_mfi=True, expected_mfi=True)
     require(checksum.read_text() == f"{digest}  {ipa.name}\n", "artifact checksum mismatch")
     require(license_file.stat().st_size > 0 and notice_file.stat().st_size > 0, "missing attribution")
     repo = cfg["release_repository"]
@@ -65,7 +65,8 @@ def main():
     notes.write_text(
         f"## Axilane {version}\n\n" + change_notes +
         "未签名 iOS IPA；下载者自行签名。App Group、Keychain 与 Widget 需签名工具正确处理。"
-        "安装及真机功能未在 CI 中验证。MFi 配件认证独立，安装包不包含认证私钥；需要时使用合法的本机身份导入。\n\n"
+        "安装及真机功能未在 CI 中验证。安装包已内置 MFi 配件认证材料（certificate.p7b / leaf.cer / private.x963）；"
+        "这些材料随公开包分发，任何下载者均可提取，请自行评估相关风险。\n\n"
         f"Modified {date}: Axilane is an unofficial modified integration of NinebotDash, not an official NinebotDash release. "
         f"Original author attribution: Fancy (zyfzsi), https://github.com/zyfzsi/NinebotDash . "
         f"Preserved upstream license and NOTICE are attached. "

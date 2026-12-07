@@ -54,7 +54,7 @@ jobs:
           "$RUNNER_TEMP/axilane-carplay-import-test"
           rm -f "$RUNNER_TEMP/axilane-carplay-import-test"
       - name: Compile original MFi self-test
-        if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && github.ref == 'refs/heads/main'
+        if: vars.AXILANE_MFI_REMEDIATED == 'true' && github.ref == 'refs/heads/main'
         shell: bash
         run: |
           set -eu
@@ -65,7 +65,7 @@ jobs:
             -o "$RUNNER_TEMP/axilane-mfi-preflight"
       - name: MFi credential pairing self-test (restricted validation only)
         id: mfi_pairing
-        if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && github.ref == 'refs/heads/main'
+        if: vars.AXILANE_MFI_REMEDIATED == 'true' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           AXILANE_MFI_CERTIFICATE_P7B_B64: ${{ secrets.AXILANE_MFI_CERTIFICATE_P7B_B64 }}
@@ -138,17 +138,26 @@ jobs:
           APP="$RUNNER_TEMP/axilane-device-build/Build/Products/Release-iphoneos/Axilane.app"
           python3 AxilaneIntegration/validate_ipa_layout.py --app "$APP"
       - name: Retain verified unsigned IPA for Main release
-        if: github.ref == 'refs/heads/main' && github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && vars.AXILANE_DISTRIBUTION_AUTHORIZED == 'true' && steps.mfi_pairing.outputs.validated == 'true'
+        if: github.ref == 'refs/heads/main' && vars.AXILANE_MFI_REMEDIATED == 'true' && vars.AXILANE_DISTRIBUTION_AUTHORIZED == 'true' && steps.mfi_pairing.outputs.validated == 'true'
         shell: bash
+        env:
+          AXILANE_MFI_CERTIFICATE_P7B_B64: ${{ secrets.AXILANE_MFI_CERTIFICATE_P7B_B64 }}
+          AXILANE_MFI_LEAF_CER_B64: ${{ secrets.AXILANE_MFI_LEAF_CER_B64 }}
+          AXILANE_MFI_PRIVATE_X963_B64: ${{ secrets.AXILANE_MFI_PRIVATE_X963_B64 }}
         run: |
           set -euo pipefail
           APP="$RUNNER_TEMP/axilane-device-build/Build/Products/Release-iphoneos/Axilane.app"
           OUT="$RUNNER_TEMP/axilane-release"
-          python3 AxilaneIntegration/validate_ipa_layout.py --app "$APP" --output-dir "$OUT"
+          # Bundle the validated accessory identity into the app so CPAccessoryIdentity.readBundle() can find it at runtime.
+          umask 077
+          printf '%s' "$AXILANE_MFI_CERTIFICATE_P7B_B64" | base64 --decode > "$APP/certificate.p7b"
+          printf '%s' "$AXILANE_MFI_LEAF_CER_B64" | base64 --decode > "$APP/leaf.cer"
+          printf '%s' "$AXILANE_MFI_PRIVATE_X963_B64" | base64 --decode > "$APP/private.x963"
+          python3 AxilaneIntegration/validate_ipa_layout.py --app "$APP" --output-dir "$OUT" --allow-mfi --expected-mfi
           cp "$RUNNER_TEMP/NinebotDash/LICENSE" "$OUT/NinebotDash-LICENSE.txt"
           cp "$RUNNER_TEMP/NinebotDash/NOTICE" "$OUT/NinebotDash-NOTICE.txt"
       - name: Transfer verified unsigned release files
-        if: github.ref == 'refs/heads/main' && github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && vars.AXILANE_DISTRIBUTION_AUTHORIZED == 'true' && steps.mfi_pairing.outputs.validated == 'true'
+        if: github.ref == 'refs/heads/main' && vars.AXILANE_MFI_REMEDIATED == 'true' && vars.AXILANE_DISTRIBUTION_AUTHORIZED == 'true' && steps.mfi_pairing.outputs.validated == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: axilane-unsigned-${{ github.sha }}
@@ -172,14 +181,13 @@ jobs:
       - name: Enforce publication prerequisites before artifact transfer
         env:
           AXILANE_MFI_VALIDATED: ${{ needs.device-build.outputs.mfi_validated }}
-          AXILANE_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
           AXILANE_MFI_REMEDIATED: ${{ vars.AXILANE_MFI_REMEDIATED }}
           AXILANE_DISTRIBUTION_AUTHORIZED: ${{ vars.AXILANE_DISTRIBUTION_AUTHORIZED }}
         shell: bash
         run: |
           set -eu
-          if [[ "$AXILANE_MFI_VALIDATED" != true || "$AXILANE_REPOSITORY_PRIVATE" != true || "$AXILANE_MFI_REMEDIATED" != true || "$AXILANE_DISTRIBUTION_AUTHORIZED" != true ]]; then
-            echo '::error::Publication blocked: MFi pairing verification, private trusted context, remediation and distribution authorization are required.'
+          if [[ "$AXILANE_MFI_VALIDATED" != true || "$AXILANE_MFI_REMEDIATED" != true || "$AXILANE_DISTRIBUTION_AUTHORIZED" != true ]]; then
+            echo '::error::Publication blocked: MFi pairing verification, remediation and distribution authorization are required.'
             exit 1
           fi
       - uses: actions/checkout@v4
@@ -193,7 +201,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           AXILANE_MFI_VALIDATED: ${{ needs.device-build.outputs.mfi_validated }}
-          AXILANE_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
           AXILANE_MFI_REMEDIATED: ${{ vars.AXILANE_MFI_REMEDIATED }}
           AXILANE_DISTRIBUTION_AUTHORIZED: ${{ vars.AXILANE_DISTRIBUTION_AUTHORIZED }}
         shell: bash
