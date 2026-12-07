@@ -317,7 +317,7 @@ final class CPMirrorController: ObservableObject {
         } catch {
             appendLog("缺少配件身份：\(error.localizedDescription)")
             rollbackPartialStart()
-            setPhase(.identityMissing(CPUserFacing.explain(error.localizedDescription)))
+            setPhase(.identityMissing(CPUserFacing.explain(error.localizedDescription + "\n" + CPAccessoryIdentity.diagnosticSummary())))
             return
         }
 

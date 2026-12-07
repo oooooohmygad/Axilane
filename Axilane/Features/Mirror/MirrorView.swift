@@ -175,6 +175,7 @@ struct MirrorView: View {
     private func handleScenePhase(_ phase: ScenePhase) {
         switch phase {
         case .active:
+            store.recheckIdentity()
             controller.resumeFromBackground()
             startAutoStartWatcherIfNeeded()
             controller.syncAutoPictureInPicturePolicy()
@@ -645,7 +646,7 @@ struct MirrorView: View {
     }
 
     private var issueText: String? {
-        if let checkFailure { return CPUserFacing.explain(checkFailure) }
+        if let checkFailure { return checkFailure }
         if let message = controller.phase.userMessage, !message.isEmpty { return message }
         if store.castToZeeho {
             let status = controller.zeehoStatus
@@ -715,7 +716,9 @@ struct MirrorView: View {
             let hardFailures = results.filter { !$0.passed && !$0.warning }
             if !hardFailures.isEmpty {
                 checkFailure = hardFailures
-                    .map { "\($0.name)：\(CPUserFacing.explain($0.detail))" }
+                    .map { result in
+                        result.name == "配件身份" ? result.detail : "\(result.name)：\(CPUserFacing.explain(result.detail))"
+                    }
                     .joined(separator: "\n")
                 if !automatic, hardFailures.contains(where: { $0.name.contains("Wi-Fi") }) {
                     openSettingsForWiFiIfNeeded()

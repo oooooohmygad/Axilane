@@ -88,7 +88,9 @@ struct CPAccessoryIdentity {
     private static let chainAccount = "certificate-chain"
     private static let leafAccount = "leaf-certificate"
     private static let keyAccount = "private-key-x963"
-    private static var accessGroup: String? { KeychainStore.sharedAccessGroup }
+    // One record prevents a partial update from mixing different certificate/key sets.
+    private static let identityAccount = "identity-record-v2"
+    private static let loadLock = NSRecursiveLock()
 
     static let importInstructions = "请将 certificate.p7b、leaf.cer、private.x963 放入「文件」App → 我的 iPhone → Axilane → IdentityImport/。"
 
@@ -98,57 +100,70 @@ struct CPAccessoryIdentity {
     }
 
     static func load() throws -> CPAccessoryIdentity {
-        if let (chain, leaf, keyData) = readKeychain() {
+        loadLock.lock()
+        defer { loadLock.unlock() }
+        let directory = try stagingDirectory()
+        let present = stagedNames.filter { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }
+        // Explicit complete import can replace a stale or corrupt Keychain record.
+        if present.count == stagedNames.count, let (chain, leaf, keyData) = try readStagedIdentity(at: directory) {
+            let identity = try CPAccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKeyX963: keyData)
+            try persist(chain: chain, leaf: leaf, key: keyData)
+            // Only remove staged files AFTER validation, persistence and readback.
+            for name in ["private.x963", "certificate.p7b", "leaf.cer"] {
+                try? FileManager.default.removeItem(at: directory.appendingPathComponent(name))
+            }
+            return identity
+        }
+        if let (chain, leaf, keyData) = try readKeychain() {
             return try CPAccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKeyX963: keyData)
+        }
+        if !present.isEmpty {
+            // Report the exact missing names. Never consume an incomplete set.
+            _ = try readStagedIdentity(at: directory)
         }
         if let (chain, leaf, keyData) = readBundle() {
             let identity = try CPAccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKeyX963: keyData)
-            persist(chain: chain, leaf: leaf, key: keyData)
-            return identity
-        }
-        if let (chain, leaf, keyData) = try importFromDocuments() {
-            let identity = try CPAccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKeyX963: keyData)
-            persist(chain: chain, leaf: leaf, key: keyData)
+            try persist(chain: chain, leaf: leaf, key: keyData)
             return identity
         }
         throw IdentityError.missing("未找到身份。" + importInstructions)
     }
 
     static func deleteStoredIdentity() {
-        for account in [chainAccount, leafAccount, keyAccount] {
-            SecItemDelete([kSecClass as String: kSecClassGenericPassword,
-                           kSecAttrService as String: service,
-                           kSecAttrAccount as String: account] as CFDictionary)
+        loadLock.lock()
+        defer { loadLock.unlock() }
+        for account in [identityAccount, chainAccount, leafAccount, keyAccount] {
+            SecItemDelete(query(account: account, returnData: false) as CFDictionary)
         }
     }
 
     static func hasIdentity() -> Bool {
-        readKeychain() != nil || readBundle() != nil || hasStagedFiles()
+        loadLock.lock()
+        defer { loadLock.unlock() }
+        return (try? readKeychain()) != nil || readBundle() != nil || hasStagedFiles()
     }
 
-    /// 「文件」App 暂存目录里是否放了任意一个身份文件（可能不完整）。
-    /// hasIdentity 要把它算进去：用户照报错提示把文件放进 IdentityImport/ 后
-    /// 重进页面，预检必须走 load() 真正导入，而不是继续报「未找到」。
+    private static let stagedNames = ["certificate.p7b", "leaf.cer", "private.x963"]
+
     static func hasStagedFiles() -> Bool {
-        guard let directory = try? stagingDirectory(),
-              FileManager.default.fileExists(atPath: directory.path) else { return false }
-        let names = ["certificate.p7b", "leaf.cer", "private.x963"]
-        return names.contains {
-            FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path)
-        }
+        guard let directory = try? stagingDirectory() else { return false }
+        return stagedNames.contains { FileManager.default.fileExists(atPath: directory.appendingPathComponent($0).path) }
     }
 
-    /// 诊断摘要：构建号 + 三个身份来源的文件级状态，不触发导入。
-    /// 用于预检失败时定位「包太旧没内置身份」还是「文件在但导入失败」。
+    /// File presence only. Do not reveal credential content in diagnostics.
     static func diagnosticSummary() -> String {
+        loadLock.lock()
+        defer { loadLock.unlock() }
         let build = (Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String) ?? "?"
-        let bundled = [
-            Bundle.main.url(forResource: "certificate", withExtension: "p7b"),
-            Bundle.main.url(forResource: "leaf", withExtension: "cer"),
-            Bundle.main.url(forResource: "private", withExtension: "x963"),
-        ].filter { $0 != nil && (try? Data(contentsOf: $0!)) != nil }.count
-        let keychain = readKeychain() != nil
-        return "构建 \(build) · 内置身份 \(bundled)/3 · Keychain \(keychain ? "已有" : "空") · 暂存目录 \(hasStagedFiles() ? "有文件" : "空")"
+        let directory = try? stagingDirectory()
+        let staged = stagedNames.filter { name in
+            guard let directory else { return false }
+            return FileManager.default.fileExists(atPath: directory.appendingPathComponent(name).path)
+        }.count
+        let stored: String
+        do { stored = try readKeychain() == nil ? "空" : "已有" }
+        catch { stored = "读取异常" }
+        return "构建 \(build) · Keychain \(stored) · 导入目录 \(staged)/3"
     }
 
     private static func query(account: String, returnData: Bool) -> [String: Any] {
@@ -157,45 +172,62 @@ struct CPAccessoryIdentity {
             kSecAttrService as String: service,
             kSecAttrAccount as String: account,
         ]
-        if returnData { query[kSecReturnData as String] = true }
+        if returnData {
+            query[kSecReturnData as String] = true
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+        }
         return query
     }
 
-    private static func readKeychain() -> (Data, Data, Data)? {
-        func read(_ account: String) -> Data? {
-            var item: CFTypeRef?
-            guard SecItemCopyMatching(query(account: account, returnData: true) as CFDictionary, &item) == errSecSuccess,
-                  let data = item as? Data, !data.isEmpty else { return nil }
-            return data
-        }
-        guard let chain = read(chainAccount), let leaf = read(leafAccount), let key = read(keyAccount) else {
-            return nil
-        }
-        return (chain, leaf, key)
+    private static func readAccount(_ account: String) throws -> Data? {
+        var item: CFTypeRef?
+        let status = SecItemCopyMatching(query(account: account, returnData: true) as CFDictionary, &item)
+        if status == errSecItemNotFound { return nil }
+        guard status == errSecSuccess else { throw IdentityError.security("配件身份 Keychain 读取", status) }
+        guard let data = item as? Data, !data.isEmpty else { throw IdentityError.invalid("Keychain 记录为空或格式错误") }
+        return data
     }
 
-    private static func persist(chain: Data, leaf: Data, key: Data) {
-        func write(_ account: String, _ value: Data) {
-            var add = query(account: account, returnData: false)
-            add[kSecValueData as String] = value
-            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-            if let accessGroup { add[kSecAttrAccessGroup as String] = accessGroup }
-            var status = SecItemAdd(add as CFDictionary, nil)
-            if status == errSecDuplicateItem {
-                SecItemUpdate(query(account: account, returnData: false) as CFDictionary,
-                              [kSecValueData as String: value] as CFDictionary)
-                status = errSecSuccess
+    private static func readKeychain() throws -> (Data, Data, Data)? {
+        if let record = try readAccount(identityAccount) {
+            guard let values = try? PropertyListDecoder().decode([String: Data].self, from: record),
+                  let chain = values[chainAccount], let leaf = values[leafAccount], let key = values[keyAccount] else {
+                throw IdentityError.invalid("Keychain 身份记录不完整；请重新导入")
             }
-            if status != errSecSuccess {
-                // 访问组不可用时退回默认组
-                add.removeValue(forKey: kSecAttrAccessGroup as String)
-                SecItemDelete(query(account: account, returnData: false) as CFDictionary)
-                _ = SecItemAdd(add as CFDictionary, nil)
-            }
+            return (chain, leaf, key)
         }
-        write(chainAccount, chain)
-        write(leafAccount, leaf)
-        write(keyAccount, key)
+        // Read-only compatibility with the previous three-account layout.
+        let chain = try readAccount(chainAccount)
+        let leaf = try readAccount(leafAccount)
+        let key = try readAccount(keyAccount)
+        if let chain, let leaf, let key { return (chain, leaf, key) }
+        if chain != nil || leaf != nil || key != nil {
+            throw IdentityError.invalid("旧 Keychain 身份记录不完整；请重新导入")
+        }
+        return nil
+    }
+
+    private static func persist(chain: Data, leaf: Data, key: Data) throws {
+        let record = try PropertyListEncoder().encode([chainAccount: chain, leafAccount: leaf, keyAccount: key])
+        let selector = query(account: identityAccount, returnData: false)
+        var add = selector
+        add[kSecValueData as String] = record
+        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+        // CarPlay identity is app-local; do not depend on a Widget shared group
+        // that may be missing after independent signing.
+        var status = SecItemAdd(add as CFDictionary, nil)
+        if status == errSecDuplicateItem {
+            status = SecItemUpdate(selector as CFDictionary, [kSecValueData as String: record] as CFDictionary)
+        }
+        guard status == errSecSuccess else {
+            throw IdentityError.security("配件身份 Keychain 保存", status)
+        }
+        guard let (savedChain, savedLeaf, savedKey) = try readKeychain(),
+              savedChain == chain, savedLeaf == leaf, savedKey == key else {
+            throw IdentityError.invalid("Keychain 回读校验失败；导入文件已保留")
+        }
+        // The original cryptographic pairing check still applies to the stored bytes.
+        _ = try CPAccessoryIdentity(certificateChain: savedChain, leafCertificate: savedLeaf, privateKeyX963: savedKey)
     }
 
     private static func readBundle() -> (Data, Data, Data)? {
@@ -215,27 +247,23 @@ struct CPAccessoryIdentity {
         return documents.appendingPathComponent("IdentityImport", isDirectory: true)
     }
 
-    /// 从 Documents/IdentityImport/ 读取三件套；成功后删除暂存文件（私钥不再以文件形式存在）。
-    private static func importFromDocuments() throws -> (Data, Data, Data)? {
-        let directory = try stagingDirectory()
-        guard FileManager.default.fileExists(atPath: directory.path) else { return nil }
-        let chainURL = directory.appendingPathComponent("certificate.p7b")
-        let leafURL = directory.appendingPathComponent("leaf.cer")
-        let keyURL = directory.appendingPathComponent("private.x963")
-        let chain = try? Data(contentsOf: chainURL)
-        let leaf = try? Data(contentsOf: leafURL)
-        let key = try? Data(contentsOf: keyURL)
-        guard let chain, let leaf, let key else {
-            let hasAny = FileManager.default.fileExists(atPath: chainURL.path)
-                || FileManager.default.fileExists(atPath: leafURL.path)
-                || FileManager.default.fileExists(atPath: keyURL.path)
-            if hasAny { throw IdentityError.invalid("IdentityImport 目录中的三件套不完整（需要 certificate.p7b / leaf.cer / private.x963）") }
-            return nil
+    /// Read staged input without deleting or printing it. Called by local import only.
+    static func readStagedIdentity(at directory: URL) throws -> (Data, Data, Data)? {
+        let urls = stagedNames.map { directory.appendingPathComponent($0) }
+        let missing = zip(stagedNames, urls).compactMap { pair in
+            FileManager.default.fileExists(atPath: pair.1.path) ? nil : pair.0
         }
-        // 有效性由构造器自检；这里先删掉文件（无论成功与否都不留私钥副本）
-        try? FileManager.default.removeItem(at: keyURL)
-        try? FileManager.default.removeItem(at: chainURL)
-        try? FileManager.default.removeItem(at: leafURL)
-        return (chain, leaf, key)
+        if missing.count == stagedNames.count { return nil }
+        guard missing.isEmpty else {
+            throw IdentityError.invalid("IdentityImport 缺少文件：" + missing.joined(separator: "、"))
+        }
+        var values: [Data] = []
+        for (name, url) in zip(stagedNames, urls) {
+            guard let bytes = try? Data(contentsOf: url), !bytes.isEmpty else {
+                throw IdentityError.invalid("IdentityImport 文件无法读取或为空：" + name)
+            }
+            values.append(bytes)
+        }
+        return (values[0], values[1], values[2])
     }
 }
