@@ -2,7 +2,7 @@ name: Axilane cloud iOS release candidate
 
 on:
   push:
-    branches: [axilane/independent-history, axilane/release-prep, main]
+    branches: [axilane/independent-history, axilane/release-prep, axilane/ipa-validation, main]
     paths:
       - 'JiheDrive/**'
       - 'JiheDriveWidget/**'
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   device-build:
-    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/independent-history' || github.ref == 'refs/heads/axilane/release-prep' || github.ref == 'refs/heads/main')
+    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/independent-history' || github.ref == 'refs/heads/axilane/release-prep' || github.ref == 'refs/heads/axilane/ipa-validation' || github.ref == 'refs/heads/main')
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -60,7 +60,7 @@ jobs:
           set -eu
           "$RUNNER_TEMP/axilane-mfi-preflight"
       - name: Report compile-only scope
-        run: echo 'Credential-free public compile; no MFi certification, signing, IPA or publication.'
+        run: echo 'Credential-free cloud validation; no MFi certification, signing or public artifact.'
       - name: Fetch pinned upstream and generate the complete runtime
         shell: bash
         run: |
@@ -107,6 +107,12 @@ jobs:
             exit 1
           fi
           echo "Device target compiled; no signed IPA or Release produced."
+      - name: Validate temporary unsigned IPA layout and packaged resources
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/axilane-device-build/Build/Products/Release-iphoneos/Axilane.app"
+          python3 AxilaneIntegration/validate_ipa_layout.py --app "$APP"
       - name: Remove temporary self-test executable and device output
         if: always()
         run: |

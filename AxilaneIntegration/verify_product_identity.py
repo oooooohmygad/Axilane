@@ -76,6 +76,7 @@ for name in secrets["android_signing"]:
     require("secrets." + name not in cloud, "cloud Android isolation " + name)
 require("prepare_full_runtime.py" in cloud and "generic/platform=iOS" in cloud, "full device build")
 require("upload-artifact" not in cloud and "gh release create" not in cloud, "cloud candidate publication remains disabled")
+require("validate_ipa_layout.py" in cloud and "TemporaryDirectory" in read("AxilaneIntegration/validate_ipa_layout.py"), "transient IPA layout validation")
 candidate = cfg["identity"]["release_candidate"]
 version = app["CFBundleShortVersionString"]
 require(candidate["version"] == version and str(candidate["build"]) == app["CFBundleVersion"], "release candidate version/build")
