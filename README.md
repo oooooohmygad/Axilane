@@ -10,3 +10,6 @@ Axilane is a private iOS integration project combining the original vehicle/devi
 - Product update and publication are disabled until an independent release source, signing/MFi requirements and distribution authorization are verified.
 
 See [integration notes](AxilaneIntegration/README.md), [maintenance instructions](Sync/README.md), and [design and safety rules](AGENTS.md). The upstream names remain accurate in provenance and sync configurations. See [disclaimer](DISCLAIMER.md).
+
+## Independent repository
+Development now takes place exclusively in [oooooohmygad/Axilane](https://github.com/oooooohmygad/Axilane), a private repository. The original source main is preserved as `jihe-baseline` at `5b882896156e21ae61b8ac403faae420bd3bf78d`; the original 91 fusion commits were imported at `77e53fc84b15b4178ff545cadffb3ebb3cfa127b`. Existing target main is preserved. The source repository and its original branches are not release targets. Release and automatic update endpoints remain disabled pending independent distribution authorization and signing/MFi configuration; private GitHub releases cannot be assumed anonymously downloadable.

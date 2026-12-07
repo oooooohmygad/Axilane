@@ -219,12 +219,21 @@
     "updates_enabled": false,
     "release_enabled": false,
     "legacy_identity": "new isolated app namespace; existing legacy UserDefaults keys remain internally for compatibility; no automatic old container or keychain migration; signed profile/MFi verification pending",
-    "repository_rename": "pending: existing Axilane repository name occupied; connector has no rename/admin action",
+    "repository_rename": "complete: independent private Axilane repository, exact source history migrated; original repository untouched",
     "source_provenance": "actual upstream names and existing source paths retained",
     "bundle_identifier": "com.hanlin.axilane",
     "widget_bundle_identifier": "com.hanlin.axilane.widget",
     "app_group": "group.com.hanlin.axilane",
-    "keychain_access_group": "$(AppIdentifierPrefix)com.hanlin.axilane"
+    "keychain_access_group": "$(AppIdentifierPrefix)com.hanlin.axilane",
+    "project_repository": "oooooohmygad/Axilane",
+    "migration": {
+      "source_repository": "oooooohmygad/jihe-drive-ios",
+      "baseline_branch": "jihe-baseline",
+      "baseline_commit": "5b882896156e21ae61b8ac403faae420bd3bf78d",
+      "imported_development_commit": "77e53fc84b15b4178ff545cadffb3ebb3cfa127b",
+      "initial_target_main": "12dfba50026760d5778f15453524f23af359a036",
+      "release_gate": "independent signed distribution and MFi validation pending; keep disabled"
+    }
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"
 }
