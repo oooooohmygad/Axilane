@@ -56,16 +56,20 @@ def adapt_content(text):
     a = text.index('                Section("面板外观") {')
     b = text.index('                Section("功能") {', a)
     text = text[:a] + text[b:]
-    a = text.index('                    SettingsNavRow(title: "GitHub 发布页"')
-    b = text.index("                    SettingsNavRow(\n", a)
-    text = text[:a] + '                    LabeledContent("GitHub 发布页", value: "独立发布源待配置")\n' + text[b:]
+    # Owner's 2026-12-07 UI correction: remove the entire About section from
+    # the instrument settings, not its other functional sections or notices.
+    a = text.index('                Section("关于") {\n')
+    b = text.index('                    LabeledContent("本机地址", value: controller.localIP)\n                }\n', a)
+    b += len('                    LabeledContent("本机地址", value: controller.localIP)\n                }\n')
+    text = text[:a] + text[b:]
+    if 'Section("关于")' in text:
+        raise ValueError("Instrument About section still present")
     text = replace_once(text, 'Text("NinebotDash v', 'Text("Axilane v')
     text = replace_once(text, 'Text("欢迎使用 NinebotDash")', 'Text("欢迎使用 Axilane")')
     text = replace_once(text, "添加「打开 NinebotDash」操作并保存", "添加「打开 Axilane」操作并保存")
     text = replace_once(text, "打开 App → NinebotDash", "打开 App → Axilane")
     text = replace_once(text, "开源免费，谨防倒卖", "仪表功能源自 NinebotDash，谨防倒卖")
     text = replace_once(text, "本软件完全免费开源，不收取任何费用！", "NinebotDash 原项目免费开源，不收取任何费用！")
-    text = replace_once(text, "社区致谢与新功能", "NinebotDash 上游致谢与新功能")
     colors = {
         "0xF3F5FA, dark: 0x0B0E14": "0xE8E8E6, dark: 0x121214",
         "0xFFFFFF, dark: 0x151A23": "0xFFFFFF, dark: 0x242426",

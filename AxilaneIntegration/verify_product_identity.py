@@ -131,4 +131,19 @@ require(not (root / "Axilane/Features/Settings/DonateView.swift").exists(), "don
 require(not list((root / "Axilane/Assets.xcassets").glob("Donate*QR.imageset")), "donation and partner QR resources removed")
 require("DonateEntryCard" not in read("Axilane/Features/Settings/SettingsView.swift"), "donation entry removed")
 require(not (root / ("Jihe" + "Drive")).exists() and not (root / ("Jihe" + "DriveWidget")).exists(), "no legacy source directories")
+require('group("关于")' not in read("Axilane/Features/Dashboard/NativeDashboardSettings.swift"), "preview instrument About removed")
+dashboard_contract = json.loads(read("AxilaneIntegration/NinebotDashContract.json"))
+def settings_orders(value):
+    if isinstance(value, dict):
+        for key, item in value.items():
+            if key == "settings_order":
+                yield item
+            else:
+                yield from settings_orders(item)
+    elif isinstance(value, list):
+        for item in value:
+            yield from settings_orders(item)
+for config in (cfg, dashboard_contract):
+    orders = list(settings_orders(config))
+    require(orders and all(order == ["功能", "仪表与投屏", "测速与表盘", "网页预览服务"] for order in orders), "instrument settings order")
 print("Axilane product identity, bundle groups, update isolation and upstream provenance verified.")
