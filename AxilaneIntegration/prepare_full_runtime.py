@@ -30,14 +30,14 @@ def adapt_content(text):
     let onCarPlay: () -> Void
     let hostSessionActive: () -> Bool
     let hostVisible: Bool
-    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, hostSessionActive: @escaping () -> Bool, hostVisible: Bool) {
+    init(onCarPlay: @escaping () -> Void, controller: DashboardController, hostSessionActive: @escaping () -> Bool, hostVisible: Bool) {
         self.onCarPlay = onCarPlay
         self.hostSessionActive = hostSessionActive
         self.hostVisible = hostVisible
-        _controller = StateObject(wrappedValue: DashboardController(hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE))
+        self.controller = controller
     }
 """)
-    text = replace_once(text, "    @StateObject private var controller = DashboardController()", "    @StateObject private var controller: DashboardController")
+    text = replace_once(text, "    @StateObject private var controller = DashboardController()", "    @ObservedObject private var controller: DashboardController")
     text = replace_once(text, "        .animation(.easeInOut(duration: 0.2), value: controller.showWelcomeNotice)", """        .onDisappear {
             if !hostSessionActive() { controller.shutdownHostRuntime() }
         }
@@ -51,7 +51,32 @@ def adapt_content(text):
                     ListRow(title: "CarPlay", subtitle: "本机 CarPlay · 原有投屏功能",
                             icon: "airplayvideo", tint: DS.purple, action: onCarPlay)
 """)
-    text = replace_once(text, "                    if controller.externalControllerConfig.enabled {\n                        RowDivider()\n                        externalControllerRow\n                    }", "                    RowDivider()\n                    externalControllerRow")
+    # Preserve the original settings implementations, but expose them only in Devices.
+    text = replace_once(text, "                    if controller.externalControllerConfig.enabled {\n                        RowDivider()\n                        externalControllerRow\n                    }\n                    RowDivider()\n                    batteryRow\n", "")
+    for name in ("Controller", "Battery"):
+        text = replace_once(text, "    @State private var show" + name + "Settings = false\n", "")
+    text = replace_once(text, """            .sheet(isPresented: $showControllerSettings) {
+                ExternalControllerSettingsView(controller: controller)
+            }
+            .sheet(isPresented: $showBatterySettings) {
+                BatterySettingsView(controller: controller)
+            }
+""", "")
+    a = text.index("    private var externalControllerRow: some View {")
+    b = text.index("\n    // MARK: Tools", text.index("    private var batteryRow: some View {", a) + 1)
+    text = text[:a] + text[b:]
+    for name in ("battery", "externalController"):
+        text = replace_once(text, "        case " + name + "\n", "")
+        a = text.index("                    NavigationLink(value: Subpage." + name + ") {")
+        b = text.index("\n                    }\n", a) + len("\n                    }\n")
+        text = text[:a] + text[b:]
+    for name in ("battery", "externalController"):
+        a = text.index("                case ." + name + ":\n")
+        b = text.index("\n                    )\n", a) + len("\n                    )\n")
+        text = text[:a] + text[b:]
+    for marker in ("showControllerSettings", "showBatterySettings", "externalControllerRow", "batteryRow", "Subpage.battery", "Subpage.externalController"):
+        if marker in text:
+            raise ValueError("Instrument device entry remains: " + marker)
     text = replace_once(text, "        .background(PanelWindowAppearance(style: panelAppearance.interfaceStyle).frame(width: 0, height: 0))\n", "        // Axilane owns global window appearance.\n")
     a = text.index('                Section("面板外观") {')
     b = text.index('                Section("功能") {', a)
@@ -90,7 +115,25 @@ def adapt_content(text):
         text = replace_once(text, before, after)
     return text
 
+def adapt_external_controller_view(text):
+    text = replace_once(text, "    var embedsInNavigationStack: Bool = true\n", "    var embedsInNavigationStack: Bool = true\n    var hostScanOnEntry: Bool = false\n    @State private var hostEntryHandled = false\n")
+    text = replace_once(text, '.navigationTitle("外接控制器")', '.navigationTitle("控制器")')
+    text = replace_once(text, ".onAppear { syncDraftsFromConfig() }", """.onAppear {
+            syncDraftsFromConfig()
+            if hostScanOnEntry && !hostEntryHandled {
+                hostEntryHandled = true
+                if !controller.isControllerActive && !controller.externalControllerConfig.isDeviceConfigured {
+                    var next = controller.externalControllerConfig
+                    next.enabled = true
+                    controller.updateExternalControllerConfig(next)
+                    showScannerSheet = true
+                }
+            }
+        }""")
+    return text
+
 def adapt_controller(text):
+    text = text.replace("设置 → 外接控制器", "设备 → 控制器").replace("「电量设置」", "「设备 → 电量来源设置」")
     # Module-boundary fix: initialize from the very same upstream streamer.
     text = replace_once(text, "    @Published var streamStats = NinebotStreamStats()", "    @Published var streamStats: NinebotStreamStats")
     text = replace_once(text, "    private let streamer = NinebotStreamer()", "    private let streamer: NinebotStreamer\n    private let hostBattery: AxilaneHostBatteryFeed\n    private let hostProjection: AxilaneProjectionHooks\n    private var releaseHostProjection: (() -> Void)?\n    @Published private(set) var hostProjectionDraining = false")
@@ -223,7 +266,7 @@ def adapt_ble(text):
             return
         }""")
     text = replace_once(text, "    private func initiateBMSPeripheralConnection(_ peripheral: CBPeripheral, isSavedUUIDAttempt: Bool) {", """    private func initiateBMSPeripheralConnection(_ peripheral: CBPeripheral, isSavedUUIDAttempt: Bool) {
-        guard hostBLE.acquire(peripheral.identifier, hostBLEOwner) else {
+        guard hostBLE.acquireBattery(peripheral.identifier, hostBLEOwner) else {
             bmsAdapter?.onDisconnected?("设备已有 Axilane 蓝牙会话，请先断开")
             return
         }""")
@@ -329,32 +372,110 @@ def stage_runtime(upstream, destination):
         shutil.copyfile(upstream / name, destination / name)
     for name in LOCK["files"]:
         data = (upstream / "iOSApp" / name).read_bytes()
-        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift", "KeychainCredentialStore.swift", "ThemeGalleryView.swift"):
+        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift", "KeychainCredentialStore.swift", "ThemeGalleryView.swift", "ExternalControllerSettingsView.swift"):
             body = data.decode("utf-8")
             body = {"ContentView.swift": adapt_content, "DashboardController.swift": adapt_controller,
                     "CoreBluetoothTransport.swift": adapt_ble,
-                    "KeychainCredentialStore.swift": adapt_credentials, "ThemeGalleryView.swift": adapt_gallery}[name](body)
+                    "KeychainCredentialStore.swift": adapt_credentials, "ThemeGalleryView.swift": adapt_gallery,
+                    "ExternalControllerSettingsView.swift": adapt_external_controller_view}[name](body)
             data = ("// Modified 2026-12-07 for unofficial Axilane integration.\n" + body).encode("utf-8")
         (sources / name).write_bytes(data)
     (sources / "AxilaneInstrumentRoot.swift").write_text("""// Axilane integration adapter, 2026-12-07.
 #if os(iOS)
 import SwiftUI
+import NinebotDashCore
+@MainActor
+public final class AxilaneInstrumentSession: ObservableObject {
+    fileprivate let controller: DashboardController
+    public init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks) {
+        controller = DashboardController(hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE)
+    }
+    public func shutdown() { controller.shutdownHostRuntime() }
+    public func disconnectController() { controller.disconnectExternalController() }
+    public func disconnectBattery() { controller.disconnectBMS() }
+    public var controllerConnected: Bool { controller.controllerState.isConnected }
+    public var controllerActive: Bool { controller.isControllerActive }
+    public var controllerName: String { controller.externalControllerConfig.deviceNameHint }
+    public var controllerStatus: String { controller.controllerState.statusText }
+    public var controllerProtocol: String { controller.externalControllerConfig.kind.displayName }
+    public var nativeBatteryActive: Bool { controller.isBMSActive }
+    public var nativeBatteryName: String { controller.bmsConfig.deviceNameHint }
+    public var nativeBatteryConnected: Bool { controller.bmsState.isConnected }
+    public var nativeBatteryStatus: String { controller.bmsState.statusText }
+    public var nativeBatteryProtocol: String { (controller.bmsTelemetry.detectedKind ?? controller.bmsConfig.kind).displayName }
+    public var nativeBatteryIsMeter: Bool {
+        let kind = controller.bmsTelemetry.detectedKind ?? controller.bmsConfig.kind
+        return kind == .lanbao || kind == .luxing
+    }
+    public static var savedControllerName: String {
+        guard let data = UserDefaults.standard.data(forKey: "nd_ext_controller_config"),
+              let cfg = try? JSONDecoder().decode(ExternalControllerConfig.self, from: data) else { return "" }
+        return cfg.deviceNameHint
+    }
+    public func forgetBattery() {
+        controller.disconnectBMS()
+        var cfg = controller.bmsConfig
+        cfg.enabled = false
+        cfg.deviceNameHint = ""
+        cfg.preferredDeviceID = nil
+        cfg.lanbaoMatchCode = ""
+        controller.updateBMSConfig(cfg)
+    }
+    public func controllerReadings(now: Date = Date()) -> (speed: Double?, power: Double?, voltage: Double?, current: Double?) {
+        guard controller.controllerState.isConnected else { return (nil, nil, nil, nil) }
+        let t = controller.controllerTelemetry
+        let speed = t.freshSpeedKmh(at: ProcessInfo.processInfo.systemUptime, now: now)
+        guard let observed = t.lastUpdatedAt, (0...3).contains(now.timeIntervalSince(observed)) else {
+            return (speed.flatMap { $0.isFinite ? $0 : nil }, nil, nil, nil)
+        }
+        func finite(_ v: Double?) -> Double? { v.flatMap { $0.isFinite ? $0 : nil } }
+        return (finite(speed), finite(t.powerWatts), finite(t.packVoltageVolts), finite(t.lineCurrentAmps))
+    }
+    public func nativeBatteryReadings(now: Date = Date()) -> (observedAt: Date, soc: Int?, voltage: Double?, current: Double?, power: Double?)? {
+        guard controller.bmsState.isConnected else { return nil }
+        let t = controller.bmsTelemetry
+        guard let observed = t.lastUpdatedAt, (0...3).contains(now.timeIntervalSince(observed)), t.hasValidBatteryData else { return nil }
+        return (observed, t.socPercent, t.packVoltageVolts, t.currentAmps, t.dischargePowerWatts)
+    }
+    public func forgetController() {
+        controller.disconnectExternalController()
+        var cfg = controller.externalControllerConfig
+        cfg.enabled = false
+        cfg.deviceNameHint = ""
+        cfg.preferredDeviceID = nil
+        cfg.lingboBondPassword = ""
+        controller.updateExternalControllerConfig(cfg)
+    }
+}
+@MainActor
 public struct AxilaneInstrumentRoot: View {
+    private let session: AxilaneInstrumentSession
     private let onCarPlay: () -> Void
-    private let hostBattery: AxilaneHostBatteryFeed
-    private let hostProjection: AxilaneProjectionHooks
-    private let hostBLE: AxilaneBLEHooks
     private let hostSessionActive: () -> Bool
     private let hostVisible: Bool
-    public init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, hostSessionActive: @escaping () -> Bool, hostVisible: Bool, onCarPlay: @escaping () -> Void) {
-        self.hostBattery = hostBattery
-        self.hostProjection = hostProjection
-        self.hostBLE = hostBLE
+    public init(session: AxilaneInstrumentSession, hostSessionActive: @escaping () -> Bool, hostVisible: Bool, onCarPlay: @escaping () -> Void) {
+        self.session = session
         self.hostSessionActive = hostSessionActive
         self.hostVisible = hostVisible
         self.onCarPlay = onCarPlay
     }
-    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE, hostSessionActive: hostSessionActive, hostVisible: hostVisible) }
+    public var body: some View { ContentView(onCarPlay: onCarPlay, controller: session.controller, hostSessionActive: hostSessionActive, hostVisible: hostVisible) }
+}
+@MainActor
+public struct AxilaneControllerDeviceDetail: View {
+    private let session: AxilaneInstrumentSession
+    public init(session: AxilaneInstrumentSession) { self.session = session }
+    public var body: some View {
+        ExternalControllerSettingsView(controller: session.controller, embedsInNavigationStack: false, hostScanOnEntry: true)
+    }
+}
+@MainActor
+public struct AxilaneBatteryDeviceSettings: View {
+    private let session: AxilaneInstrumentSession
+    public init(session: AxilaneInstrumentSession) { self.session = session }
+    public var body: some View {
+        BatterySettingsView(controller: session.controller)
+    }
 }
 #endif
 """, encoding="utf-8")

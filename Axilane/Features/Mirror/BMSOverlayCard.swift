@@ -18,7 +18,17 @@ struct BMSOverlayCard: View {
     /// 卡片背景透明度（预览与烧录共用，滑杆两边所见即所得）
     var backgroundOpacity: Double = BMSOverlayConfig.overlayOpacity
 
-    private var flow: String { realtime?.flowLabel ?? "—" }
+    var batterySample: DashboardBatterySample? = nil
+    var controllerSample: DashboardControllerProjectionSample? = nil
+
+    private var soc: Int? {
+        if let batterySample { return batterySample.socPercent.map { Int($0.rounded()) } }
+        return realtime?.soc
+    }
+    private var flow: String {
+        if let realtime { return realtime.flowLabel }
+        return batterySample == nil ? "—" : "电池"
+    }
     private var accent: Color {
         guard connected, let realtime else { return Theme.secondary }
         switch realtime.flowLabel {
@@ -30,7 +40,7 @@ struct BMSOverlayCard: View {
     }
     /// 电量条颜色：电池语义（<20% 红、<45% 橙、其余绿），与充放状态色解耦
     private var socBarColor: Color {
-        let soc = connected ? (realtime?.soc ?? 0) : 0
+        let soc = connected ? (self.soc ?? 0) : 0
         if soc <= 20 { return Color(hex: 0xEF4444) }
         if soc <= 45 { return Color(hex: 0xF59E0B) }
         return Color(hex: 0x22C55E)
@@ -65,7 +75,7 @@ struct BMSOverlayCard: View {
                 Spacer(minLength: 4)
                 if showSOC {
                     HStack(alignment: .firstTextBaseline, spacing: cardWidth * 0.01) {
-                        Text(connected ? "\(realtime?.soc ?? 0)" : "--")
+                        Text(connected ? (soc.map { String($0) } ?? "--") : "--")
                             .font(.system(size: valueSize, weight: .bold, design: .rounded))
                             .monospacedDigit()
                             .foregroundStyle(.white)
@@ -85,8 +95,8 @@ struct BMSOverlayCard: View {
                                 .fill(LinearGradient(
                                     colors: [socBarColor.opacity(0.9), socBarColor.opacity(0.5)],
                                     startPoint: .leading, endPoint: .trailing))
-                                .frame(width: max(0, geo.size.width * min(max(Double(connected ? (realtime?.soc ?? 0) : 0), 0), 100) / 100))
-                                .animation(.easeOut(duration: 0.3), value: connected ? (realtime?.soc ?? 0) : 0)
+                                .frame(width: max(0, geo.size.width * min(max(Double(connected ? (soc ?? 0) : 0), 0), 100) / 100))
+                                .animation(.easeOut(duration: 0.3), value: connected ? (soc ?? 0) : 0)
                         }
                     }
                     .frame(height: barHeight)
@@ -94,6 +104,14 @@ struct BMSOverlayCard: View {
 
             if metricsLineVisible {
                 Text(metricsLine)
+                    .font(.system(size: metricSize, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.82))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
+            if fields.contains(.controllerSpeed) || fields.contains(.controllerPower) {
+                Text(controllerLine)
                     .font(.system(size: metricSize, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.82))
@@ -130,6 +148,17 @@ struct BMSOverlayCard: View {
         }
     }
 
+    private var controllerLine: String {
+        var values: [String] = []
+        if fields.contains(.controllerSpeed) {
+            values.append(controllerSample?.speedKmh.map { String(format: "%.1f km/h", $0) } ?? "-- km/h")
+        }
+        if fields.contains(.controllerPower) {
+            values.append(controllerSample?.powerW.map { String(format: "%.0f W", $0) } ?? "-- W")
+        }
+        return "控制器 " + values.joined(separator: " · ")
+    }
+
     /// 中排指标（总压/电流/功率/压差，按显示字段开关拼接）
     private var metricsLineVisible: Bool {
         fields.contains(.voltage) || fields.contains(.current) || fields.contains(.power) || fields.contains(.diff)
@@ -138,17 +167,21 @@ struct BMSOverlayCard: View {
     private var metricsLine: String {
         var parts: [String] = []
         if fields.contains(.voltage) {
-            parts.append(connected ? String(format: "%.1fV", realtime?.totalVoltage ?? 0) : "--V")
+            let value = batterySample != nil ? batterySample?.voltageV : realtime?.totalVoltage
+            parts.append(connected ? (value.map { String(format: "%.1fV", $0) } ?? "--V") : "--V")
         }
         if fields.contains(.current) {
-            parts.append(connected ? String(format: "%.1fA", abs(realtime?.current ?? 0)) : "--A")
+            let value = batterySample != nil ? batterySample?.currentA : realtime?.current
+            parts.append(connected ? (value.map { String(format: "%.1fA", abs($0)) } ?? "--A") : "--A")
         }
         if fields.contains(.power) {
-            parts.append(connected ? "\(abs(realtime?.power ?? 0))W" : "--W")
+            let value = batterySample != nil ? batterySample?.powerW : realtime.map { Double($0.power) }
+            parts.append(connected ? (value.map { String(format: "%.0fW", abs($0)) } ?? "--W") : "--W")
         }
         if fields.contains(.diff) {
             let mv = Int((realtime?.voltageDiff ?? 0) * 1000)
-            parts.append(connected ? "Δ\(mv)mV" : "--mV")
+            let hasDiff = realtime != nil && (realtime?.brand != .huangjin || !(realtime?.cellVoltages.isEmpty ?? true))
+            parts.append(connected && hasDiff ? "Δ\(mv)mV" : "--mV")
         }
         return parts.joined(separator: " · ")
     }
@@ -185,6 +218,8 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     /// MirrorView 只观察这一处：直接观察 BMSStore 会被每条 BLE 通知触发的整页重算拖死主线程。
     @Published private(set) var previewRealtime: BMSRealtime?
     @Published private(set) var previewConnected = false
+    @Published private(set) var previewBattery: DashboardBatterySample?
+    @Published private(set) var previewController: DashboardControllerProjectionSample?
     private var previewKey = ""
 
     private var cachedKey = ""
@@ -230,46 +265,32 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
 
     @MainActor
     private func autoRefresh() {
-        let active = currentOverlaySource()
-        publishPreview(active.realtime, connected: active.connected)
-        refresh(
-            realtime: active.realtime,
-            connected: active.connected,
-            enabled: BMSOverlayConfig.enabled,
-            position: BMSOverlayConfig.position,
-            size: BMSOverlayConfig.size,
-            fields: BMSOverlayConfig.fields
-        )
+        let battery = DashboardTelemetryAdapter.projectionBattery()
+        let controller = DashboardTelemetryAdapter.projectionController()
+        let realtime = DashboardTelemetryAdapter.projectionBatteryDetails(for: battery)
+        let connected = battery != nil
+        let key = readingsKey(battery, controller)
+            + "|\(realtime?.cellCount ?? 0)|\(realtime?.voltageDiff ?? 0)|\(realtime?.temperatures ?? [])|\(realtime?.flowLabel ?? "-")"
+        if key != previewKey {
+            previewKey = key
+            previewRealtime = realtime
+            previewBattery = battery
+            previewController = controller
+            previewConnected = connected
+        }
+        refresh(realtime: realtime, connected: connected,
+                enabled: BMSOverlayConfig.enabled, position: BMSOverlayConfig.position,
+                size: BMSOverlayConfig.size, fields: BMSOverlayConfig.fields,
+                batterySample: battery, controllerSample: controller)
     }
 
-    /// 预览数据只在「看得见的字段」变化时才发布，静止时零刷新
-    @MainActor
-    private func publishPreview(_ realtime: BMSRealtime?, connected: Bool) {
-        let key = "\(connected)|\(realtime?.soc ?? -1)|\(Int((realtime?.totalVoltage ?? 0) * 10))"
-            + "|\(Int((realtime?.current ?? 0) * 10))|\(realtime?.power ?? 0)|\(realtime?.flowLabel ?? "-")"
-            + "|\(realtime?.cellCount ?? 0)"
-        guard key != previewKey else { return }
-        previewKey = key
-        previewRealtime = realtime
-        previewConnected = connected
-    }
-
-    /// 叠画数据源：保护板优先；没连保护板时退到计量模块（zx / 蓝宝），
-    /// 这样只带计量模块也能在投屏画面上看到电量与电流。
-    /// 计量快照超过 8 秒没更新视为掉线，不再显示过期读数。
-    @MainActor
-    private func currentOverlaySource() -> (realtime: BMSRealtime?, connected: Bool) {
-        let ble = DeviceBLEManager.shared
-        if ble.isConnected(.bms), let rt = BMSStore.shared.realtime {
-            return (rt, true)
+    private func readingsKey(_ battery: DashboardBatterySample?, _ controller: DashboardControllerProjectionSample?) -> String {
+        func display(_ value: Double?) -> String {
+            value.map { String(format: "%.2f", $0) } ?? "-"
         }
-        if ble.isConnected(.meterZX), let snap = ZxMeterStore.shared.meterSnapshot, !snap.isStale {
-            return (snap.asRealtime, true)
-        }
-        if ble.isConnected(.meterBlueBabe), let snap = BlueBabeMeterStore.shared.snapshot, !snap.isStale {
-            return (snap.asRealtime, true)
-        }
-        return (nil, false)
+        return [battery?.source.rawValue ?? "-", display(battery?.socPercent),
+                display(battery?.voltageV), display(battery?.currentA), display(battery?.powerW),
+                display(controller?.speedKmh), display(controller?.powerW)].joined(separator: "|")
     }
 
     @MainActor
@@ -279,7 +300,9 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         enabled: Bool = BMSOverlayConfig.enabled,
         position: BMSOverlayConfig.Position = BMSOverlayConfig.position,
         size: BMSOverlayConfig.Size = BMSOverlayConfig.size,
-        fields: Set<BMSOverlayConfig.Field> = BMSOverlayConfig.fields
+        fields: Set<BMSOverlayConfig.Field> = BMSOverlayConfig.fields,
+        batterySample: DashboardBatterySample? = nil,
+        controllerSample: DashboardControllerProjectionSample? = nil
     ) {
         guard enabled else {
             cachedKey = ""
@@ -297,12 +320,13 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         let opacity = BMSOverlayConfig.overlayOpacity
         let point = BMSOverlayConfig.customPoint
         let key = "\(connected)|\(soc)|\(voltage)|\(current)|\(power)|\(flow)|\(size.rawValue)|\(fields.map(\.rawValue).sorted().joined())|\(position.rawValue)|\(opacity)|\(point.map { "\($0.x),\($0.y)" } ?? "-")"
+        let combinedKey = key + "|" + readingsKey(batterySample, controllerSample)
         let now = ProcessInfo.processInfo.systemUptime
         lock.lock()
         let hasCache = lockedSnapshot != nil
         lock.unlock()
         let throttle = Self.isAppBackground ? 2.5 : 0.4
-        if key == cachedKey, hasCache, now - lastRender < throttle {
+        if combinedKey == cachedKey, hasCache, now - lastRender < throttle {
             return
         }
 
@@ -310,8 +334,11 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
             realtime: realtime,
             connected: connected,
             cardWidth: Self.renderBaseWidth,
+            fields: fields,
             compactChrome: true,
-            backgroundOpacity: opacity
+            backgroundOpacity: opacity,
+            batterySample: batterySample,
+            controllerSample: controllerSample
         )
         .frame(width: Self.renderBaseWidth)
         .environment(\.colorScheme, .dark)
@@ -319,7 +346,7 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         let renderer = ImageRenderer(content: card)
         renderer.scale = 2
         guard let cg = renderer.cgImage else { return }
-        cachedKey = key
+        cachedKey = combinedKey
         lastRender = now
         let snap = Snapshot(
             image: cg,
@@ -403,6 +430,8 @@ struct BMSDraggableOverlay: View {
     let realtime: BMSRealtime?
     let connected: Bool
     let canvas: CGSize
+    var batterySample: DashboardBatterySample? = nil
+    var controllerSample: DashboardControllerProjectionSample? = nil
     /// 设置页 mock 预览用：实色底（ImageRenderer 不支持 material）
     var compactChrome: Bool = false
     var backgroundOpacity: Double = BMSOverlayConfig.overlayOpacity
@@ -429,7 +458,9 @@ struct BMSDraggableOverlay: View {
             cardWidth: cardWidth,
             fields: fields,
             compactChrome: compactChrome,
-            backgroundOpacity: backgroundOpacity
+            backgroundOpacity: backgroundOpacity,
+            batterySample: batterySample,
+            controllerSample: controllerSample
         )
         .frame(width: cardWidth)
         .scaleEffect(dragging ? 1.04 : 1)

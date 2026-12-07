@@ -19,22 +19,15 @@ struct BMSDetailView: View {
 
     private var panel: BatteryPanelData { BatteryPanelData.make(source: source) }
     private var connected: Bool { panel.connected }
+    private var dataReady: Bool { connected && panel.hasLiveData }
 
     var body: some View {
-        ScrollView(showsIndicators: false) {
-            VStack(spacing: 8) {
-                // 蓝牙标题栏（设备名+已连接胶囊）已去掉（2026-12-04 用户指令）：
-                // 导航栏标题 + 状态栏内的连接状态足够定位
-                heroCard
-                if connected { statusBar }
-                if connected { chargeCard }
-                metricsGrid
-                diffPeakCard
-                cellsSection
+        Group {
+            if panel.isHuangjin {
+                TimelineView(.periodic(from: .now, by: 1)) { _ in detailScroll }
+            } else {
+                detailScroll
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 48)
         }
         .background(Theme.groupedBackground)
         .navigationTitle(source.title)
@@ -43,9 +36,27 @@ struct BMSDetailView: View {
         .onAppear { activate() }
         .onDisappear { deactivate() }
         .onChange(of: panel.voltageDiff) { _, diff in
-            if connected, diff > peakDiff { peakDiff = diff }
+            if dataReady, diff > peakDiff { peakDiff = diff }
         }
         .sheet(isPresented: $showSettings) { settingsSheet }
+    }
+
+    private var detailScroll: some View {
+        ScrollView(showsIndicators: false) {
+            VStack(spacing: 8) {
+                // 蓝牙标题栏（设备名+已连接胶囊）已去掉（2026-12-04 用户指令）：
+                // 导航栏标题 + 状态栏内的连接状态足够定位
+                heroCard
+                if dataReady { statusBar }
+                if dataReady { chargeCard }
+                metricsGrid
+                diffPeakCard
+                cellsSection
+            }
+            .padding(.horizontal, 14)
+            .padding(.top, 8)
+            .padding(.bottom, 48)
+        }
     }
 
     // MARK: - 生命周期（按数据源挂对应 Store）
@@ -70,6 +81,9 @@ struct BMSDetailView: View {
     private func deactivate() {
         switch source {
         case .bms:
+            // The list and detail share the connected Huangjin reader; navigation
+            // must not tear it down or reset a pending DD03/DD04 transaction.
+            if panel.isHuangjin && ble.isConnected(.bms) { return }
             bmsStore.stopPolling()
             bmsStore.deactivate()
         case .zxMeter:
@@ -147,13 +161,13 @@ struct BMSDetailView: View {
                     Circle()
                         .stroke(Theme.surfaceAlt, lineWidth: 12)
                     Circle()
-                        .trim(from: 0, to: connected ? CGFloat(min(1, max(0, panel.soc / 100))) : 0)
+                        .trim(from: 0, to: dataReady ? CGFloat(min(1, max(0, panel.soc / 100))) : 0)
                         .stroke(flowColor, style: StrokeStyle(lineWidth: 12, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.easeInOut(duration: 0.45), value: panel.soc)
 
                     VStack(spacing: 6) {
-                        if connected {
+                        if dataReady {
                             HStack(alignment: .firstTextBaseline, spacing: 2) {
                                 Text("\(Int(panel.soc))")
                                     .font(.system(size: 46, weight: .bold, design: .rounded))
@@ -181,18 +195,18 @@ struct BMSDetailView: View {
                 HStack(spacing: 0) {
                     infoCell(
                         "容量概览",
-                        connected
+                        dataReady
                             ? String(format: "%.1f / %.1f", panel.remainCapacity, panel.fullCapacity)
                             : "--",
-                        connected ? "Ah" : nil
+                        dataReady ? "Ah" : nil
                     )
                     Rectangle()
                         .fill(Theme.separator.opacity(0.5))
                         .frame(width: 1, height: 34)
                     infoCell(
                         "电池规格",
-                        connected ? (panel.cellCount > 0 ? "\(panel.typeLabel) / \(panel.cellCount)" : panel.typeLabel) : "--",
-                        connected && panel.cellCount > 0 ? "串" : nil
+                        dataReady ? (panel.cellCount > 0 ? "\(panel.typeLabel) / \(panel.cellCount)" : panel.typeLabel) : "--",
+                        dataReady && panel.cellCount > 0 ? "串" : nil
                     )
                 }
                 .padding(.vertical, 14)
@@ -256,7 +270,7 @@ struct BMSDetailView: View {
                     Image(systemName: "checkmark.shield.fill")
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.green)
-                    Text("电池状态正常")
+                    Text(panel.isHuangjin ? "未报告保护位" : "电池状态正常")
                         .font(.system(size: 13, weight: .bold))
                         .foregroundStyle(Theme.green)
                     Spacer()
@@ -351,15 +365,15 @@ struct BMSDetailView: View {
             MetricCard(icon: "bolt.fill", iconColor: Color(hex: 0x0EA5E9), title: "实时功率",
                        value: value(Double(abs(panel.power)), "%.0f"), unit: "W", valueColor: Color(hex: 0x0EA5E9))
             MetricCard(icon: "arrow.up.circle.fill", iconColor: Theme.red, title: "最高电压",
-                       value: value(panel.highestCell, "%.3f"), unit: "V", valueColor: Theme.red)
+                       value: panel.isHuangjin && panel.cellVoltages.isEmpty ? "--" : value(panel.highestCell, "%.3f"), unit: "V", valueColor: Theme.red)
             MetricCard(icon: "arrow.down.circle.fill", iconColor: Theme.teal, title: "最低电压",
-                       value: value(panel.lowestCell, "%.3f"), unit: "V", valueColor: Theme.teal)
+                       value: panel.isHuangjin && panel.cellVoltages.isEmpty ? "--" : value(panel.lowestCell, "%.3f"), unit: "V", valueColor: Theme.teal)
             MetricCard(icon: "waveform.path", iconColor: Theme.orange, title: "实时压差",
-                       value: value(panel.voltageDiff, "%.3f"), unit: "V", valueColor: Theme.orange)
+                       value: panel.isHuangjin && panel.cellVoltages.isEmpty ? "--" : value(panel.voltageDiff, "%.3f"), unit: "V", valueColor: Theme.orange)
             MetricCard(icon: "thermometer", iconColor: Theme.orange, title: "MOS 温度",
-                       value: value(Double(panel.mosTemperature), "%.1f"), unit: "℃", valueColor: Theme.orange)
+                       value: panel.isHuangjin ? "--" : value(Double(panel.mosTemperature), "%.1f"), unit: "℃", valueColor: Theme.orange)
             MetricCard(icon: "thermometer", iconColor: Color(hex: 0xF59E0B), title: "电芯温度",
-                       value: connected
+                       value: dataReady && (!panel.isHuangjin || !panel.cellTemperatures.isEmpty)
                            ? String(format: "%.1f", Double(panel.cellTemperatures.first ?? 0))
                            : "--",
                        unit: "℃", valueColor: Color(hex: 0xF59E0B))
@@ -370,7 +384,7 @@ struct BMSDetailView: View {
 
     /// 已连接时 0 就显示 0。横杠只留给还没连上的情况。
     private func value(_ number: Double, _ format: String) -> String {
-        guard connected else { return "--" }
+        guard dataReady else { return "--" }
         return String(format: format, number)
     }
 
@@ -389,7 +403,7 @@ struct BMSDetailView: View {
                         .foregroundStyle(Theme.secondary)
                 }
                 Spacer()
-                Text(connected ? String(format: "%.3f V", peakDiff) : "--")
+                Text(dataReady && (!panel.isHuangjin || !panel.cellVoltages.isEmpty) ? String(format: "%.3f V", peakDiff) : "--")
                     .font(.system(size: 16, weight: .bold))
                     .foregroundStyle(Color(hex: 0xF5A623))
             }
@@ -410,12 +424,12 @@ struct BMSDetailView: View {
         [
             ("电池状态", connected ? panel.flowLabel : "未连接", flowTint),
             ("电池类型", panel.typeLabel, Theme.label),
-            ("电芯串数", connected ? "\(panel.cellCount) 串" : "--", Theme.label),
-            ("SOH", connected ? "\(panel.soh)%" : "--", !connected || panel.soh <= 0 ? Theme.label : (panel.soh >= 80 ? Theme.green : Theme.orange)),
-            ("运行时间", connected ? runningTimeText(panel.runningTime) : "--", Theme.label),
-            ("放电 MOS", panel.dischargeMOS ? "开" : "关", panel.dischargeMOS ? Theme.green : Theme.tertiary),
-            ("充电 MOS", panel.chargeMOS ? "开" : "关", panel.chargeMOS ? Theme.green : Theme.tertiary),
-            ("均衡", panel.balancing ? "均衡中" : "关闭", panel.balancing ? Theme.orange : Theme.tertiary),
+            ("电芯串数", dataReady ? "\(panel.cellCount) 串" : "--", Theme.label),
+            ("SOH", dataReady && !panel.isHuangjin ? "\(panel.soh)%" : "--", !connected || panel.soh <= 0 ? Theme.label : (panel.soh >= 80 ? Theme.green : Theme.orange)),
+            ("运行时间", dataReady && !panel.isHuangjin ? runningTimeText(panel.runningTime) : "--", Theme.label),
+            ("放电 MOS", panel.isHuangjin && !dataReady ? "--" : (panel.dischargeMOS ? "开" : "关"), panel.dischargeMOS ? Theme.green : Theme.tertiary),
+            ("充电 MOS", panel.isHuangjin && !dataReady ? "--" : (panel.chargeMOS ? "开" : "关"), panel.chargeMOS ? Theme.green : Theme.tertiary),
+            ("均衡", panel.isHuangjin && !dataReady ? "--" : (panel.balancing ? "均衡中" : "关闭"), panel.balancing ? Theme.orange : Theme.tertiary),
         ]
     }
 
@@ -446,7 +460,7 @@ struct BMSDetailView: View {
                         .font(.system(size: 15, weight: .bold))
                         .foregroundStyle(Theme.label)
                     Spacer()
-                    Text(connected ? "\(cells.count)串" : "—")
+                    Text(connected && (!panel.isHuangjin || !cells.isEmpty) ? "\(cells.count)串" : "—")
                         .font(.system(size: 12))
                         .foregroundStyle(Theme.secondary)
                 }

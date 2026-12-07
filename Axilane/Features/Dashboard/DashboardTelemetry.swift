@@ -4,7 +4,7 @@ import Foundation
 /// Current/power retain upstream sign convention until hardware normalization is validated.
 struct DashboardBatterySample: Equatable {
     enum Source: String, Equatable {
-        case bms, blueBabe, zx, dl
+        case bms, blueBabe, zx, dl, nativeBMS
     }
     enum Flow: String, Equatable { case unknown, idle, charging, discharging }
     let source: Source
@@ -34,6 +34,15 @@ struct DashboardBatterySample: Equatable {
 
     var hasAnyValue: Bool {
         socPercent != nil || voltageV != nil || currentA != nil || powerW != nil
+    }
+}
+
+/// A fresh timestamp alone cannot authenticate a sample after a physical reconnect.
+enum DashboardBatterySessionFreshness {
+    static func accepts(attached: UUID?, connected: UUID?, observedAt: Date?,
+                        now: Date, maxAge: TimeInterval = 8) -> Bool {
+        guard let attached, attached == connected, let observedAt else { return false }
+        return (0...maxAge).contains(now.timeIntervalSince(observedAt))
     }
 }
 
@@ -69,4 +78,12 @@ extension DashboardBatterySample {
         case .discharging: return abs(i) > 0.1 && abs(p) > 0 ? abs(p) : nil
         }
     }
+}
+
+
+/// Controller readings are distinct from battery terminal power.
+struct DashboardControllerProjectionSample: Equatable {
+    let speedKmh: Double?
+    let powerW: Double?
+    var hasAnyValue: Bool { speedKmh != nil || powerW != nil }
 }

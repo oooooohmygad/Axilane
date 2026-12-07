@@ -9,6 +9,15 @@ struct DashboardContractsTests {
             .validated(source: source, observedAt: now.addingTimeInterval(-age),
                        soc: soc, voltage: 72, current: -12, power: -864)
         }
+        let connection = UUID(), replacement = UUID()
+        precondition(DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: replacement, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: nil, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: nil, connected: nil, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: nil, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now.addingTimeInterval(1), now: now))
+        precondition(DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now.addingTimeInterval(-8), now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now.addingTimeInterval(-8.001), now: now))
         let old = sample(.bms, 9)
         let fresh = sample(.bms, 1)
         let zx = sample(.zx, 2)
@@ -66,6 +75,17 @@ struct DashboardContractsTests {
         precondition(!ownership.acquire(device, owner: a))
         ownership.releaseAll(owner: b)
         precondition(ownership.acquire(device, owner: a))
+        let batteryGate = InstrumentPeripheralOwnership()
+        let battery1 = UUID(), battery2 = UUID(), motor = UUID()
+        precondition(batteryGate.acquire(battery1, owner: a, battery: true))
+        precondition(!batteryGate.acquire(battery2, owner: b, battery: true))
+        precondition(batteryGate.acquire(motor, owner: b))
+        batteryGate.release(battery1, owner: b)
+        precondition(!batteryGate.acquire(battery2, owner: b, battery: true))
+        batteryGate.release(battery1, owner: a)
+        precondition(batteryGate.acquire(battery2, owner: b, battery: true))
+        batteryGate.releaseAll(owner: b)
+        precondition(batteryGate.acquire(battery1, owner: a, battery: true))
         print("Dashboard battery selection, projection lease and peripheral ownership tests passed")
     }
 }

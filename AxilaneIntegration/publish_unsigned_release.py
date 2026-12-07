@@ -20,6 +20,9 @@ def gh(*args):
 def main():
     require(os.environ.get("GITHUB_REPOSITORY") == "oooooohmygad/Axilane", "wrong repository")
     require(os.environ.get("GITHUB_REF") == "refs/heads/main", "publication is Main-only")
+    for key in ("AXILANE_MFI_VALIDATED", "AXILANE_REPOSITORY_PRIVATE",
+                "AXILANE_MFI_REMEDIATED", "AXILANE_DISTRIBUTION_AUTHORIZED"):
+        require(os.environ.get(key) == "true", "publication blocked: " + key)
     sha = os.environ.get("GITHUB_SHA", "")
     require(re.fullmatch(r"[a-f0-9]{40}", sha), "missing immutable source commit")
     require(subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip() == sha, "checkout mismatch")

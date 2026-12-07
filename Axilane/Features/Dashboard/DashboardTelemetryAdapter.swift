@@ -7,7 +7,7 @@ enum DashboardTelemetryAdapter {
         let ble = DeviceBLEManager.shared
         let store = BMSStore.shared
         var bms: DashboardBatterySample?
-        if ble.isConnected(.bms), let value = store.realtime, let time = store.dashboardRealtimeObservedAt,
+        if ble.isConnected(.bms), let value = currentBMSRealtime(now: now), let time = store.dashboardRealtimeObservedAt,
            value.totalVoltage.isFinite, value.totalVoltage > 0 {
             bms = .validated(source: .bms, observedAt: time, soc: Double(value.soc),
                              voltage: value.totalVoltage, current: value.current, power: Double(value.power), flow: bmsFlow(value))
@@ -40,6 +40,56 @@ enum DashboardTelemetryAdapter {
         append(ble.isConnected(.meterZX), zx, .zx, flow: zxFlow)
         append(ble.isConnected(.meterDL), DLMeterStore.shared.snapshot, .dl)
         return DashboardBatterySelection.select(bms: bms, meters: meters, now: now)
+    }
+
+    /// Only CarPlay falls back to the native BMS client. The dashboard's host
+    /// battery feed stays acyclic and never reads back its own native client.
+    static func projectionBattery(now: Date = Date()) -> DashboardBatterySample? {
+        if let sample = battery(now: now) { return sample }
+        #if AXILANE_FULL_RUNTIME
+        if let value = SharedInstrumentDeviceRuntime.active?.session?.nativeBatteryReadings(now: now) {
+            let sample = DashboardBatterySample.validated(source: .nativeBMS, observedAt: value.observedAt,
+                soc: value.soc.map(Double.init), voltage: value.voltage, current: value.current,
+                power: value.power)
+            if sample.hasAnyValue { return sample }
+        }
+        #endif
+        return nil
+    }
+
+    static func projectionController(now: Date = Date()) -> DashboardControllerProjectionSample? {
+        #if AXILANE_FULL_RUNTIME
+        if let value = SharedInstrumentDeviceRuntime.active?.session?.controllerReadings(now: now) {
+            let sample = DashboardControllerProjectionSample(speedKmh: value.speed, powerW: value.power)
+            if sample.hasAnyValue { return sample }
+        }
+        #endif
+        return nil
+    }
+
+    /// Details from the same selected source only, no mixing across devices.
+    static func projectionBatteryDetails(for sample: DashboardBatterySample?) -> BMSRealtime? {
+        switch sample?.source {
+        case .bms:
+            guard let sample, sample.observedAt == BMSStore.shared.dashboardRealtimeObservedAt else { return nil }
+            return currentBMSRealtime(now: Date())
+        case .zx: return ZxMeterStore.shared.meterSnapshot?.asRealtime
+        case .blueBabe: return BlueBabeMeterStore.shared.snapshot?.asRealtime
+        case .dl: return DLMeterStore.shared.snapshot?.asRealtime
+        case .nativeBMS, nil: return nil
+        }
+    }
+
+    private static func currentBMSRealtime(now: Date) -> BMSRealtime? {
+        let store = BMSStore.shared
+        let ble = DeviceBLEManager.shared
+        guard ble.isConnected(.bms) else { return nil }
+        // Check both sides of a brand transition: neither a previous Huangjin
+        // sample nor a previous generic BMS sample may leak into a new HJ session.
+        if store.brand == .huangjin || ble.connectedDevice(for: .bms)?.bmsBrand == .huangjin {
+            return store.freshHuangjinRealtime(at: now)
+        }
+        return store.realtime
     }
 
     private static func bmsFlow(_ value: BMSRealtime) -> DashboardBatterySample.Flow {

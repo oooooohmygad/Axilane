@@ -18,3 +18,7 @@ for source in "${sources[@]}"; do
 done
 swiftc -swift-version 5 "${sources[@]}" -o "$WORK/contracts"
 "$WORK/contracts"
+
+# Golden lithium captured-frame regression; no CoreBluetooth or hardware required.
+swiftc -swift-version 5 Axilane/Features/Device/BLE/HuangjinProtocol.swift AxilaneIntegration/Tests/HuangjinProtocolTests.swift -o "$WORK/huangjin"
+"$WORK/huangjin"

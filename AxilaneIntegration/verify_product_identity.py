@@ -82,6 +82,15 @@ for name in secrets["android_signing"]:
     require("secrets." + name not in cloud, "cloud Android isolation " + name)
 require("prepare_full_runtime.py" in cloud and "generic/platform=iOS" in cloud, "full device build")
 require("actions/upload-artifact@v4" in cloud and "publish_unsigned_release.py" in cloud and "needs: device-build" in cloud, "verified release pipeline")
+require("axilane/1.0.3-unified-candidate" in cloud, "unified candidate device-build entry")
+require("id: mfi_pairing" in cloud and "mfi_validated: ${{ steps.mfi_pairing.outputs.validated }}" in cloud
+        and "echo 'validated=true'" in cloud, "successful MFi self-test output")
+require(cloud.count("steps.mfi_pairing.outputs.validated == 'true'") == 2, "gate IPA retention and transfer on actual MFi result")
+require("Enforce publication prerequisites before artifact transfer" in cloud
+        and "${{ needs.device-build.outputs.mfi_validated }}" in cloud, "publication fail-closed preflight")
+publisher = read("AxilaneIntegration/publish_unsigned_release.py")
+for key in ("AXILANE_MFI_VALIDATED", "AXILANE_REPOSITORY_PRIVATE", "AXILANE_MFI_REMEDIATED", "AXILANE_DISTRIBUTION_AUTHORIZED"):
+    require(key in cloud and key in publisher, "required publication condition " + key)
 require("validate_ipa_layout.py" in cloud and "TemporaryDirectory" in read("AxilaneIntegration/validate_ipa_layout.py"), "transient IPA layout validation")
 candidate = cfg["identity"]["release_candidate"]
 version = app["CFBundleShortVersionString"]
@@ -147,3 +156,8 @@ for config in (cfg, dashboard_contract):
     orders = list(settings_orders(config))
     require(orders and all(order == ["功能", "仪表与投屏", "测速与表盘", "网页预览服务"] for order in orders), "instrument settings order")
 print("Axilane product identity, bundle groups, update isolation and upstream provenance verified.")
+
+require('AxilaneControllerDeviceDetail(session: session)' in read('Axilane/Features/Device/Views/DeviceTabView.swift'), 'controller device destination')
+require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
+require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
+require('projectionController()' in read('Axilane/Features/Mirror/BMSOverlayCard.swift'), 'CarPlay reads shared controller data')

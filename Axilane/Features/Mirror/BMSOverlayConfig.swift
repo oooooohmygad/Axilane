@@ -65,7 +65,7 @@ enum BMSOverlayConfig {
     }
 
     enum Field: String, CaseIterable, Identifiable {
-        case soc, voltage, current, power, diff, cells, temperature
+        case soc, voltage, current, power, diff, cells, temperature, controllerSpeed, controllerPower
 
         var id: String { rawValue }
         var title: String {
@@ -77,6 +77,8 @@ enum BMSOverlayConfig {
             case .diff: return "压差"
             case .cells: return "单体"
             case .temperature: return "温度"
+            case .controllerSpeed: return "控制器车速"
+            case .controllerPower: return "控制器功率"
             }
         }
         var icon: String {
@@ -88,6 +90,8 @@ enum BMSOverlayConfig {
             case .diff: return "arrow.up.and.down"
             case .cells: return "square.grid.3x3.fill"
             case .temperature: return "thermometer.medium"
+            case .controllerSpeed: return "speedometer"
+            case .controllerPower: return "cpu"
             }
         }
     }
