@@ -32,6 +32,13 @@ project = read("project.yml")
 for marker in ("name: Axilane\n", "  Axilane:\n", "  AxilaneWidget:\n", "PRODUCT_NAME: Axilane\n", "PRODUCT_NAME: AxilaneWidget\n", "        Axilane: all", "        AxilaneWidget: all"):
     require(marker in project, marker)
 require("PRODUCT_NAME: JiheDrive" not in project, "legacy product name")
+full_workflow = read(".github/workflows/axilane-full-runtime-compile.yml")
+require("bash AxilaneIntegration/validate_full_runtime.sh --acknowledge-private-evaluation" in full_workflow, "canonical full runtime validation")
+require("AXILANE_FULL_RUNTIME" in read("AxilaneIntegration/prepare_full_runtime.py"), "integrated build flag")
+require("AXILANE_REGRESSION_BUILD" in read("AxilaneIntegration/prepare_native_preview.py"), "explicit preview regression")
+require("#if !AXILANE_FULL_RUNTIME && !AXILANE_REGRESSION_BUILD" in read("JiheDrive/App/MainTabView.swift"), "reject accidental incomplete product")
+for regression in (".github/workflows/axilane-ios-validation.yml", ".github/workflows/axilane-native-ios-compile.yml"):
+    require("on:\n  workflow_dispatch:\npermissions:" in read(regression), "manual regression only " + regression)
 for path in (".github/workflows/axilane-ios-validation.yml", ".github/workflows/axilane-native-ios-compile.yml"):
     require("-project Axilane.xcodeproj -scheme Axilane" in read(path), path)
 for path in ("JiheDrive/Features/Login/LoginView.swift", "JiheDriveWidget/JiheDriveWidget.swift",

@@ -47,11 +47,13 @@ def generate(upstream, acknowledged, transport_overlay=False):
     # Use an absolute local package path. Do not mutate the tracked project spec.
     spec = spec.replace(anchor, "packages:\n  NinebotDash:\n    path: " + json.dumps(str(upstream)) + "\n\n" + anchor)
     spec = spec.replace(dep, "    dependencies:\n      - package: NinebotDash\n        product: NinebotDashCore\n      - target: AxilaneWidget")
+    setting = "        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane\n"
+    if spec.count(setting) != 1:
+        raise ValueError("App settings changed; review generator")
+    flags = "AXILANE_REGRESSION_BUILD"
     if transport_overlay:
-        setting = "        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane\n"
-        if spec.count(setting) != 1:
-            raise ValueError("App settings changed; review generator")
-        spec = spec.replace(setting, setting + '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) AXILANE_NATIVE_TRANSPORT"\n')
+        flags += " AXILANE_NATIVE_TRANSPORT"
+    spec = spec.replace(setting, setting + '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) ' + flags + '"\n')
     with tempfile.NamedTemporaryFile(mode="w", suffix=".yml", prefix=".axilane-preview-", dir=ROOT) as f:
         f.write(spec)
         f.flush()

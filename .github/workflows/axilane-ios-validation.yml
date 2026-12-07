@@ -1,17 +1,5 @@
-name: Axilane iOS compile validation
+name: Axilane legacy host regression (manual)
 on:
-  pull_request:
-    paths:
-      - 'JiheDrive/**'
-      - 'JiheDriveWidget/**'
-      - 'AxilaneIntegration/Tests/**'
-      - 'AxilaneIntegration/run_portable_contracts.sh'
-      - 'AxilaneIntegration/verify_product_identity.py'
-      - 'Sync/upstreams.json'
-      - 'DISCLAIMER.md'
-      - 'branding/**'
-      - 'project.yml'
-      - '.github/workflows/axilane-ios-validation.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -36,7 +24,18 @@ jobs:
       - name: Verify independent dashboard contracts
         run: bash AxilaneIntegration/run_portable_contracts.sh
       - run: brew install xcodegen
-      - run: xcodegen generate
+      - name: Generate explicit legacy host regression project
+        shell: bash
+        run: |
+          set -eu
+          python3 - <<'PY'
+          from pathlib import Path
+          spec = Path("project.yml").read_text()
+          anchor = "        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane\n"
+          assert spec.count(anchor) == 1
+          Path(".axilane-host-regression.yml").write_text(spec.replace(anchor, anchor + '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) AXILANE_REGRESSION_BUILD"\n'))
+          PY
+          xcodegen generate --spec .axilane-host-regression.yml
       - name: Compile only (no signing, packaging or distribution)
         run: |
           set -o pipefail

@@ -1,12 +1,5 @@
-name: Axilane conditional native iOS compile
+name: Axilane legacy native preview regression (manual)
 on:
-  pull_request:
-    paths:
-      - 'JiheDrive/**'
-      - 'JiheDriveWidget/**'
-      - 'project.yml'
-      - 'AxilaneIntegration/**'
-      - '.github/workflows/axilane-native-ios-compile.yml'
   workflow_dispatch:
 permissions:
   contents: read

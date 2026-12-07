@@ -1,6 +1,14 @@
 import SwiftUI
 import UIKit
 
+// A plain host-only XcodeGen project is not the integrated application.
+#if !AXILANE_FULL_RUNTIME && !AXILANE_REGRESSION_BUILD
+#error("Generate the full Axilane runtime with AxilaneIntegration/prepare_full_runtime.py. Legacy host/preview builds require explicit regression mode.")
+#endif
+#if AXILANE_FULL_RUNTIME && AXILANE_REGRESSION_BUILD
+#error("Full runtime and legacy regression modes must not be combined.")
+#endif
+
 enum MainTab: String, CaseIterable, Identifiable {
     case vehicle
     case device

@@ -1,3 +1,5 @@
+# Host template. Generate the integrated app via AxilaneIntegration/prepare_full_runtime.py.
+# Plain generation requires an explicit regression mode and is not the product build.
 name: Axilane
 
 options:

@@ -5,6 +5,10 @@ on:
       - 'JiheDrive/**'
       - 'JiheDriveWidget/**'
       - 'project.yml'
+      - 'Sync/upstreams.json'
+      - 'DISCLAIMER.md'
+      - 'branding/**'
+      - '.github/workflows/axilane-mfi-secret-preflight.yml'
       - 'AxilaneIntegration/**'
       - '.github/workflows/axilane-full-runtime-compile.yml'
   workflow_dispatch:
@@ -26,23 +30,6 @@ jobs:
           NEWEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
           sudo xcode-select -s "$NEWEST/Contents/Developer"
           xcodebuild -version
-      - name: Fetch pinned complete upstream
-        run: |
-          set -euo pipefail
-          PIN=b0044cc011259a944f7d490f93c77542aedfb5b4
-          git init "$RUNNER_TEMP/NinebotDash"
-          git -C "$RUNNER_TEMP/NinebotDash" fetch --depth=1 https://github.com/zyfzsi/NinebotDash.git "$PIN"
-          git -C "$RUNNER_TEMP/NinebotDash" checkout --detach FETCH_HEAD
       - run: brew install xcodegen
-      - name: Generate full upstream runtime and host project
-        run: |
-          python3 -m py_compile AxilaneIntegration/prepare_full_runtime.py
-          python3 AxilaneIntegration/prepare_full_runtime.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-private-evaluation --verify-source-only
-          python3 AxilaneIntegration/prepare_full_runtime.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-private-evaluation
-      - name: Compile linked upstream runtime (no signing or artifacts)
-        run: |
-          set -o pipefail
-          xcodebuild -project Axilane.xcodeproj -scheme Axilane -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build-full-runtime CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee full-runtime-build.log
-      - name: Verify original resource bundle inside compiled Axilane app
-        run: |
-          python3 AxilaneIntegration/prepare_full_runtime.py --verify-built-app build-full-runtime/Build/Products/Debug-iphonesimulator/Axilane.app --acknowledge-private-evaluation
+      - name: Validate complete integrated app using the canonical local/CI path
+        run: bash AxilaneIntegration/validate_full_runtime.sh --acknowledge-private-evaluation

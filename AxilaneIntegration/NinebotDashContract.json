@@ -536,6 +536,13 @@
       "automatic": "original Wi-Fi watcher, cooldown and stop suppression retained; skip while another projection owns the gate",
       "lifecycle": "original scene observers, PiP and lock handling retained; logout cancels pending start and requests original stop",
       "limitations": "no iOS compile, PiP or device regression yet"
+    },
+    "build_entry": {
+      "mode": "full runtime is required for integrated app; incomplete host and preview builds fail unless explicitly marked regression",
+      "canonical": "bash AxilaneIntegration/validate_full_runtime.sh --acknowledge-private-evaluation",
+      "ci": ".github/workflows/axilane-full-runtime-compile.yml",
+      "regressions": "manual host and conditional preview workflows retained; no auto PR compile for those two",
+      "state": "source and workflow wiring implemented; macOS compile not yet verified"
     }
   }
 }
