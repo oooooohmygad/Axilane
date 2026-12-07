@@ -71,6 +71,10 @@ for name in secrets["android_signing"]:
     require("secrets." + name not in cloud, "cloud Android isolation " + name)
 require("prepare_full_runtime.py" in cloud and "generic/platform=iOS" in cloud, "full device build")
 require("upload-artifact" not in cloud and "gh release create" not in cloud, "cloud candidate publication remains disabled")
+candidate = cfg["identity"]["release_candidate"]
+version = app["CFBundleShortVersionString"]
+require(candidate["version"] == version and str(candidate["build"]) == app["CFBundleVersion"], "release candidate version/build")
+require(candidate["tag"] == "v" + version and candidate["name"] == "Axilane v" + version and candidate["ipa"] == "Axilane-" + version + ".ipa", "release naming")
 require(cfg["identity"]["release_repository"] is None and not cfg["identity"]["release_enabled"], "release configuration")
 require(cfg["sources"]["jihe"]["release_repo"] == "SerendipityBro/jihe-drive-releases", "real upstream release provenance")
 require(cfg["sources"]["jihe"]["source_repo"] == "SerendipityBro/jihe-drive-ios", "real upstream source provenance")
