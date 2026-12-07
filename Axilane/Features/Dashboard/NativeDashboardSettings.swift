@@ -164,16 +164,6 @@ struct NativeDashboardSettings: View {
                     group("网页预览服务") {
                         unavailableSwitch("网页预览", "待接入局域网服务及日志导出，默认关闭", "globe", .lavender)
                     }
-                    group("关于") {
-                        LabeledContent("版本", value: versionLabel)
-                        Divider()
-                        pending("检查更新", "Axilane 独立发布源未配置", "arrow.triangle.2.circlepath")
-                        pending("GitHub 发布页", "不使用上游 IPA 发布地址", "arrow.up.right.square")
-                        pending("本次更新内容", "待接入自主更新日志", "sparkles")
-                        pending("免费声明与使用步骤", "待接入完整声明与原作者署名", "info.circle")
-                        Divider()
-                        LabeledContent("本机地址", value: "待接入")
-                    }
                 }.padding(BentoTokens.pageInset)
             }
             .background(BentoTokens.canvas)
@@ -185,12 +175,6 @@ struct NativeDashboardSettings: View {
                 ToolbarItem(placement: .confirmationAction) { Button("完成") { dismiss() } }
             }
         }
-    }
-
-    private var versionLabel: String {
-        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "—"
-        let build = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "—"
-        return "\(version) (build \(build))"
     }
 
     private func settingSwitch(_ title: String, _ detail: String, _ icon: String,

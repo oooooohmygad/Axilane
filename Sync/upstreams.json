@@ -183,8 +183,7 @@
         "功能",
         "仪表与投屏",
         "测速与表盘",
-        "网页预览服务",
-        "关于"
+        "网页预览服务"
       ],
       "carplay": "existing jihe-drive-ios MirrorView under 车辆与导航",
       "simulation": "toggle in 工具; separate preview toggle in 主题; default off",
@@ -299,7 +298,8 @@
         "统一 Axilane 品牌与 CarPlay 配件身份提示，启动时创建 Files 身份导入目录。",
         "移除开发者赞赏、微信及支付宝二维码、车友合作伙伴相关入口和资源。",
         "版本更新与历史版本固定读取 Axilane 仓库 GitHub Releases，下载执行 SHA256 与大小校验。",
-        "主工程、Widget、构建脚本与保护路径统一采用 Axilane 命名。"
+        "主工程、Widget、构建脚本与保护路径统一采用 Axilane 命名。",
+        "移除仪表设置中的整个关于分组，版本更新统一在我的页面。"
       ]
     }
   },

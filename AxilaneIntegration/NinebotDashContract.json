@@ -398,8 +398,7 @@
         "功能",
         "仪表与投屏",
         "测速与表盘",
-        "网页预览服务",
-        "关于"
+        "网页预览服务"
       ],
       "carplay": "existing jihe-drive-ios MirrorView under 车辆与导航",
       "simulation": "toggle in 工具; separate preview toggle in 主题; default off",
