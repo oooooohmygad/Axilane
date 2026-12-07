@@ -9,6 +9,15 @@ struct DashboardContractsTests {
             .validated(source: source, observedAt: now.addingTimeInterval(-age),
                        soc: soc, voltage: 72, current: -12, power: -864)
         }
+        let connection = UUID(), replacement = UUID()
+        precondition(DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: replacement, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: nil, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: nil, connected: nil, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: nil, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now.addingTimeInterval(1), now: now))
+        precondition(DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now.addingTimeInterval(-8), now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now.addingTimeInterval(-8.001), now: now))
         let old = sample(.bms, 9)
         let fresh = sample(.bms, 1)
         let zx = sample(.zx, 2)

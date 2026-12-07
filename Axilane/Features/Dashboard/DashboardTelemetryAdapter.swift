@@ -7,7 +7,7 @@ enum DashboardTelemetryAdapter {
         let ble = DeviceBLEManager.shared
         let store = BMSStore.shared
         var bms: DashboardBatterySample?
-        if ble.isConnected(.bms), let value = store.realtime, let time = store.dashboardRealtimeObservedAt,
+        if ble.isConnected(.bms), let value = currentBMSRealtime(now: now), let time = store.dashboardRealtimeObservedAt,
            value.totalVoltage.isFinite, value.totalVoltage > 0 {
             bms = .validated(source: .bms, observedAt: time, soc: Double(value.soc),
                              voltage: value.totalVoltage, current: value.current, power: Double(value.power), flow: bmsFlow(value))
@@ -70,12 +70,26 @@ enum DashboardTelemetryAdapter {
     /// Details from the same selected source only, no mixing across devices.
     static func projectionBatteryDetails(for sample: DashboardBatterySample?) -> BMSRealtime? {
         switch sample?.source {
-        case .bms: return BMSStore.shared.realtime
+        case .bms:
+            guard let sample, sample.observedAt == BMSStore.shared.dashboardRealtimeObservedAt else { return nil }
+            return currentBMSRealtime(now: Date())
         case .zx: return ZxMeterStore.shared.meterSnapshot?.asRealtime
         case .blueBabe: return BlueBabeMeterStore.shared.snapshot?.asRealtime
         case .dl: return DLMeterStore.shared.snapshot?.asRealtime
         case .nativeBMS, nil: return nil
         }
+    }
+
+    private static func currentBMSRealtime(now: Date) -> BMSRealtime? {
+        let store = BMSStore.shared
+        let ble = DeviceBLEManager.shared
+        guard ble.isConnected(.bms) else { return nil }
+        // Check both sides of a brand transition: neither a previous Huangjin
+        // sample nor a previous generic BMS sample may leak into a new HJ session.
+        if store.brand == .huangjin || ble.connectedDevice(for: .bms)?.bmsBrand == .huangjin {
+            return store.freshHuangjinRealtime(at: now)
+        }
+        return store.realtime
     }
 
     private static func bmsFlow(_ value: BMSRealtime) -> DashboardBatterySample.Flow {

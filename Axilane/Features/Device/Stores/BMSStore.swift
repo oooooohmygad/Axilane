@@ -68,11 +68,13 @@ final class BMSStore: ObservableObject {
     private var attachedBMSConnection: UUID?
 
     /// Do not treat a missing or old Huangjin sample as a real zero reading.
-    var freshHuangjinRealtime: BMSRealtime? {
-        guard brand == .huangjin, let attachedBMSConnection,
-              attachedBMSConnection == ble?.bmsConnectionToken,
-              let time = dashboardRealtimeObservedAt,
-              (0...8).contains(Date().timeIntervalSince(time)) else { return nil }
+    var freshHuangjinRealtime: BMSRealtime? { freshHuangjinRealtime(at: Date()) }
+
+    func freshHuangjinRealtime(at now: Date) -> BMSRealtime? {
+        guard brand == .huangjin, ble?.connectedDevice(for: .bms)?.bmsBrand == .huangjin,
+              DashboardBatterySessionFreshness.accepts(attached: attachedBMSConnection,
+                  connected: ble?.bmsConnectionToken, observedAt: dashboardRealtimeObservedAt,
+                  now: now) else { return nil }
         return realtime
     }
     /// 蚂蚁通道自动诊断任务：轮询启动后短时间内无 0x11 实时帧 → 自动轮换 GATT 通道

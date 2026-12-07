@@ -37,6 +37,15 @@ struct DashboardBatterySample: Equatable {
     }
 }
 
+/// A fresh timestamp alone cannot authenticate a sample after a physical reconnect.
+enum DashboardBatterySessionFreshness {
+    static func accepts(attached: UUID?, connected: UUID?, observedAt: Date?,
+                        now: Date, maxAge: TimeInterval = 8) -> Bool {
+        guard let attached, attached == connected, let observedAt else { return false }
+        return (0...maxAge).contains(now.timeIntervalSince(observedAt))
+    }
+}
+
 /// BMS first, then newest connected and fresh meter. No cross-device field mixing.
 enum DashboardBatterySelection {
     static func select(bms: DashboardBatterySample?, meters: [DashboardBatterySample],
