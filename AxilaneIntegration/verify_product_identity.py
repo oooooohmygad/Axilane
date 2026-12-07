@@ -32,6 +32,8 @@ project = read("project.yml")
 for marker in ("name: Axilane\n", "  Axilane:\n", "  AxilaneWidget:\n", "PRODUCT_NAME: Axilane\n", "PRODUCT_NAME: AxilaneWidget\n", "        Axilane: all", "        AxilaneWidget: all"):
     require(marker in project, marker)
 require("PRODUCT_NAME: JiheDrive" not in project, "legacy product name")
+require("INFOPLIST_FILE: JiheDriveWidget/Info.plist" in project and not re.search(r"(?m)^\s*info:\s*$", project), "tracked plists must not be overwritten by XcodeGen")
+require(widget["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.widgetkit-extension", "widget extension point")
 full_workflow = read(".github/workflows/axilane-full-runtime-compile.yml")
 require("bash AxilaneIntegration/validate_full_runtime.sh --acknowledge-private-evaluation" in full_workflow, "canonical full runtime validation")
 require("AXILANE_FULL_RUNTIME" in read("AxilaneIntegration/prepare_full_runtime.py"), "integrated build flag")
