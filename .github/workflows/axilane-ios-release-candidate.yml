@@ -2,7 +2,7 @@ name: Axilane cloud iOS release candidate
 
 on:
   push:
-    branches: [axilane/device-unification, main]
+    branches: [axilane/device-unification, axilane/1.0.3-unified-candidate, main]
     paths:
       - 'Axilane/**'
       - 'AxilaneWidget/**'
@@ -22,9 +22,11 @@ concurrency:
 
 jobs:
   device-build:
-    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/device-unification' || github.ref == 'refs/heads/main')
+    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/device-unification' || github.ref == 'refs/heads/axilane/1.0.3-unified-candidate' || github.ref == 'refs/heads/main')
     runs-on: macos-15
     timeout-minutes: 60
+    outputs:
+      mfi_validated: ${{ steps.mfi_pairing.outputs.validated }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -62,6 +64,7 @@ jobs:
             AxilaneIntegration/MFiIdentityPreflight.swift \
             -o "$RUNNER_TEMP/axilane-mfi-preflight"
       - name: MFi credential pairing self-test (restricted validation only)
+        id: mfi_pairing
         if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && github.ref == 'refs/heads/main'
         shell: bash
         env:
@@ -71,8 +74,17 @@ jobs:
         run: |
           set -eu
           "$RUNNER_TEMP/axilane-mfi-preflight"
+          echo 'validated=true' >> "$GITHUB_OUTPUT"
       - name: Report compile-only scope
-        run: echo 'Unsigned IPA for user self-signing; MFi identity is separate and not bundled.'
+        env:
+          MFI_VALIDATED: ${{ steps.mfi_pairing.outputs.validated }}
+        shell: bash
+        run: |
+          if [[ "$MFI_VALIDATED" != true ]]; then
+            echo '::notice::MFi preflight not passed; compile and temporary IPA layout validation only, no release artifact.'
+          else
+            echo 'MFi pairing self-test passed; physical accessory authentication remains separate.'
+          fi
       - name: Fetch pinned upstream and generate the complete runtime
         shell: bash
         run: |
@@ -126,7 +138,7 @@ jobs:
           APP="$RUNNER_TEMP/axilane-device-build/Build/Products/Release-iphoneos/Axilane.app"
           python3 AxilaneIntegration/validate_ipa_layout.py --app "$APP"
       - name: Retain verified unsigned IPA for Main release
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && vars.AXILANE_DISTRIBUTION_AUTHORIZED == 'true' && steps.mfi_pairing.outputs.validated == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -136,7 +148,7 @@ jobs:
           cp "$RUNNER_TEMP/NinebotDash/LICENSE" "$OUT/NinebotDash-LICENSE.txt"
           cp "$RUNNER_TEMP/NinebotDash/NOTICE" "$OUT/NinebotDash-NOTICE.txt"
       - name: Transfer verified unsigned release files
-        if: github.ref == 'refs/heads/main'
+        if: github.ref == 'refs/heads/main' && github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && vars.AXILANE_DISTRIBUTION_AUTHORIZED == 'true' && steps.mfi_pairing.outputs.validated == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: axilane-unsigned-${{ github.sha }}
@@ -157,6 +169,19 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
+      - name: Enforce publication prerequisites before artifact transfer
+        env:
+          AXILANE_MFI_VALIDATED: ${{ needs.device-build.outputs.mfi_validated }}
+          AXILANE_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          AXILANE_MFI_REMEDIATED: ${{ vars.AXILANE_MFI_REMEDIATED }}
+          AXILANE_DISTRIBUTION_AUTHORIZED: ${{ vars.AXILANE_DISTRIBUTION_AUTHORIZED }}
+        shell: bash
+        run: |
+          set -eu
+          if [[ "$AXILANE_MFI_VALIDATED" != true || "$AXILANE_REPOSITORY_PRIVATE" != true || "$AXILANE_MFI_REMEDIATED" != true || "$AXILANE_DISTRIBUTION_AUTHORIZED" != true ]]; then
+            echo '::error::Publication blocked: MFi pairing verification, private trusted context, remediation and distribution authorization are required.'
+            exit 1
+          fi
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
@@ -167,6 +192,10 @@ jobs:
       - name: Publish verified unsigned IPA without overwriting versions
         env:
           GH_TOKEN: ${{ github.token }}
+          AXILANE_MFI_VALIDATED: ${{ needs.device-build.outputs.mfi_validated }}
+          AXILANE_REPOSITORY_PRIVATE: ${{ github.event.repository.private }}
+          AXILANE_MFI_REMEDIATED: ${{ vars.AXILANE_MFI_REMEDIATED }}
+          AXILANE_DISTRIBUTION_AUTHORIZED: ${{ vars.AXILANE_DISTRIBUTION_AUTHORIZED }}
         shell: bash
         run: |
           set -euo pipefail
