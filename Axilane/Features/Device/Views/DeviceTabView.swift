@@ -1,4 +1,7 @@
 import SwiftUI
+#if AXILANE_FULL_RUNTIME
+import AxilaneInstrumentRuntime
+#endif
 
 /// 设备 Tab 入口：未连接先展示设备列表与连接弹窗，连接后按设备类型进入各自专属详情页。
 /// 详情推入时上抛 DeviceDetailActiveKey，主界面隐藏悬浮 Tab 栏（二级页面形态）。
@@ -32,6 +35,11 @@ struct DeviceTabView: View {
     /// 从单条「计量模块」入口进扫描页：只显示两类计量设备
     @State private var scanMeterGroupOnly = false
     @State private var path = NavigationPath()
+    #if AXILANE_FULL_RUNTIME
+    @EnvironmentObject private var instrumentRuntime: SharedInstrumentDeviceRuntime
+    @State private var showInstrumentBatterySettings = false
+    private enum InstrumentDeviceRoute: Hashable { case controller }
+    #endif
 
     var body: some View {
         devicePage
@@ -45,6 +53,13 @@ struct DeviceTabView: View {
                 .navigationDestination(for: DeviceKind.self) { kind in
                     detailView(for: kind)
                 }
+                #if AXILANE_FULL_RUNTIME
+                .navigationDestination(for: InstrumentDeviceRoute.self) { _ in
+                    if let session = instrumentRuntime.session {
+                        AxilaneControllerDeviceDetail(session: session)
+                    }
+                }
+                #endif
         }
         .onChange(of: activeMainTab) { _, tab in
             if tab == .device {
@@ -78,12 +93,18 @@ struct DeviceTabView: View {
         }
         .background(Theme.groupedBackground)
         .preference(key: DeviceDetailActiveKey.self, value: !path.isEmpty)
+        #if AXILANE_FULL_RUNTIME
+        .sheet(isPresented: $showInstrumentBatterySettings) {
+            if let session = instrumentRuntime.session { AxilaneBatteryDeviceSettings(session: session) }
+        }
+        #endif
         .animation(nil, value: appearance.resolvedScheme)
         .modifier(DeviceSheets(
             showScan: $showScan,
             scanFilter: scanFilter,
             scanAutoConnectName: scanAutoConnectName,
             scanMeterGroupOnly: scanMeterGroupOnly,
+            onOpenCompatibleBattery: compatibleBatteryScanAction,
             onConnectedKind: { kind in path.append(kind) },
             showBLELogs: $showBLELogs,
             bleLogSheet: { AnyView(bleLogSheet) },
@@ -101,11 +122,22 @@ struct DeviceTabView: View {
 
             // zx / 蓝宝两个计量模块合并成一张「计量模块」卡
             ForEach(mainKinds.indices, id: \.self) { index in
-                deviceCard(mainKinds[index])
+                deviceListCard(mainKinds[index])
                     .staggerIn(index + 1)
             }
-            meterGroupCard
+            #if AXILANE_FULL_RUNTIME
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                meterGroupCard(now: context.date)
+            }
+            .staggerIn(mainKinds.count + 1)
+            #else
+            meterGroupCard()
                 .staggerIn(mainKinds.count + 1)
+            #endif
+            #if AXILANE_FULL_RUNTIME
+            controllerDeviceCard
+                .staggerIn(mainKinds.count + 2)
+            #endif
 
             if let error = ble.lastError {
                 Text(error)
@@ -119,12 +151,26 @@ struct DeviceTabView: View {
         .padding(.bottom, 118)
     }
 
+    // Open the existing native battery settings only after the host scanner sheet closes.
+    private var compatibleBatteryScanAction: (() -> Void)? {
+        #if AXILANE_FULL_RUNTIME
+        return {
+            instrumentRuntime.ensureSession()
+            showInstrumentBatterySettings = true
+        }
+        #else
+        return nil
+        #endif
+    }
+
     /// 设备页的四个弹层：单独成 Modifier，避免整条 sheet 链一起参与 body 的类型推导
     private struct DeviceSheets: ViewModifier {
         @Binding var showScan: Bool
         let scanFilter: DeviceKind?
         let scanAutoConnectName: String?
         let scanMeterGroupOnly: Bool
+        let onOpenCompatibleBattery: (() -> Void)?
+        @State private var openCompatibleBatteryAfterScan = false
         let onConnectedKind: (DeviceKind) -> Void
         @Binding var showBLELogs: Bool
         let bleLogSheet: () -> AnyView
@@ -135,7 +181,11 @@ struct DeviceTabView: View {
 
         func body(content: Content) -> some View {
             content
-                .sheet(isPresented: $showScan) {
+                .sheet(isPresented: $showScan, onDismiss: {
+                    guard openCompatibleBatteryAfterScan else { return }
+                    openCompatibleBatteryAfterScan = false
+                    onOpenCompatibleBattery?()
+                }) {
                     DeviceScanSheet(
                         filter: scanFilter,
                         onConnected: { device in
@@ -151,7 +201,11 @@ struct DeviceTabView: View {
                             }
                         },
                         autoConnectName: scanAutoConnectName,
-                        meterGroupOnly: scanMeterGroupOnly
+                        meterGroupOnly: scanMeterGroupOnly,
+                        onOpenCompatibleBattery: onOpenCompatibleBattery == nil ? nil : {
+                            openCompatibleBatteryAfterScan = true
+                            showScan = false
+                        }
                     )
                 }
                 .sheet(isPresented: $showBLELogs) { bleLogSheet() }
@@ -279,6 +333,10 @@ struct DeviceTabView: View {
 
     /// 清除全部蓝牙缓存并断开：BLE 记忆/扫描/日志 + 各设备 Store 缓存
     private func clearAllBleCaches() {
+        #if AXILANE_FULL_RUNTIME
+        instrumentRuntime.session?.forgetController()
+        instrumentRuntime.session?.forgetBattery()
+        #endif
         ble.disconnectAndClearAll()
         bmsStore.clearCache()
         headlightStore.clearCache()
@@ -322,14 +380,20 @@ struct DeviceTabView: View {
     }
 
     /// 计量模块单条入口：zx / 蓝宝不分别列出，连接成功后按广播名自动识别并进对应详情
-    private var meterGroupCard: some View {
+    private func meterGroupCard(now: Date = Date()) -> some View {
         let meterKinds: [DeviceKind] = [.meterZX, .meterBlueBabe, .meterDL]
         let connectedKind = meterKinds.first { ble.isConnected($0) }
         let connectedDevice = connectedKind.flatMap { ble.connectedDevice(for: $0) }
         let remembered = meterKinds.compactMap { DeviceBLEManager.savedConnections()[$0]?.name }
             .first { !$0.isEmpty }
+        #if AXILANE_FULL_RUNTIME
+        let native = nativeBatterySession(forMeter: true)
+        #endif
         let subtitle: String = {
             if let connectedDevice { return connectedDevice.displayName }
+            #if AXILANE_FULL_RUNTIME
+            if let native { return native.nativeBatteryName.isEmpty ? native.nativeBatteryProtocol : native.nativeBatteryName }
+            #endif
             if let remembered { return "上次连接：\(remembered)" }
             return "XDWL / BlueBabe / 达锂 · 连接后自动识别"
         }()
@@ -337,9 +401,17 @@ struct DeviceTabView: View {
             if let connectedKind {
                 path.append(connectedKind)
             } else {
+                #if AXILANE_FULL_RUNTIME
+                if let session = instrumentRuntime.session,
+                   (session.nativeBatteryActive || session.nativeBatteryConnected), session.nativeBatteryIsMeter {
+                    showInstrumentBatterySettings = true
+                    return
+                }
+                #endif
                 requestScan(filter: nil, autoConnectName: remembered, meterGroupOnly: true)
             }
         }) {
+            VStack(spacing: 8) {
             HStack(spacing: 12) {
                 Image(systemName: "gauge")
                     .font(.system(size: 20, weight: .semibold))
@@ -354,6 +426,11 @@ struct DeviceTabView: View {
                         if connectedKind != nil {
                             StatusPill(text: "已连接", color: Theme.green, pulsing: true)
                         }
+                        #if AXILANE_FULL_RUNTIME
+                        if connectedKind == nil, let native {
+                            nativeBatteryStatusPill(native)
+                        }
+                        #endif
                     }
                     Text(subtitle)
                         .font(Theme.caption)
@@ -361,13 +438,143 @@ struct DeviceTabView: View {
                         .lineLimit(1)
                 }
                 Spacer(minLength: 4)
-                Image(systemName: connectedKind == nil ? "magnifyingglass" : "chevron.right")
+                #if AXILANE_FULL_RUNTIME
+                if connectedKind == nil, let native {
+                    nativeBatteryDisconnectButton(native, title: "计量模块")
+                }
+                #endif
+                Image(systemName: connectedKind == nil && !hasNativeBattery(forMeter: true) ? "magnifyingglass" : "chevron.right")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.tertiary)
+            }
+            #if AXILANE_FULL_RUNTIME
+            if connectedKind == nil, let native, native.nativeBatteryConnected {
+                nativeBatterySummary(native, now: now)
+            }
+            Divider()
+            instrumentBatterySettingsLink(forMeter: true)
+            #endif
             }
         }
         .accessibilityLabel("计量模块")
     }
+
+    #if AXILANE_FULL_RUNTIME
+    private var controllerDeviceCard: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let session = instrumentRuntime.session
+            let connected = session?.controllerConnected == true
+            let active = session?.controllerActive == true
+            let remembered = session?.controllerName ?? AxilaneInstrumentSession.savedControllerName
+            let readings = session?.controllerReadings(now: context.date)
+            AppleCard(padding: 14, onTap: {
+                instrumentRuntime.ensureSession()
+                path.append(InstrumentDeviceRoute.controller)
+            }) {
+                VStack(spacing: 12) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "cpu")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(BentoTokens.coloredInk)
+                            .frame(width: 46, height: 46)
+                            .background(BentoAccent.lavender.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius, style: .continuous))
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("控制器").font(Theme.headline).foregroundStyle(Theme.label)
+                                if connected { StatusPill(text: "已连接", color: Theme.green, pulsing: true) }
+                                else if active { StatusPill(text: "连接中", color: Theme.orange, pulsing: true) }
+                            }
+                            Text(connected ? (remembered.isEmpty ? (session?.controllerProtocol ?? "控制器") : remembered) : (remembered.isEmpty ? "远驱 / 凌博 / 速牛 / SPD / AUSI / APT" : "上次连接：\(remembered)"))
+                                .font(Theme.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        if active {
+                            Button { session?.disconnectController() } label: {
+                                Image(systemName: "xmark.circle").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.secondary)
+                            }
+                            .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
+                            .accessibilityLabel("断开控制器")
+                        }
+                        Image(systemName: connected ? "chevron.right" : "magnifyingglass")
+                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.tertiary)
+                    }
+                    if connected {
+                        HStack(spacing: 8) {
+                            summaryTile(value: readings?.speed.map { String(format: "%.1f", $0) } ?? "--", unit: "km/h", label: "车速", color: Theme.brand)
+                            summaryTile(value: readings?.voltage.map { String(format: "%.1f", $0) } ?? "--", unit: "V", label: "电压", color: Theme.brand)
+                            summaryTile(value: readings?.current.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: Theme.teal)
+                            summaryTile(value: readings?.power.map { String(format: "%.0f", $0) } ?? "--", unit: "W", label: "功率", color: Theme.orange)
+                        }
+                    }
+                }
+            }
+            .accessibilityLabel("控制器")
+        }
+    }
+
+    private func nativeBatterySession(forMeter: Bool) -> AxilaneInstrumentSession? {
+        guard let session = instrumentRuntime.session,
+              session.nativeBatteryActive || session.nativeBatteryConnected,
+              session.nativeBatteryIsMeter == forMeter else { return nil }
+        return session
+    }
+
+    private func nativeBatteryStatusPill(_ session: AxilaneInstrumentSession) -> some View {
+        StatusPill(text: session.nativeBatteryConnected ? "已连接" : "连接中",
+                   color: session.nativeBatteryConnected ? Theme.green : Theme.orange, pulsing: true)
+    }
+
+    private func nativeBatteryDisconnectButton(_ session: AxilaneInstrumentSession, title: String) -> some View {
+        Button { session.disconnectBattery() } label: {
+            Image(systemName: "xmark.circle")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(Theme.secondary)
+        }
+        .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
+        .accessibilityLabel("断开\(title)")
+    }
+
+    private func nativeBatterySummary(_ session: AxilaneInstrumentSession, now: Date) -> some View {
+        let readings = session.nativeBatteryReadings(now: now)
+        func format(_ value: Double?, _ pattern: String) -> String {
+            guard let value, value.isFinite else { return "--" }
+            return String(format: pattern, value)
+        }
+        return HStack(spacing: 8) {
+            summaryTile(value: readings?.soc.map { String($0) } ?? "--", unit: "%", label: "电量", color: Theme.green)
+            summaryTile(value: format(readings?.voltage, "%.1f"), unit: "V", label: "电压", color: Theme.brand)
+            summaryTile(value: format(readings?.current.map { abs($0) }, "%.1f"), unit: "A", label: "电流", color: Theme.teal)
+            summaryTile(value: format(readings?.power.map { abs($0) }, "%.0f"), unit: "W", label: "功率", color: Theme.orange)
+        }
+    }
+
+    private func instrumentBatterySettingsLink(forMeter: Bool) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let session = instrumentRuntime.session
+            let active = session?.nativeBatteryActive == true && session?.nativeBatteryIsMeter == forMeter
+            Button {
+                instrumentRuntime.ensureSession()
+                showInstrumentBatterySettings = true
+            } label: {
+                HStack {
+                    Label("电量来源设置", systemImage: "slider.horizontal.3")
+                        .font(Theme.caption.weight(.semibold))
+                    Spacer()
+                    if active, let session {
+                        Text(session.nativeBatteryProtocol + " · " + session.nativeBatteryStatus)
+                            .font(.caption2).lineLimit(1)
+                    } else {
+                        Text("兼容协议 · 小哈 · 电压估算").font(.caption2)
+                    }
+                    Image(systemName: "chevron.right").font(.caption2)
+                }
+                .foregroundStyle(Theme.secondary)
+            }
+            .buttonStyle(.plain)
+            .padding(.vertical, 6)
+        }
+    }
+    #endif
 
     /// 灯具在卡片上显示产品名，蓝牙广播名留给详情页副标题。
     private func deviceFacingName(_ device: BLEDevice?) -> String {
@@ -398,13 +605,46 @@ struct DeviceTabView: View {
         }
     }
 
-    private func deviceCard(_ kind: DeviceKind) -> some View {
+    @ViewBuilder
+    private func deviceListCard(_ kind: DeviceKind) -> some View {
+        #if AXILANE_FULL_RUNTIME
+        if kind == .bms {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                deviceCard(kind, now: context.date)
+            }
+        } else {
+            deviceCard(kind)
+        }
+        #else
+        deviceCard(kind)
+        #endif
+    }
+
+    private func hasNativeBattery(forMeter: Bool) -> Bool {
+        #if AXILANE_FULL_RUNTIME
+        return nativeBatterySession(forMeter: forMeter) != nil
+        #else
+        return false
+        #endif
+    }
+
+    private func deviceCard(_ kind: DeviceKind, now: Date = Date()) -> some View {
         // 记录仪走 WiFi 直连（DashcamStore），其余按蓝牙连接状态
         let connected = kind == .dashcam ? dashcamStore.isConnected : ble.isConnected(kind)
         let device = kind == .dashcam ? nil : ble.connectedDevice(for: kind)
         let savedName = DeviceBLEManager.savedConnections()[kind]?.name
         let rememberedName = savedName?.isEmpty == true ? nil : savedName
         let accent = BentoTokens.actionInk
+        #if AXILANE_FULL_RUNTIME
+        let native = kind == .bms ? nativeBatterySession(forMeter: false) : nil
+        #endif
+        let subtitle: String = {
+            if connected { return device.map(deviceFacingName) ?? kind.detail }
+            #if AXILANE_FULL_RUNTIME
+            if let native { return native.nativeBatteryName.isEmpty ? native.nativeBatteryProtocol : native.nativeBatteryName }
+            #endif
+            return rememberedName.map { "上次连接：\(rememberedFacingName($0, kind: kind))" } ?? kind.detail
+        }()
         return AppleCard(padding: 14, onTap: {
             if kind == .dashcam {
                 // 不进蓝牙扫描，也不自动探测。进详情后由用户点一键连接。
@@ -414,6 +654,13 @@ struct DeviceTabView: View {
             if connected {
                 path.append(kind)
             } else {
+                #if AXILANE_FULL_RUNTIME
+                if kind == .bms, let session = instrumentRuntime.session,
+                   (session.nativeBatteryActive || session.nativeBatteryConnected), !session.nativeBatteryIsMeter {
+                    showInstrumentBatterySettings = true
+                    return
+                }
+                #endif
                 // 有记忆名称就带进扫描页，扫到同名设备直接连（点睛/灯具默认不自动回连，靠这里手动触发）
                 requestScan(filter: kind, autoConnectName: rememberedName)
             }
@@ -441,10 +688,13 @@ struct DeviceTabView: View {
                             if connected {
                                 StatusPill(text: "已连接", color: Theme.green, pulsing: true)
                             }
+                            #if AXILANE_FULL_RUNTIME
+                            if !connected, let native {
+                                nativeBatteryStatusPill(native)
+                            }
+                            #endif
                         }
-                        Text(connected
-                             ? (device.map(deviceFacingName) ?? kind.detail)
-                             : (rememberedName.map { "上次连接：\(rememberedFacingName($0, kind: kind))" } ?? kind.detail))
+                        Text(subtitle)
                             .font(Theme.caption)
                             .foregroundStyle(Theme.secondary)
                             .lineLimit(1)
@@ -463,14 +713,29 @@ struct DeviceTabView: View {
                         .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
                         .accessibilityLabel("断开\(kind.title)")
                     }
-                    Image(systemName: connected || kind == .dashcam ? "chevron.right" : "magnifyingglass")
+                    #if AXILANE_FULL_RUNTIME
+                    if !connected, let native {
+                        nativeBatteryDisconnectButton(native, title: kind.title)
+                    }
+                    #endif
+                    let hasDetail = connected || kind == .dashcam || (kind == .bms && hasNativeBattery(forMeter: false))
+                    Image(systemName: hasDetail ? "chevron.right" : "magnifyingglass")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(connected || kind == .dashcam ? Theme.tertiary : accent)
+                        .foregroundStyle(hasDetail ? Theme.tertiary : accent)
                 }
 
                 if connected {
                     deviceSummary(kind)
                 }
+                #if AXILANE_FULL_RUNTIME
+                if kind == .bms {
+                    if !connected, let native, native.nativeBatteryConnected {
+                        nativeBatterySummary(native, now: now)
+                    }
+                    Divider()
+                    instrumentBatterySettingsLink(forMeter: false)
+                }
+                #endif
             }
         }
     }
@@ -479,13 +744,15 @@ struct DeviceTabView: View {
     private func deviceSummary(_ kind: DeviceKind) -> some View {
         switch kind {
         case .bms:
-            let rt = bmsStore.realtime
+            let isHuangjin = ble.connectedDevice(for: .bms)?.bmsBrand == .huangjin
+            let rt = isHuangjin ? bmsStore.freshHuangjinRealtime : bmsStore.realtime
+            let missing = isHuangjin && rt == nil
             let soc = rt?.soc ?? 0
             return AnyView(HStack(spacing: 8) {
-                summaryTile(value: "\(soc)", unit: "%", label: "电量", color: Theme.green)
-                summaryTile(value: String(format: "%.1f", rt?.totalVoltage ?? 0), unit: "V", label: "电压", color: Theme.brand)
-                summaryTile(value: String(format: "%.1f", abs(rt?.current ?? 0)), unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
-                summaryTile(value: "\(rt.map { abs($0.power) } ?? 0)", unit: "W", label: "功率", color: Theme.orange)
+                summaryTile(value: missing ? "--" : "\(soc)", unit: "%", label: "电量", color: Theme.green)
+                summaryTile(value: missing ? "--" : String(format: "%.1f", rt?.totalVoltage ?? 0), unit: "V", label: "电压", color: Theme.brand)
+                summaryTile(value: missing ? "--" : String(format: "%.1f", abs(rt?.current ?? 0)), unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
+                summaryTile(value: missing ? "--" : "\(rt.map { abs($0.power) } ?? 0)", unit: "W", label: "功率", color: Theme.orange)
             })
         case .shilanLight:
             // 已存记忆：显示记忆预设，点击直接下发移动（不进详情页）；未存：显示当前角度

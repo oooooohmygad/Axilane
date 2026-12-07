@@ -138,6 +138,12 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         var characteristics: [String: CBCharacteristic] = [:]
         var activeNotify: CBCharacteristic?
         var connectionState: ConnectionState = .idle
+        var connectionToken = UUID()
+        // Huangjin captured-session compatibility, scoped to this physical connection.
+        var huangjinAux: CBCharacteristic?
+        var huangjinAuxStage = 0
+        var huangjinDiscoveryQueue: [CBService] = []
+        var huangjinProbe: HuangjinProtocol?
         var pendingServices = 0
         var connectContinuation: CheckedContinuation<Void, Error>?
         var notifyContinuation: CheckedContinuation<Void, Error>?
@@ -233,6 +239,12 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     func isConnected(_ kind: DeviceKind) -> Bool {
         connectionStates[kind] == .connected
+    }
+
+    /// Identity of the actual connected BMS session, including reconnects to the same UUID.
+    var bmsConnectionToken: UUID? {
+        guard let session = sessionByKind[.bms], session.connectionState == .connected else { return nil }
+        return session.connectionToken
     }
 
     func connectedDevice(for kind: DeviceKind) -> BLEDevice? {
@@ -529,8 +541,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             if DeviceKind.meterKinds.contains(kind), isConnected(.bms) { continue }
             let name = archive["name"] ?? ""
             // 旧档可能 brand 为空（落档竞态 bug）：按名字再识别一次，避免彦阳被当成蚂蚁
-            let brand = archive["brand"].flatMap { BMSBrand(rawValue: $0) }
-                ?? (kind == .bms ? BMSBrand.detect(name: name) : nil)
+            let namedBrand = kind == .bms ? BMSBrand.detect(name: name) : nil
+            // Upgrade a previously misclassified JBD archive only when the known
+            // Huangjin name signature is present; keep all other remembered brands.
+            let brand = namedBrand == .huangjin ? namedBrand :
+                (archive["brand"].flatMap { BMSBrand(rawValue: $0) } ?? namedBrand)
             let lampTransport = archive["lampTransport"].flatMap { LampTransport(rawValue: $0) }
                 ?? (kind == .lamp ? LampTransport.detect(name: name) : nil)
             let device = BLEDevice(id: id, name: name, rssi: 0, kind: kind, bmsBrand: brand, lampTransport: lampTransport)
@@ -539,7 +554,10 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                 guard let self else { return }
                 // 每次启动每台设备最多尝试 2 次；已退后台就不再试，
                 // 否则进程冻结期间计时停走，回前台后会突然补跑蓝牙连接
-                for attempt in 1...2 {
+                let attempts = device.bmsBrand == .huangjin ? 1 : 2
+                for attempt in 1...attempts {
+                    if device.bmsBrand == .huangjin,
+                       Self.savedConnections()[kind]?.id != device.id { return }
                     guard UIApplication.shared.applicationState == .active else {
                         self.log("App 已退后台，停止自动回连\(kind.shortTitle)")
                         return
@@ -558,7 +576,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                         self.log("自动连接\(kind.shortTitle)成功")
                         return
                     } catch {
-                        self.log("自动连接\(kind.shortTitle)失败 \(attempt)/2：\(error.localizedDescription)")
+                        self.log("自动连接\(kind.shortTitle)失败 \(attempt)/\(attempts)：\(error.localizedDescription)")
+                        if device.bmsBrand == .huangjin {
+                            self.log("黄金锂电首读未确认，停止本次自动回连，保留设备记忆")
+                            return
+                        }
                     }
                 }
             }
@@ -629,8 +651,23 @@ final class DeviceBLEManager: NSObject, ObservableObject {
            existing.connectionState == .connected {
             return
         }
+        if device.bmsBrand == .huangjin {
+            if let existing = sessionByKind[device.kind], existing.device.id == device.id,
+               existing.connectContinuation != nil {
+                throw DeviceBLEError.connectionInProgress
+            }
+            if let peripheral = cbPeripherals[device.id] ?? central.retrievePeripherals(withIdentifiers: [device.id]).first,
+               peripheral.state == .disconnecting || peripheral.state == .connecting {
+                throw DeviceBLEError.connectionInProgress
+            }
+        }
         #if AXILANE_FULL_RUNTIME
-        guard InstrumentPeripheralOwnership.shared.acquire(device.id, owner: InstrumentPeripheralOwnership.hostOwner) else {
+        guard InstrumentPeripheralOwnership.shared.acquire(device.id, owner: InstrumentPeripheralOwnership.hostOwner,
+            battery: device.kind == .bms || DeviceKind.meterKinds.contains(device.kind)) else {
+            if (device.kind == .bms || DeviceKind.meterKinds.contains(device.kind)),
+               InstrumentPeripheralOwnership.shared.hasForeignBattery(owner: InstrumentPeripheralOwnership.hostOwner) {
+                throw DeviceBLEError.batterySourceConflict
+            }
             throw DeviceBLEError.cancelled
         }
         #endif
@@ -677,6 +714,10 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         let timer = DispatchWorkItem { [weak self, weak session] in
             guard let self, let session,
                   session.connectionState == .connecting || session.connectionState == .discovering else { return }
+            if session.device.bmsBrand == .huangjin {
+                self.failHuangjinHandshake(session, DeviceBLEError.timeout)
+                return
+            }
             self.failConnect(session, DeviceBLEError.timeout)
             // 连接超时属于主动放弃本次尝试：先关重连标记再 cancel，
             // 否则 didDisconnect 会把它送进 scheduleReconnect 的
@@ -687,12 +728,16 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             }
         }
         session.connectTimeout = timer
-        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timer)
+        DispatchQueue.main.asyncAfter(deadline: .now() + (device.bmsBrand == .huangjin ? 15 : 10), execute: timer)
 
         do {
             try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
                 session.connectContinuation = continuation
-                central.connect(cb, options: nil)
+                if device.bmsBrand == .huangjin && cb.state == .connected {
+                    self.centralManager(central, didConnect: cb)
+                } else {
+                    central.connect(cb, options: nil)
+                }
             }
         } catch {
             session.connectionState = .disconnected
@@ -751,6 +796,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         session.reconnectTask?.cancel()
         session.reconnectTask = nil
         cancelPendingConnect(session)
+        if session.device.bmsBrand == .huangjin { clearHuangjinHandshake(session) }
         failPendingWrites(session)
         let kind = session.device.kind
         if session.peripheral.state != .disconnected {
@@ -825,13 +871,21 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             $0.properties.contains(.notify) || $0.properties.contains(.indicate)
         }
         let preferredChar = session.characteristics[preferredNotify]
-        guard let notify = (preferredChar.flatMap { canNotify($0) ? $0 : nil })
-                ?? session.characteristics.values.first(where: canNotify) else {
-            failConnect(session, DeviceBLEError.characteristicMissing)
+        let isHuangjin = kind == .bms && session.device.bmsBrand == .huangjin
+        let candidate = isHuangjin ? huangjinCharacteristic(session, id: "FF01") :
+            ((preferredChar.flatMap { canNotify($0) ? $0 : nil }) ?? session.characteristics.values.first(where: canNotify))
+        guard let notify = candidate, canNotify(notify),
+              !isHuangjin || activeWriteCharacteristic(session) != nil else {
+            if isHuangjin { failHuangjinHandshake(session, DeviceBLEError.characteristicMissing) }
+            else { failConnect(session, DeviceBLEError.characteristicMissing) }
             log("特征不匹配：需要可通知的特征（优先 \(preferredNotify)）")
             return
         }
         session.activeNotify = notify
+        if isHuangjin {
+            beginHuangjinSubscription(session)
+            return
+        }
         // 连接记忆提前落档：只要服务发现完成（连接已成立）就记下设备名，
         // 不再等订阅成功（订阅回调里那次保留为兜底）。
         // 订阅超时/失败时之前完全不落档，是「连过一次却不记忆名称」的根因。
@@ -871,7 +925,118 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         return LampTransport.detect(name: session.device.name)
     }
 
+    private static let huangjinAuxService = CBUUID(string: "00400001-B5A3-F393-E0A9-E50E24DCCA9E")
+    private static let huangjinAuxNotify = CBUUID(string: "00400003-B5A3-F393-E0A9-E50E24DCCA9E")
+
+    /// Port the successful Axilane-OLD FF04 handshake, not an unverified FF00 fallback.
+    private func huangjinCharacteristic(_ session: Session, id: String) -> CBCharacteristic? {
+        for serviceID in ["FF04"] {
+            if let service = session.peripheral.services?.first(where: { Self.shortUUIDKey($0.uuid) == serviceID }),
+               let notify = service.characteristics?.first(where: { Self.shortUUIDKey($0.uuid) == "FF01" && ($0.properties.contains(.notify) || $0.properties.contains(.indicate)) }),
+               let write = service.characteristics?.first(where: { Self.shortUUIDKey($0.uuid) == "FF02" && $0.properties.contains(.writeWithoutResponse) }) {
+                return id == "FF01" ? notify : write
+            }
+        }
+        return nil
+    }
+
+    private func clearHuangjinHandshake(_ session: Session) {
+        session.huangjinProbe = nil
+        session.huangjinAuxStage = 0
+        session.huangjinAux = nil
+        session.huangjinDiscoveryQueue.removeAll()
+        session.notifyTimeout?.cancel()
+        session.notifyTimeout = nil
+    }
+
+    private func failHuangjinHandshake(_ session: Session, _ error: Error) {
+        session.autoReconnect = false
+        clearHuangjinHandshake(session)
+        failConnect(session, error)
+        if session.peripheral.state != .disconnected {
+            central?.cancelPeripheralConnection(session.peripheral)
+        }
+    }
+
+    private func discoverNextHuangjinService(_ session: Session) {
+        guard !session.huangjinDiscoveryQueue.isEmpty else { return }
+        let service = session.huangjinDiscoveryQueue.removeFirst()
+        let ids = service.uuid == Self.huangjinAuxService
+            ? [Self.huangjinAuxNotify] : [CBUUID(string: "FF01"), CBUUID(string: "FF02")]
+        session.peripheral.discoverCharacteristics(ids, for: service)
+    }
+
+    private func beginHuangjinSubscription(_ session: Session) {
+        guard let reader = session.activeNotify else { return }
+        // One bounded handshake deadline covers the auxiliary sequence and first read.
+        session.notifyTimeout?.cancel()
+        let timeout = DispatchWorkItem { [weak self, weak session] in
+            guard let self, let session, session.connectContinuation != nil else { return }
+            self.failHuangjinHandshake(session, DeviceBLEError.timeout)
+        }
+        session.notifyTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 10, execute: timeout)
+        if let aux = session.huangjinAux {
+            session.huangjinAuxStage = 1
+            log("黄金锂电辅助通知：开启")
+            session.peripheral.setNotifyValue(true, for: aux)
+        } else {
+            session.peripheral.setNotifyValue(true, for: reader)
+        }
+    }
+
+    private func handleHuangjinSubscription(_ session: Session, characteristic: CBCharacteristic, error: Error?) {
+        guard session.connectContinuation != nil, session.connectionState == .discovering else { return }
+        if let aux = session.huangjinAux, characteristic === aux, session.huangjinAuxStage > 0 {
+            let stage = session.huangjinAuxStage
+            if error == nil, stage == 1, characteristic.isNotifying {
+                session.huangjinAuxStage = 2
+                session.peripheral.setNotifyValue(false, for: aux)
+                return
+            }
+            if error == nil, stage == 2, !characteristic.isNotifying {
+                session.huangjinAuxStage = 3
+                session.peripheral.setNotifyValue(true, for: aux)
+                return
+            }
+            session.huangjinAuxStage = 0
+            if let reader = session.activeNotify { session.peripheral.setNotifyValue(true, for: reader) }
+            return
+        }
+        guard characteristic === session.activeNotify, session.huangjinProbe == nil else { return }
+        let att = error as NSError?
+        let compatible = att?.domain == "CBATTErrorDomain" && att?.code == 10
+        guard (error == nil && characteristic.isNotifying) || compatible,
+              let writer = activeWriteCharacteristic(session),
+              session.peripheral.canSendWriteWithoutResponse else {
+            failHuangjinHandshake(session, error ?? DeviceBLEError.characteristicMissing)
+            return
+        }
+        let probe = HuangjinProtocol()
+        guard let request = probe.nextRequest(now: ProcessInfo.processInfo.systemUptime),
+              request == HuangjinProtocol.basicRequest,
+              HuangjinProtocol.permits(request) else {
+            failHuangjinHandshake(session, DeviceBLEError.invalidFrame("黄金锂电首读请求异常"))
+            return
+        }
+        session.huangjinProbe = probe
+        log(compatible ? "黄金锂电 FF01 ATT 0x0A：验证实际 DD03 响应" : "黄金锂电 FF01 已订阅：验证 DD03 响应")
+        // No second poller: exactly one validated read before publishing connected.
+        session.peripheral.writeValue(request, for: writer, type: .withoutResponse)
+        let timeout = DispatchWorkItem { [weak self, weak session] in
+            guard let self, let session, session.huangjinProbe != nil,
+                  session.connectContinuation != nil else { return }
+            self.failHuangjinHandshake(session, DeviceBLEError.timeout)
+        }
+        session.notifyTimeout?.cancel()
+        session.notifyTimeout = timeout
+        DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: timeout)
+    }
+
     private func activeWriteCharacteristic(_ session: Session) -> CBCharacteristic? {
+        if session.device.kind == .bms, session.device.bmsBrand == .huangjin {
+            return huangjinCharacteristic(session, id: "FF02")
+        }
         let preferred: String
         switch session.device.kind {
         case .bms:
@@ -948,6 +1113,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         guard let session = sessionByKind[.bms], session.peripheral.state == .connected else {
             throw DeviceBLEError.notConnected
         }
+        guard session.device.bmsBrand != .huangjin else { throw DeviceBLEError.characteristicMissing }
         if let old = session.activeNotify, old.uuid.uuidString.uppercased() != channel.notifyID {
             session.peripheral.setNotifyValue(false, for: old)
         }
@@ -980,7 +1146,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         guard let characteristic = activeWriteCharacteristic(session) else {
             throw DeviceBLEError.characteristicMissing
         }
-        let useResponseFinal = useResponse || !characteristic.properties.contains(.writeWithoutResponse)
+        let isHuangjin = kind == .bms && session.device.bmsBrand == .huangjin
+        if isHuangjin, !HuangjinProtocol.permits(data) {
+            throw DeviceBLEError.invalidFrame("黄金锂电仅允许 DD03 / DD04 只读请求")
+        }
+        let useResponseFinal = !isHuangjin && (useResponse || !characteristic.properties.contains(.writeWithoutResponse))
         let type: CBCharacteristicWriteType = useResponseFinal ? .withResponse : .withoutResponse
         log("\(kind.shortTitle) 发送 \(data.count) 字节：\(data.map { String(format: "%02X", $0) }.joined())")
         // 入队串行下发：任何时刻一条会话只有一个在途写入，didWriteValueFor 不会错配
@@ -1098,6 +1268,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
                     return
                 } catch {
                     self.log("\(device.kind.shortTitle) 自动重连 \(attempt)/2 失败")
+                    if device.bmsBrand == .huangjin { return }
                 }
             }
             // 次数用尽：关掉重连标记，防止后续 didDisconnect 再拉起循环
@@ -1181,6 +1352,10 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
             }
             return
         }
+        if kind == .bms, name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           BMSBrand.detect(name: name, manufacturerData: mfrData, serviceUUIDs: services) == .huangjin {
+            name = "黄金锂电"
+        }
         if kind == .meterDL, name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             name = "达锂计量"
         }
@@ -1213,6 +1388,11 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         }
         #endif
         guard let session = session(for: peripheral) else { central.cancelPeripheralConnection(peripheral); return }
+        session.connectionToken = UUID()
+        session.huangjinProbe = nil
+        session.huangjinAux = nil
+        session.huangjinAuxStage = 0
+        session.huangjinDiscoveryQueue = []
         session.connectionState = .discovering
         session.characteristics = [:]
         publishState()
@@ -1248,6 +1428,11 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         #endif
         guard let session = session(for: peripheral) else { return }
         let wasConnected = session.connectionState == .connected
+        if session.device.bmsBrand == .huangjin {
+            clearHuangjinHandshake(session)
+            failPendingWrites(session)
+            if !wasConnected { session.autoReconnect = false }
+        }
         session.connectionState = .disconnected
         session.characteristics = [:]
         session.activeNotify = nil
@@ -1271,12 +1456,25 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         #endif
         guard let session = session(for: peripheral) else { return }
         if let error {
-            failConnect(session, error)
+            if session.device.bmsBrand == .huangjin { failHuangjinHandshake(session, error) }
+            else { failConnect(session, error) }
             return
         }
         let services = peripheral.services ?? []
         guard !services.isEmpty else {
-            failConnect(session, DeviceBLEError.characteristicMissing)
+            if session.device.bmsBrand == .huangjin { failHuangjinHandshake(session, DeviceBLEError.characteristicMissing) }
+            else { failConnect(session, DeviceBLEError.characteristicMissing) }
+            return
+        }
+        if session.device.bmsBrand == .huangjin {
+            let selected = services.filter { Self.shortUUIDKey($0.uuid) == "FF04" || $0.uuid == Self.huangjinAuxService }
+            guard selected.contains(where: { Self.shortUUIDKey($0.uuid) == "FF04" }) else {
+                failHuangjinHandshake(session, DeviceBLEError.characteristicMissing)
+                return
+            }
+            session.pendingServices = selected.count
+            session.huangjinDiscoveryQueue = selected.sorted { ($0.uuid == Self.huangjinAuxService ? 0 : 1) < ($1.uuid == Self.huangjinAuxService ? 0 : 1) }
+            discoverNextHuangjinService(session)
             return
         }
         session.pendingServices = services.count
@@ -1294,6 +1492,21 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         if ownsSuniu(peripheral) { discoverSuniuCharacteristics(peripheral, service: service, error: error); return }
         #endif
         guard let session = session(for: peripheral) else { return }
+        if session.device.bmsBrand == .huangjin {
+            guard session.connectionState == .discovering, session.connectContinuation != nil else { return }
+            if service.uuid == Self.huangjinAuxService {
+                if error == nil {
+                    session.huangjinAux = service.characteristics?.first { $0.uuid == Self.huangjinAuxNotify && $0.properties.contains(.notify) }
+                }
+            } else if let error {
+                failHuangjinHandshake(session, error)
+                return
+            }
+            session.pendingServices -= 1
+            if session.pendingServices <= 0 { finishDiscovery(session) }
+            else { discoverNextHuangjinService(session) }
+            return
+        }
         if let error {
             failConnect(session, error)
             return
@@ -1314,6 +1527,10 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         if ownsSuniu(peripheral) { readySuniu(characteristic, error: error); return }
         #endif
         guard let session = session(for: peripheral) else { return }
+        if session.device.bmsBrand == .huangjin {
+            handleHuangjinSubscription(session, characteristic: characteristic, error: error)
+            return
+        }
         guard let active = session.activeNotify, characteristic.uuid == active.uuid else { return }
         session.notifyTimeout?.cancel()
         session.notifyTimeout = nil
@@ -1359,6 +1576,25 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         guard let data = characteristic.value else { return }
         guard let session = session(for: peripheral) else { return }
         let kind = session.device.kind
+        if kind == .bms, session.device.bmsBrand == .huangjin {
+            guard characteristic === session.activeNotify else { return }
+            if session.connectionState == .discovering {
+                guard let probe = session.huangjinProbe, session.connectContinuation != nil else { return }
+                guard probe.append(data, now: ProcessInfo.processInfo.systemUptime) != nil else { return }
+                session.huangjinProbe = nil
+                session.notifyTimeout?.cancel()
+                session.notifyTimeout = nil
+                session.connectionState = .connected
+                let cont = session.connectContinuation
+                session.connectContinuation = nil
+                publishState()
+                saveConnectionArchive()
+                cont?.resume()
+                log("黄金锂电 DD03 首帧校验通过，连接就绪")
+                return
+            }
+            guard session.connectionState == .connected else { return }
+        }
         // 收包诊断（每 kind 限 1 条/秒，防刷屏）：设备 ACK 写入却不回数据时，
         // 这行能区分「根本没通知」vs「通知到了但被解析层忽略」
         let now = Date()

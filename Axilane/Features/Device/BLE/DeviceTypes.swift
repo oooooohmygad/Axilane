@@ -57,7 +57,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
 
     var detail: String {
         switch self {
-        case .bms: return "蚂蚁 / 彦阳 / 极空 / 嘉佰达 / 达锂"
+        case .bms: return "蚂蚁 / 彦阳 / 极空 / 嘉佰达 / 达锂 / 黄金锂电"
         case .shilanLight: return "石栏协议"
         case .charger: return "蚂蚁充电机"
         case .dianjingMeter: return "点睛仪表"
@@ -136,6 +136,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     static func classify(name: String, serviceUUIDs: [CBUUID]?, manufacturerData: Data? = nil) -> DeviceKind? {
         // 蚂蚁系设备优先按广播数据类型码识别（1388=保护板 / 1390=充电机），
         // 充电机广播名多为空，名字规则根本兜不住
+        if BMSBrand.detect(name: name, manufacturerData: manufacturerData, serviceUUIDs: serviceUUIDs) == .huangjin { return .bms }
         if let mfrKind = classify(manufacturerData: manufacturerData) { return mfrKind }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = trimmed.uppercased()
@@ -200,6 +201,8 @@ enum DeviceBLEError: LocalizedError {
     case notConnected
     case characteristicMissing
     case cancelled
+    case batterySourceConflict
+    case connectionInProgress
     case invalidFrame(String)
     case invalidHex
 
@@ -210,6 +213,8 @@ enum DeviceBLEError: LocalizedError {
         case .notConnected: return "设备未连接"
         case .characteristicMissing: return "设备服务或特征不匹配"
         case .cancelled: return "操作已取消"
+        case .batterySourceConflict: return "已有兼容电量来源连接，请在电量来源设置中先断开，再连接保护板或计量模块"
+        case .connectionInProgress: return "蓝牙连接正在建立或释放，请完成当前操作后再试"
         case .invalidFrame(let text): return "数据帧无效：\(text)"
         case .invalidHex: return "十六进制格式不正确"
         }

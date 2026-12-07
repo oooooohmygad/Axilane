@@ -147,3 +147,8 @@ for config in (cfg, dashboard_contract):
     orders = list(settings_orders(config))
     require(orders and all(order == ["功能", "仪表与投屏", "测速与表盘", "网页预览服务"] for order in orders), "instrument settings order")
 print("Axilane product identity, bundle groups, update isolation and upstream provenance verified.")
+
+require('AxilaneControllerDeviceDetail(session: session)' in read('Axilane/Features/Device/Views/DeviceTabView.swift'), 'controller device destination')
+require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
+require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
+require('projectionController()' in read('Axilane/Features/Mirror/BMSOverlayCard.swift'), 'CarPlay reads shared controller data')

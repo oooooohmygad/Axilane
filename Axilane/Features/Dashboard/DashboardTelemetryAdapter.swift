@@ -42,6 +42,42 @@ enum DashboardTelemetryAdapter {
         return DashboardBatterySelection.select(bms: bms, meters: meters, now: now)
     }
 
+    /// Only CarPlay falls back to the native BMS client. The dashboard's host
+    /// battery feed stays acyclic and never reads back its own native client.
+    static func projectionBattery(now: Date = Date()) -> DashboardBatterySample? {
+        if let sample = battery(now: now) { return sample }
+        #if AXILANE_FULL_RUNTIME
+        if let value = SharedInstrumentDeviceRuntime.active?.session?.nativeBatteryReadings(now: now) {
+            let sample = DashboardBatterySample.validated(source: .nativeBMS, observedAt: value.observedAt,
+                soc: value.soc.map(Double.init), voltage: value.voltage, current: value.current,
+                power: value.power)
+            if sample.hasAnyValue { return sample }
+        }
+        #endif
+        return nil
+    }
+
+    static func projectionController(now: Date = Date()) -> DashboardControllerProjectionSample? {
+        #if AXILANE_FULL_RUNTIME
+        if let value = SharedInstrumentDeviceRuntime.active?.session?.controllerReadings(now: now) {
+            let sample = DashboardControllerProjectionSample(speedKmh: value.speed, powerW: value.power)
+            if sample.hasAnyValue { return sample }
+        }
+        #endif
+        return nil
+    }
+
+    /// Details from the same selected source only, no mixing across devices.
+    static func projectionBatteryDetails(for sample: DashboardBatterySample?) -> BMSRealtime? {
+        switch sample?.source {
+        case .bms: return BMSStore.shared.realtime
+        case .zx: return ZxMeterStore.shared.meterSnapshot?.asRealtime
+        case .blueBabe: return BlueBabeMeterStore.shared.snapshot?.asRealtime
+        case .dl: return DLMeterStore.shared.snapshot?.asRealtime
+        case .nativeBMS, nil: return nil
+        }
+    }
+
     private static func bmsFlow(_ value: BMSRealtime) -> DashboardBatterySample.Flow {
         // Only explicit protocol state fields. Daly derives state from current sign;
         // JBD/JK do not expose a reliable direction label in this base parser.

@@ -2,7 +2,7 @@ name: Axilane cloud iOS release candidate
 
 on:
   push:
-    branches: [axilane/release-pipeline, axilane/brand-cleanup, axilane/carplay-import-fix, main]
+    branches: [axilane/device-unification, main]
     paths:
       - 'Axilane/**'
       - 'AxilaneWidget/**'
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   device-build:
-    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/release-pipeline' || github.ref == 'refs/heads/axilane/brand-cleanup' || github.ref == 'refs/heads/axilane/carplay-import-fix' || github.ref == 'refs/heads/main')
+    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/device-unification' || github.ref == 'refs/heads/main')
     runs-on: macos-15
     timeout-minutes: 60
     steps:

@@ -33,6 +33,8 @@ enum BatterySource: Hashable {
 
 struct BatteryPanelData {
     var connected = false
+    var isHuangjin = false
+    var hasLiveData = true
     var soc: Double = 0
     var flowLabel = "--"
     var remainCapacity: Double = 0
@@ -85,7 +87,17 @@ extension BatteryPanelData {
 
     @MainActor
     private static func fillFromBMS(_ data: inout BatteryPanelData) {
-        guard let rt = BMSStore.shared.realtime else { return }
+        let store = BMSStore.shared
+        data.isHuangjin = DeviceBLEManager.shared.connectedDevice(for: .bms)?.bmsBrand == .huangjin
+        if data.isHuangjin {
+            data.hasLiveData = store.freshHuangjinRealtime != nil
+            if !data.hasLiveData {
+                data.flowLabel = store.channelStatus == "黄金锂电读取超时，请重新连接" ? store.channelStatus : "等待有效数据"
+                data.typeLabel = "黄金锂电"
+                return
+            }
+        }
+        guard let rt = data.isHuangjin ? store.freshHuangjinRealtime : store.realtime else { return }
         data.soc = Double(rt.soc)
         data.flowLabel = rt.flowLabel
         data.remainCapacity = rt.remainingCapacity
