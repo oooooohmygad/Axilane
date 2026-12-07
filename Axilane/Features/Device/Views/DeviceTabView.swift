@@ -104,6 +104,7 @@ struct DeviceTabView: View {
             scanFilter: scanFilter,
             scanAutoConnectName: scanAutoConnectName,
             scanMeterGroupOnly: scanMeterGroupOnly,
+            onOpenCompatibleBattery: compatibleBatteryScanAction,
             onConnectedKind: { kind in path.append(kind) },
             showBLELogs: $showBLELogs,
             bleLogSheet: { AnyView(bleLogSheet) },
@@ -150,12 +151,26 @@ struct DeviceTabView: View {
         .padding(.bottom, 118)
     }
 
+    // Open the existing native battery settings only after the host scanner sheet closes.
+    private var compatibleBatteryScanAction: (() -> Void)? {
+        #if AXILANE_FULL_RUNTIME
+        return {
+            instrumentRuntime.ensureSession()
+            showInstrumentBatterySettings = true
+        }
+        #else
+        return nil
+        #endif
+    }
+
     /// 设备页的四个弹层：单独成 Modifier，避免整条 sheet 链一起参与 body 的类型推导
     private struct DeviceSheets: ViewModifier {
         @Binding var showScan: Bool
         let scanFilter: DeviceKind?
         let scanAutoConnectName: String?
         let scanMeterGroupOnly: Bool
+        let onOpenCompatibleBattery: (() -> Void)?
+        @State private var openCompatibleBatteryAfterScan = false
         let onConnectedKind: (DeviceKind) -> Void
         @Binding var showBLELogs: Bool
         let bleLogSheet: () -> AnyView
@@ -166,7 +181,11 @@ struct DeviceTabView: View {
 
         func body(content: Content) -> some View {
             content
-                .sheet(isPresented: $showScan) {
+                .sheet(isPresented: $showScan, onDismiss: {
+                    guard openCompatibleBatteryAfterScan else { return }
+                    openCompatibleBatteryAfterScan = false
+                    onOpenCompatibleBattery?()
+                }) {
                     DeviceScanSheet(
                         filter: scanFilter,
                         onConnected: { device in
@@ -182,7 +201,11 @@ struct DeviceTabView: View {
                             }
                         },
                         autoConnectName: scanAutoConnectName,
-                        meterGroupOnly: scanMeterGroupOnly
+                        meterGroupOnly: scanMeterGroupOnly,
+                        onOpenCompatibleBattery: onOpenCompatibleBattery == nil ? nil : {
+                            openCompatibleBatteryAfterScan = true
+                            showScan = false
+                        }
                     )
                 }
                 .sheet(isPresented: $showBLELogs) { bleLogSheet() }

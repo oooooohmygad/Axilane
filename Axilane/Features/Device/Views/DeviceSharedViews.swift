@@ -206,7 +206,11 @@ struct DeviceScanSheet: View {
     var autoConnectName: String? = nil
     /// 只筛计量模块：从设备页单条「计量模块」入口进入时打开
     var meterGroupOnly: Bool = false
+    /// Optional full-runtime handoff; the original scanner remains unchanged for other devices.
+    var onOpenCompatibleBattery: (() -> Void)? = nil
 
+    @State private var scanReady = false
+    @State private var handingOff = false
     @State private var activeFilter: DeviceScanFilter = .all
     /// 正在连接的设备：按钮转 spinner、其余行禁点，避免「点了没反应」的卡顿感
     @State private var connectingID: UUID?
@@ -260,7 +264,8 @@ struct DeviceScanSheet: View {
     }
 
     private func tryRememberedConnect() {
-        guard !autoConnectDone, connectingID == nil, let device = rememberedMatch else { return }
+        guard scanReady, !handingOff, !autoConnectDone, connectingID == nil,
+              let device = rememberedMatch else { return }
         autoConnectDone = true
         connectingID = device.id
         Task {
@@ -290,6 +295,7 @@ struct DeviceScanSheet: View {
                             .background(Theme.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     filterChips
+                    compatibleBatteryEntry
 
                     if visibleDevices.isEmpty {
                         rememberedHint
@@ -329,11 +335,49 @@ struct DeviceScanSheet: View {
             }
             .task {
                 activeFilter = meterGroupOnly ? .meterGroup : (filter.map(DeviceScanFilter.kind) ?? .all)
+                scanReady = true
                 ble.startScan()
+                tryRememberedConnect()
             }
-            .onAppear { tryRememberedConnect() }
             .onChange(of: discovery.devices) { _, _ in tryRememberedConnect() }
-            .onDisappear { ble.stopScan() }
+            .onDisappear {
+                scanReady = false
+                ble.stopScan()
+            }
+        }
+    }
+
+    /// Keep protocol-specific discovery separate. Never scan with both runtimes from this sheet.
+    @ViewBuilder
+    private var compatibleBatteryEntry: some View {
+        if let onOpenCompatibleBattery,
+           allowedKinds == nil || allowedKinds?.contains(.bms) == true
+               || allowedKinds?.contains(where: { DeviceKind.meterKinds.contains($0) }) == true {
+            Button {
+                guard connectingID == nil, !handingOff else { return }
+                handingOff = true
+                ble.stopScan()
+                onOpenCompatibleBattery()
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "battery.100.bolt")
+                        .font(.system(size: 19, weight: .semibold))
+                        .frame(width: 42, height: 42)
+                        .background(BentoAccent.sage.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius))
+                        .foregroundStyle(BentoTokens.coloredInk)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("兼容电池协议").font(Theme.headline).foregroundStyle(Theme.label)
+                        Text("保护板 / 计量模块 · 原有兼容协议及电量来源")
+                            .font(Theme.caption).foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.tertiary)
+                }
+                .padding(14)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+            }
+            .buttonStyle(.plain)
+            .disabled(connectingID != nil || handingOff)
         }
     }
 
