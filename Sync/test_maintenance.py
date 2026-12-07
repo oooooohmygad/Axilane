@@ -70,3 +70,38 @@ class ProtectionTests(unittest.TestCase):
             changed=verify(p,base,commit())
             self.assertEqual(changed["status"],"blocked")
             self.assertEqual({x["path"] for x in changed["changes"]},{"Custom/a","Custom/b","Sync/upstreams.json"})
+
+    def test_actual_product_customization_paths(self):
+        # Test the repository's real path rules, not just a synthetic Custom/ directory.
+        rules = json.loads((Path(__file__).resolve().parent / "upstreams.json").read_text())["protected_paths"]
+        names = (
+            "Axilane/Features/Device/Views/DeviceSharedViews.swift",
+            "Axilane/Features/Device/BLE/HuangjinProtocol.swift",
+            "Axilane/Features/Settings/AuthorRewardSheet.swift",
+            "Axilane/Assets.xcassets/AuthorWeChatReward.imageset/AuthorWeChatReward.png",
+            "Axilane/Features/Mirror/BMSOverlayCard.swift",
+            "Axilane/App/MainTabView.swift",
+        )
+        with tempfile.TemporaryDirectory() as d:
+            p = Path(d)
+            def git(*a):
+                return subprocess.check_output(["git", "-C", d, *a], stderr=subprocess.DEVNULL).decode().strip()
+            def commit():
+                git("add", "-A")
+                git("commit", "-m", "test")
+                return git("rev-parse", "HEAD")
+            git("init")
+            git("config", "user.email", "test@example.invalid")
+            git("config", "user.name", "Test")
+            (p / "Sync").mkdir()
+            (p / "Sync/upstreams.json").write_text(json.dumps({"protected_paths": rules}))
+            for name in names:
+                target = p / name
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_text("original")
+            base = commit()
+            for name in names:
+                (p / name).write_text("upstream replacement")
+            result = verify(p, base, commit())
+            self.assertEqual(result["status"], "blocked")
+            self.assertEqual({x["path"] for x in result["changes"]}, set(names))

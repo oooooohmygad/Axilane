@@ -31,6 +31,27 @@ class SyncTests(unittest.TestCase):
     def test_protected(self):
         self.assertEqual(classify(".github/workflows/build.yml")[1], "R4")
 
+    def test_local_customizations_are_review_protected(self):
+        paths = (
+            "Axilane/Features/Device/Views/DeviceSharedViews.swift",
+            "Axilane/Features/Device/BLE/HuangjinProtocol.swift",
+            "Axilane/Features/Settings/AuthorRewardSheet.swift",
+            "Axilane/Assets.xcassets/AuthorWeChatReward.imageset/AuthorWeChatReward.png",
+            "Axilane/Features/Mirror/BMSOverlayCard.swift",
+            "Axilane/Features/Mirror/MirrorView+Settings.swift",
+            "Axilane/App/MainTabView.swift",
+        )
+        for path in paths:
+            with self.subTest(path=path):
+                self.assertEqual(classify(path), ("protected_or_supply_chain", "R4"))
+                report = check("ninebot", self.request)
+                report["files"][0]["path"] = path
+                self.assertEqual(candidates(report)[0]["state"], "blocked")
+                report["files"][0]["path"] = "Sources/Ordinary.swift"
+                report["files"][0]["previous_path"] = path
+                report["files"][0]["status"] = "renamed"
+                self.assertEqual(candidates(report)[0]["state"], "blocked")
+
     def test_incomplete(self):
         r = check("ninebot", self.request)
         r["diff_may_be_incomplete"] = True

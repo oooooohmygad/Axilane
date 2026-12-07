@@ -41,6 +41,11 @@ def release_changes(cfg, request):
     return recent, found
 
 def classify(path):
+    # Use the reviewed product-path rules as well as upstream risk heuristics.
+    # A renamed file is classified at both old and new paths by candidates().
+    if any(path.startswith(rule) if rule.endswith("/") else path == rule
+           for rule in CONFIG["protected_paths"]):
+        return "protected_or_supply_chain", "R4"
     p = path.lower()
     if any(x in p for x in ("license", "notice", "disclaimer", "entitlement", "identity", "signing", "secret", "private", "credential", ".github/", "project.yml", "info.plist", "package.swift", "sync/", "agents.md", "build", "branding", "release")):
         return "protected_or_supply_chain", "R4"
