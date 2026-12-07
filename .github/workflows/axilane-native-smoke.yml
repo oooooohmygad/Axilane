@@ -4,20 +4,20 @@ on:
     paths:
       - 'AxilaneIntegration/NativeSmoke/**'
       - 'AxilaneIntegration/apply_transport_overlay.py'
-      - 'JiheDrive/Features/Dashboard/NativeProjectionTransport.swift'
-      - 'JiheDrive/Features/Dashboard/NativeProjectionFramePolicy.swift'
-      - 'JiheDrive/Features/Dashboard/ProjectionSessionGate.swift'
-      - 'JiheDrive/Features/Dashboard/NativeThemeSelection.swift'
-      - 'JiheDrive/Features/Dashboard/NativeThumbnailCache.swift'
-      - 'JiheDrive/Features/Dashboard/NativeProjectionConfiguration.swift'
-      - 'JiheDrive/Features/Dashboard/NativeLiveSnapshot.swift'
-      - 'JiheDrive/Features/Dashboard/DashboardTripStatistics.swift'
-      - 'JiheDrive/Features/Dashboard/NativeSpeedFusion.swift'
-      - 'JiheDrive/Features/Dashboard/NativeNitroPreview.swift'
-      - 'JiheDrive/Features/Dashboard/DashboardNavigationPolicy.swift'
-      - 'JiheDrive/Features/Dashboard/DashboardNavigationHUD.swift'
-      - 'JiheDrive/Features/Dashboard/DashboardTelemetry.swift'
-      - 'JiheDrive/Features/Dashboard/DashboardSuniuReadSession.swift'
+      - 'Axilane/Features/Dashboard/NativeProjectionTransport.swift'
+      - 'Axilane/Features/Dashboard/NativeProjectionFramePolicy.swift'
+      - 'Axilane/Features/Dashboard/ProjectionSessionGate.swift'
+      - 'Axilane/Features/Dashboard/NativeThemeSelection.swift'
+      - 'Axilane/Features/Dashboard/NativeThumbnailCache.swift'
+      - 'Axilane/Features/Dashboard/NativeProjectionConfiguration.swift'
+      - 'Axilane/Features/Dashboard/NativeLiveSnapshot.swift'
+      - 'Axilane/Features/Dashboard/DashboardTripStatistics.swift'
+      - 'Axilane/Features/Dashboard/NativeSpeedFusion.swift'
+      - 'Axilane/Features/Dashboard/NativeNitroPreview.swift'
+      - 'Axilane/Features/Dashboard/DashboardNavigationPolicy.swift'
+      - 'Axilane/Features/Dashboard/DashboardNavigationHUD.swift'
+      - 'Axilane/Features/Dashboard/DashboardTelemetry.swift'
+      - 'Axilane/Features/Dashboard/DashboardSuniuReadSession.swift'
       - 'AxilaneIntegration/NinebotDashContract.json'
       - '.github/workflows/axilane-native-smoke.yml'
   workflow_dispatch:
@@ -51,7 +51,7 @@ jobs:
           test -f "$RUNNER_TEMP/NinebotDash/NOTICE"
           python3 AxilaneIntegration/apply_transport_overlay.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-disposable-checkout
           cp -R AxilaneIntegration/NativeSmoke "$RUNNER_TEMP/NativeSmoke"
-          cp JiheDrive/Features/Dashboard/NativeThemeSelection.swift JiheDrive/Features/Dashboard/NativeLiveSnapshot.swift JiheDrive/Features/Dashboard/DashboardTelemetry.swift JiheDrive/Features/Dashboard/NativeThumbnailCache.swift JiheDrive/Features/Dashboard/NativeProjectionConfiguration.swift JiheDrive/Features/Dashboard/NativeProjectionTransport.swift JiheDrive/Features/Dashboard/ProjectionSessionGate.swift JiheDrive/Features/Dashboard/NativeProjectionFramePolicy.swift JiheDrive/Features/Dashboard/NativeSpeedFusion.swift JiheDrive/Features/Dashboard/NativeNitroPreview.swift JiheDrive/Features/Dashboard/DashboardTripStatistics.swift JiheDrive/Features/Dashboard/DashboardNavigationPolicy.swift JiheDrive/Features/Dashboard/DashboardNavigationHUD.swift JiheDrive/Features/Dashboard/DashboardSuniuReadSession.swift "$RUNNER_TEMP/NativeSmoke/Sources/NativeSmoke/"
+          cp Axilane/Features/Dashboard/NativeThemeSelection.swift Axilane/Features/Dashboard/NativeLiveSnapshot.swift Axilane/Features/Dashboard/DashboardTelemetry.swift Axilane/Features/Dashboard/NativeThumbnailCache.swift Axilane/Features/Dashboard/NativeProjectionConfiguration.swift Axilane/Features/Dashboard/NativeProjectionTransport.swift Axilane/Features/Dashboard/ProjectionSessionGate.swift Axilane/Features/Dashboard/NativeProjectionFramePolicy.swift Axilane/Features/Dashboard/NativeSpeedFusion.swift Axilane/Features/Dashboard/NativeNitroPreview.swift Axilane/Features/Dashboard/DashboardTripStatistics.swift Axilane/Features/Dashboard/DashboardNavigationPolicy.swift Axilane/Features/Dashboard/DashboardNavigationHUD.swift Axilane/Features/Dashboard/DashboardSuniuReadSession.swift "$RUNNER_TEMP/NativeSmoke/Sources/NativeSmoke/"
       - name: Native pixel buffer validation (no signing, no package publication)
         run: |
           swift run --package-path "$RUNNER_TEMP/NativeSmoke" NativeSmoke

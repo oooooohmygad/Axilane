@@ -39,7 +39,7 @@ bash AxilaneIntegration/run_portable_contracts.sh
 python3 -m py_compile AxilaneIntegration/prepare_full_runtime.py
 python3 AxilaneIntegration/prepare_full_runtime.py --upstream "$UPSTREAM" --acknowledge-private-evaluation --verify-source-only
 python3 AxilaneIntegration/prepare_full_runtime.py --upstream "$UPSTREAM" --acknowledge-private-evaluation
-git diff --exit-code -- JiheDrive/Info.plist JiheDriveWidget/Info.plist JiheDrive/JiheDrive.entitlements JiheDriveWidget/JiheDriveWidget.entitlements
+git diff --exit-code -- Axilane/Info.plist AxilaneWidget/Info.plist Axilane/Axilane.entitlements AxilaneWidget/AxilaneWidget.entitlements
 python3 AxilaneIntegration/verify_product_identity.py
 xcodebuild -project Axilane.xcodeproj -scheme Axilane -configuration Debug \
   -destination 'generic/platform=iOS Simulator' -derivedDataPath "$WORK/Build" \

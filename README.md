@@ -47,3 +47,8 @@ See [Axilane v1.0.0 release handoff](AxilaneIntegration/RELEASE_HANDOFF.md) for 
 ## Current unsigned self-signing release policy (2026-12-07)
 
 The owner explicitly requested restoring unsigned IPA distribution with user self-signing. Main builds publish verified unsigned IPA, SHA256SUMS and upstream license/notice after validation; existing release versions are never overwritten. MFi private keys are not bundled. This supersedes older publication-disabled notes. See [release handoff](AxilaneIntegration/RELEASE_HANDOFF.md). The app updater remains isolated until the live release is verified.
+
+
+## Axilane 1.0.1 (build 371)
+
+Identity import uses Files > On My iPhone > Axilane > IdentityImport. Donation and partner content is removed. Application and Widget source directories now use Axilane names. Updates and version history use only the Axilane GitHub Releases repository. The first release v1.0.0 is published; this patch will be released after cloud validation. Existing storage/protocol compatibility is preserved where required. No accessory private keys in the IPA.

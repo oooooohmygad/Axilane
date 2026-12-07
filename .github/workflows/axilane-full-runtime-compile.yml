@@ -2,8 +2,8 @@ name: Axilane full upstream runtime compile
 on:
   pull_request:
     paths:
-      - 'JiheDrive/**'
-      - 'JiheDriveWidget/**'
+      - 'Axilane/**'
+      - 'AxilaneWidget/**'
       - 'project.yml'
       - 'Sync/upstreams.json'
       - 'DISCLAIMER.md'

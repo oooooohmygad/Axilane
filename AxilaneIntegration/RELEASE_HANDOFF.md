@@ -8,3 +8,8 @@ Owner confirmed the app is their own development and explicitly requested the or
 - NinebotDash license and NOTICE are retained with the release; source provenance and asset restrictions remain applicable.
 - Latest validated Main before this change: 4ed8af6cd68082fdd6c99dd93404c5bb5b6a839b, Actions 47755120800.
 - First live publication must be verified in GitHub Releases before enabling the application updater. No claim of successful publication yet.
+
+
+## Axilane 1.0.1 (build 371)
+
+Identity import uses Files > On My iPhone > Axilane > IdentityImport. Donation and partner content is removed. Application and Widget source directories now use Axilane names. Updates and version history use only the Axilane GitHub Releases repository. The first release v1.0.0 is published; this patch will be released after cloud validation. Existing storage/protocol compatibility is preserved where required. No accessory private keys in the IPA.

@@ -7,9 +7,9 @@ cd "$ROOT"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 sources=(
-  JiheDrive/Features/Dashboard/DashboardTelemetry.swift
-  JiheDrive/Features/Dashboard/ProjectionSessionGate.swift
-  JiheDrive/Features/Dashboard/InstrumentPeripheralOwnership.swift
+  Axilane/Features/Dashboard/DashboardTelemetry.swift
+  Axilane/Features/Dashboard/ProjectionSessionGate.swift
+  Axilane/Features/Dashboard/InstrumentPeripheralOwnership.swift
   AxilaneIntegration/Tests/DashboardContractsTests.swift
 )
 swiftc --version

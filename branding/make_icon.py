@@ -4,7 +4,7 @@ from pathlib import Path
 import shutil
 
 root = Path(__file__).resolve().parent.parent
-assets = root / "JiheDrive" / "Assets.xcassets"
+assets = root / "Axilane" / "Assets.xcassets"
 mark = assets / "BrandMark.imageset" / "BrandMark.png"
 icon = assets / "AppIcon.appiconset" / "icon-1024.png"
 if not mark.is_file():
