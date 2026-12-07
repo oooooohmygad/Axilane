@@ -7,7 +7,7 @@ import sys
 
 ROOT = Path(__file__).resolve().parent.parent
 paths = subprocess.check_output(["git", "-C", str(ROOT), "ls-files", "-z"], text=True).split("\0")
-legacy = re.compile("jihe" + "drive|" + "Ride" + "智行|" + "极核" + "智行", re.I)
+legacy = re.compile("jihe" + "drive|" + "Ride" + r"\s*(?:智行|智[控能]云盒)|" + "极核" + "智行", re.I)
 removed = re.compile(r"Donate(?:EntryCard|View|Config|WechatQR|AlipayQR|DouyinQR)|请开发者喝杯咖啡|微信赞赏码|车友.{0,4}合作伙伴")
 app_roots = ("Axilane/", "AxilaneWidget/")
 matches = []

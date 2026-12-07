@@ -22,9 +22,10 @@ struct DeviceTabView: View {
     @State private var showBLELogs = false
     @State private var showClearAllConfirm = false
     @State private var showDeviceSettings = false
-    /// Ride 智控云盒：开启后展示设备号，录入接口尚未开放
-    @AppStorage("device.rideCloudBox.enabled") private var rideCloudBoxEnabled = false
-    @AppStorage("device.rideCloudBox.deviceNo") private var rideCloudBoxDeviceNo = ""
+    /// Axilane 智能云盒：开启后展示设备号，录入接口尚未开放。
+    /// Preserve existing preference keys so upgrades retain the user’s settings.
+    @AppStorage("device.rideCloudBox.enabled") private var axilaneCloudBoxEnabled = false
+    @AppStorage("device.rideCloudBox.deviceNo") private var axilaneCloudBoxDeviceNo = ""
     @State private var scanFilter: DeviceKind?
     /// 点「上次连接」名称进扫描页时，带上记忆名称：扫到即连
     @State private var scanAutoConnectName: String?
@@ -649,7 +650,7 @@ struct DeviceTabView: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
-                    rideCloudBoxCard
+                    axilaneCloudBoxCard
 
                     // 自动回连开关
                     AppleCard(padding: 14) {
@@ -750,13 +751,13 @@ struct DeviceTabView: View {
         }
     }
 
-    /// 绑定 Ride 智控云盒。开关打开后露出设备号，输入框暂不可用。
-    private var rideCloudBoxCard: some View {
+    /// 绑定 Axilane 智能云盒。开关打开后露出设备号，输入框暂不可用。
+    private var axilaneCloudBoxCard: some View {
         AppleCard(padding: 14) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("绑定 Ride智控云盒")
+                        Text("绑定 Axilane 智能云盒")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(Theme.label)
                         Text("已连接的设备将支持 4G 远程数据监测以及调试")
@@ -765,17 +766,17 @@ struct DeviceTabView: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     Spacer(minLength: 8)
-                    Toggle("", isOn: $rideCloudBoxEnabled)
+                    Toggle("", isOn: $axilaneCloudBoxEnabled)
                         .labelsHidden()
                         .tint(BentoTokens.accentFill)
                 }
 
-                if rideCloudBoxEnabled {
+                if axilaneCloudBoxEnabled {
                     VStack(alignment: .leading, spacing: 6) {
                         Text("设备号")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(Theme.secondary)
-                        TextField("请输入设备号", text: $rideCloudBoxDeviceNo)
+                        TextField("请输入设备号", text: $axilaneCloudBoxDeviceNo)
                             .font(.system(size: 14, design: .monospaced))
                             .foregroundStyle(Theme.label)
                             .padding(.horizontal, 12)
@@ -794,7 +795,7 @@ struct DeviceTabView: View {
                     .transition(.opacity.combined(with: .move(edge: .top)))
                 }
             }
-            .animation(.easeInOut(duration: 0.2), value: rideCloudBoxEnabled)
+            .animation(.easeInOut(duration: 0.2), value: axilaneCloudBoxEnabled)
         }
     }
 
