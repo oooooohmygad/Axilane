@@ -165,10 +165,16 @@
       ],
       "vehicle_navigation_order": [
         "高德骑行导航",
-        "CarPlay",
-        "外接控制器",
-        "电量与电压"
+        "CarPlay"
       ],
+      "device_management": {
+        "controller_order": "控制器紧随计量模块，采用原设备卡片样式",
+        "battery_entry": "保护板和计量模块卡片共用电量来源设置；仪表首页和设置移除重复入口",
+        "runtime": "one original DashboardController per authenticated host session, shared by device controller/BMS forms and instrument",
+        "transport": "original protocol clients preserved; UUID reservations plus cross-runtime battery source exclusion until terminal callbacks",
+        "telemetry": "native dashboard retains original arbitration; CarPlay reads selected battery and separate fresh controller readings without combining their power",
+        "acceptance": "real device pairing, protocol overlap and rendered UI require validation before functional acceptance"
+      },
       "conditional_upstream_rows": "preserve in original section when applicable",
       "theme_order": [
         "主题原生预览及画面内左右切换/避让框/全屏",
@@ -287,17 +293,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.2",
-      "build": 372,
-      "tag": "v1.0.2",
-      "name": "Axilane v1.0.2",
-      "ipa": "Axilane-1.0.2.ipa",
-      "state": "minimal CarPlay local identity import repair; existing v1.0.1 remains published",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 372\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.3",
+      "build": 373,
+      "tag": "v1.0.3",
+      "name": "Axilane v1.0.3",
+      "ipa": "Axilane-1.0.3.ipa",
+      "state": "device management and shared telemetry integration candidate; v1.0.2 remains published",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 373\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "保留原项目 CarPlay 认证、投屏协议及三项 Keychain 身份存储格式，兼容既有身份记录。",
-        "修复本机身份导入时提前删除文件及保存失败不报错的问题；配对和回读成功后才清除暂存文件。",
-        "显示实际缺失文件、证书配对及 Keychain 错误，返回应用时重新检查身份。"
+        "控制器迁移至设备栏计量模块之后，复用原控制器连接、扫描和测速校准功能。",
+        "保护板与计量模块共用电量来源设置；移除仪表重复的控制器和电量电压入口。",
+        "设备与仪表共享原生运行时，增加跨运行时电池连接互斥。",
+        "CarPlay 叠画共享设备电池数据，增加独立控制器车速与功率字段，过期及缺失数据不伪造。"
       ]
     }
   },

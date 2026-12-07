@@ -115,6 +115,23 @@ def adapt_content(text):
         text = replace_once(text, before, after)
     return text
 
+def adapt_external_controller_view(text):
+    text = replace_once(text, "    var embedsInNavigationStack: Bool = true\n", "    var embedsInNavigationStack: Bool = true\n    var hostScanOnEntry: Bool = false\n    @State private var hostEntryHandled = false\n")
+    text = replace_once(text, '.navigationTitle("外接控制器")', '.navigationTitle("控制器")')
+    text = replace_once(text, ".onAppear { syncDraftsFromConfig() }", """.onAppear {
+            syncDraftsFromConfig()
+            if hostScanOnEntry && !hostEntryHandled {
+                hostEntryHandled = true
+                if !controller.isControllerActive && !controller.externalControllerConfig.isDeviceConfigured {
+                    var next = controller.externalControllerConfig
+                    next.enabled = true
+                    controller.updateExternalControllerConfig(next)
+                    showScannerSheet = true
+                }
+            }
+        }""")
+    return text
+
 def adapt_controller(text):
     text = text.replace("设置 → 外接控制器", "设备 → 控制器").replace("「电量设置」", "「设备 → 电量来源设置」")
     # Module-boundary fix: initialize from the very same upstream streamer.
@@ -355,11 +372,12 @@ def stage_runtime(upstream, destination):
         shutil.copyfile(upstream / name, destination / name)
     for name in LOCK["files"]:
         data = (upstream / "iOSApp" / name).read_bytes()
-        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift", "KeychainCredentialStore.swift", "ThemeGalleryView.swift"):
+        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift", "KeychainCredentialStore.swift", "ThemeGalleryView.swift", "ExternalControllerSettingsView.swift"):
             body = data.decode("utf-8")
             body = {"ContentView.swift": adapt_content, "DashboardController.swift": adapt_controller,
                     "CoreBluetoothTransport.swift": adapt_ble,
-                    "KeychainCredentialStore.swift": adapt_credentials, "ThemeGalleryView.swift": adapt_gallery}[name](body)
+                    "KeychainCredentialStore.swift": adapt_credentials, "ThemeGalleryView.swift": adapt_gallery,
+                    "ExternalControllerSettingsView.swift": adapt_external_controller_view}[name](body)
             data = ("// Modified 2026-12-07 for unofficial Axilane integration.\n" + body).encode("utf-8")
         (sources / name).write_bytes(data)
     (sources / "AxilaneInstrumentRoot.swift").write_text("""// Axilane integration adapter, 2026-12-07.
@@ -426,7 +444,7 @@ public struct AxilaneControllerDeviceDetail: View {
     private let session: AxilaneInstrumentSession
     public init(session: AxilaneInstrumentSession) { self.session = session }
     public var body: some View {
-        ExternalControllerSettingsView(controller: session.controller, embedsInNavigationStack: false)
+        ExternalControllerSettingsView(controller: session.controller, embedsInNavigationStack: false, hostScanOnEntry: true)
     }
 }
 @MainActor
