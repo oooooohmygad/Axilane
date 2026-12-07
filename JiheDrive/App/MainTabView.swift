@@ -105,8 +105,10 @@ struct MainTabView: View {
             case .device: DeviceTabView()
             case .mirror:
                 #if AXILANE_FULL_RUNTIME
-                if instrumentMounted || tab == .mirror { FullInstrumentTabHost() }
-                else { Color.clear }
+                FullInstrumentTabHost(
+                    instrumentMounted: instrumentMounted || tab == .mirror,
+                    onRevealCarPlay: { tab = .mirror }
+                )
                 #else
                 DashboardEntryView()
                 #endif

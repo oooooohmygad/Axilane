@@ -528,6 +528,14 @@
       ],
       "behavior": "original pipeline, GPS/IMU resume, BLE standby, Wi-Fi polling, keep-alive and streaming handling unchanged; no duplicate host observer",
       "validation": "physical lock/unlock and background execution not yet verified"
+    },
+    "carplay_host": {
+      "status": "cached original MirrorView restored in full-runtime host; runtime validation pending",
+      "mount": "authenticated shell keeps one original CarPlay view; independent native runtime lazy mount",
+      "navigation": "inline original page under instrument entry; original carUI request reveals it",
+      "automatic": "original Wi-Fi watcher, cooldown and stop suppression retained; skip while another projection owns the gate",
+      "lifecycle": "original scene observers, PiP and lock handling retained; logout cancels pending start and requests original stop",
+      "limitations": "no iOS compile, PiP or device regression yet"
     }
   }
 }

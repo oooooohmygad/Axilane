@@ -4,6 +4,7 @@ import WebKit
 /// CarPlay 页：单页流程——预览即操作面（点按/滑动直接控制），
 /// 启动立即进进度（自检是第 0 步），Wi-Fi 与输出设置内联成卡片，无流程弹窗。
 struct MirrorView: View {
+    var onRevealCarPlay: (() -> Void)? = nil
     @EnvironmentObject var model: AppModel
     @Environment(\.scenePhase) private var scenePhase
     @StateObject var store = MirrorStore()
@@ -24,6 +25,7 @@ struct MirrorView: View {
     @State var showQRScan = false
     /// 自动投屏看护任务：App 前台时周期检测是否连上已存 Wi-Fi
     @State private var autoStartTask: Task<Void, Never>?
+    @State private var mirrorStartTask: Task<Void, Never>?
     /// 调试模式（全局开关在「我的」右上角瓢虫图标）：开了才显示运行日志入口
     @ObservedObject var debugMode = DebugModeStore.shared
     /// 投屏时返回后台自动画中画（CarPlay 设置里可开关）
@@ -98,6 +100,15 @@ struct MirrorView: View {
                 autoStartTask?.cancel()
                 autoStartTask = nil
             }
+            #if AXILANE_FULL_RUNTIME
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("Axilane.host.didLogout"))) { _ in
+                autoStartTask?.cancel()
+                autoStartTask = nil
+                mirrorStartTask?.cancel()
+                showFullscreen = false
+                controller.stop(reason: "退出登录")
+            }
+            #endif
             // 叠画数据刷新不再挂 onChange：BLE 实时数据高频变化会把主线程
             // 轰炸出卡顿，且切页/锁屏后 onChange 停刷导致仪表数据冻结。
             // BMSOverlayBurnIn 自带 1s 定时刷新（直读 BMSStore）+ 0.8s 节流。
@@ -111,6 +122,7 @@ struct MirrorView: View {
             // CarPlay 主屏「车辆按钮」点按（requestUI）：退全屏并弹车辆信息页
             .onChange(of: controller.carUIRequestID) { _, id in
                 guard id != nil else { return }
+                onRevealCarPlay?()
                 showFullscreen = false
                 showVehicleInfo = true
             }
@@ -197,7 +209,8 @@ struct MirrorView: View {
     }
 
     private func maybeAutoStartCarPlay() {
-        guard scenePhase == .active, !runningChecks else { return }
+        guard model.isLoggedIn, scenePhase == .active, !runningChecks, mirrorStartTask == nil else { return }
+        guard ProjectionSessionGate.shared.owner == nil else { return }
         guard store.shouldAutoStartCarPlay(isRunning: controller.phase.isRunning) else { return }
         store.markAutoStartAttempt()
         controller.appendLog("已连上保存的 Wi-Fi，自动启动 CarPlay")
@@ -676,8 +689,11 @@ struct MirrorView: View {
     /// 硬性失败内联展示原因，不再弹窗打断。
     @MainActor
     private func startMirror(automatic: Bool = false) {
+        guard model.isLoggedIn, mirrorStartTask == nil else { return }
         checkFailure = nil
-        Task {
+        mirrorStartTask = Task {
+            defer { mirrorStartTask = nil }
+            guard !Task.isCancelled, model.isLoggedIn else { return }
             // 权限在这一步才请求：本地网络（CarPlay 会话必需）+ Wi-Fi 名称检测（定位）
             CPLocalNetworkGate.requestAuthorizationIfNeeded()
             store.detectSSID()
@@ -695,6 +711,7 @@ struct MirrorView: View {
             }
 
             let results = await runChecks(includeDashboard: castDash)
+            guard !Task.isCancelled, model.isLoggedIn else { return }
             let hardFailures = results.filter { !$0.passed && !$0.warning }
             if !hardFailures.isEmpty {
                 checkFailure = hardFailures
