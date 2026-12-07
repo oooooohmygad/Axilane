@@ -13,7 +13,7 @@ final class CPBrowserServer {
         var pending: Data?
     }
 
-    static let boundary = "jihedriveframe"
+    static let boundary = "axilaneframe"
 
     /// 触控回传（归一化 0…1 坐标）。
     var onTouch: ((_ id: Int, _ x: Double, _ y: Double, _ down: Bool) -> Void)?
@@ -323,7 +323,7 @@ final class CPBrowserServer {
         """
         <!doctype html><html><head><meta charset="utf-8">
         <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
-        <title>JiheDrive</title><style>
+        <title>Axilane</title><style>
         body{margin:0;background:#000;height:100vh;font-family:-apple-system,sans-serif}
         #v{width:100%;height:100%;object-fit:contain;background:#000;touch-action:none}
         </style></head><body>

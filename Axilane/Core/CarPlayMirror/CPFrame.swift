@@ -237,7 +237,7 @@ struct CPRTSPResponse {
 
     func encoded(for request: CPRTSPRequest) -> Data {
         var lines = ["\(request.version) \(status) \(reason)",
-                     "Server: JiheDrive/1.0",
+                     "Server: Axilane/1.0",
                      "Content-Length: \(body.count)",
                      "Content-Type: \(contentType)"]
         if let sequence = request.headers["cseq"] { lines.append("CSeq: \(sequence)") }

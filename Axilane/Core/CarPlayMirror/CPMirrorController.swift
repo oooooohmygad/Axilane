@@ -322,8 +322,8 @@ final class CPMirrorController: ObservableObject {
         }
 
         var configuration = CPInfo.Configuration.default(deviceID: CPDeviceID.persistent())
-        configuration.name = "Ride智行"
-        configuration.oemIconLabel = "Ride智行"
+        configuration.name = "Axilane"
+        configuration.oemIconLabel = "Axilane"
         configuration.address = localIP
         // CarPlay 主屏车辆按钮：多尺寸标准 PNG；点按后 iPhone 发 requestUI，App 弹出车辆信息页
         let icons = Self.vehicleButtonIconSet()
@@ -333,7 +333,7 @@ final class CPMirrorController: ObservableObject {
             appendLog("车辆按钮图标生成失败，主屏可能不显示 OEM 图标")
         } else {
             let sizes = icons.compactMap { CPInfo.vehicleButtonSize(in: $0) }
-            appendLog("车辆按钮图标已就绪：\(sizes.map(String.init).joined(separator: "/"))px · 名称「Ride智行」")
+            appendLog("车辆按钮图标已就绪：\(sizes.map(String.init).joined(separator: "/"))px · 名称「Axilane」")
         }
         currentConfiguration = configuration
         currentIdentity = identity
@@ -1284,7 +1284,7 @@ final class CPMirrorController: ObservableObject {
         appendLog("[保活] 自检：\(CPKeepAlive.shared.diagnose())")
         appendLog("[保活] 后台资格：静音音频 \(CPKeepAlive.shared.isPlaying ? "在播" : "未播")，"
                   + "画中画 \(pip.canKeepSessionInBackground ? "在" : "不在")")
-        appendLog("[保活] 锁屏要继续镜像，还须在 iPhone「设置 › 通用 › CarPlay › Ride智行」打开「锁定时允许 CarPlay」")
+        appendLog("[保活] 锁屏要继续镜像，还须在 iPhone「设置 › 通用 › CarPlay › Axilane」打开「锁定时允许 CarPlay」")
     }
 
     /// 显示层/转码器需要重新同步时，请系统立即编码一个关键帧。

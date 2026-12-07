@@ -126,7 +126,7 @@ final class ZeehoMirrorLink {
     private let condition = NSCondition()
     /// 监听回调专用串行队列：NWConnection 的接收缓冲按队列串行访问；
     /// 会话主流程跑在全局并发队列，二者分离，等待协商不会饿死回连回调。
-    private let listenerQueue = DispatchQueue(label: "jihedrive.zeeho.listener", qos: .userInitiated)
+    private let listenerQueue = DispatchQueue(label: "axilane.zeeho.listener", qos: .userInitiated)
     private var closed = true
     private var closeComplete = true
     private var failure: Error?
@@ -621,7 +621,7 @@ final class ZeehoMirrorLink {
 
     private func startHeartbeat(_ channel: ZeehoMirrorChannel) {
         heartbeat?.cancel()
-        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "jihedrive.zeeho.heartbeat"))
+        let timer = DispatchSource.makeTimerSource(queue: DispatchQueue(label: "axilane.zeeho.heartbeat"))
         var identifier: UInt32 = 7
         timer.schedule(deadline: .now() + 2, repeating: 2)
         timer.setEventHandler { [weak self] in
