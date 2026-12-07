@@ -233,6 +233,21 @@
       "imported_development_commit": "77e53fc84b15b4178ff545cadffb3ebb3cfa127b",
       "initial_target_main": "12dfba50026760d5778f15453524f23af359a036",
       "release_gate": "independent signed distribution and MFi validation pending; keep disabled"
+    },
+    "build_secrets": {
+      "repository": "oooooohmygad/Axilane",
+      "presence": "owner confirms all six exist; no independent secret API or runner validation",
+      "ios_mfi": [
+        "AXILANE_MFI_CERTIFICATE_P7B_B64",
+        "AXILANE_MFI_LEAF_CER_B64",
+        "AXILANE_MFI_PRIVATE_X963_B64"
+      ],
+      "android_signing": [
+        "AXILANE_ANDROID_KEYSTORE_B64",
+        "AXILANE_ANDROID_KEY_PASSWORD",
+        "AXILANE_ANDROID_STORE_PASSWORD"
+      ],
+      "policy": "use existing repository secret names; no creation, overwrite, display, export or copy; missing required values fail closed; presence alone is not MFi or app signing validation"
     }
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"

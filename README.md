@@ -13,3 +13,6 @@ See [integration notes](AxilaneIntegration/README.md), [maintenance instructions
 
 ## Independent repository
 Development now takes place exclusively in [oooooohmygad/Axilane](https://github.com/oooooohmygad/Axilane), a private repository. The original source main is preserved as `jihe-baseline` at `5b882896156e21ae61b8ac403faae420bd3bf78d`; the original 91 fusion commits were imported at `77e53fc84b15b4178ff545cadffb3ebb3cfa127b`. Existing target main is preserved. The source repository and its original branches are not release targets. Release and automatic update endpoints remain disabled pending independent distribution authorization and signing/MFi configuration; private GitHub releases cannot be assumed anonymously downloadable.
+
+## Existing build secrets
+The repository owner confirms the three `AXILANE_MFI_*` and three `AXILANE_ANDROID_*` Secrets already exist in Axilane and were not deleted. Exact names are recorded in `Sync/upstreams.json`. The manual MFi secret preflight checks presence only, without checkout, decoding, printing or artifact upload. The workflow must be available on the default branch before normal workflow_dispatch use. Actual MFi identity/signing and distribution validation remain pending; no unsigned or public release is enabled. Android credentials are not accessed by iOS CI.

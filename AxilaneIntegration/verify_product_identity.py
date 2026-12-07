@@ -39,6 +39,16 @@ require("exit 1" in preflight and "upload-artifact" not in preflight and "zip -q
 cfg = json.loads(read("Sync/upstreams.json"))
 require(cfg["identity"]["product"] == cfg["product"] == "Axilane", "maintenance identity")
 require(cfg["identity"]["project_repository"] == "oooooohmygad/Axilane", "independent repository identity")
+secrets = cfg["identity"]["build_secrets"]
+require(secrets["repository"] == cfg["identity"]["project_repository"], "secret repository")
+require(secrets["ios_mfi"] == ["AXILANE_MFI_CERTIFICATE_P7B_B64","AXILANE_MFI_LEAF_CER_B64","AXILANE_MFI_PRIVATE_X963_B64"], "MFi secret names")
+require(secrets["android_signing"] == ["AXILANE_ANDROID_KEYSTORE_B64","AXILANE_ANDROID_KEY_PASSWORD","AXILANE_ANDROID_STORE_PASSWORD"], "Android secret names")
+secret_preflight = read(".github/workflows/axilane-mfi-secret-preflight.yml")
+for name in secrets["ios_mfi"]:
+    require("secrets." + name in secret_preflight, "MFi preflight binding " + name)
+for name in secrets["android_signing"]:
+    require("secrets." + name not in secret_preflight, "Android secret isolation " + name)
+
 require(cfg["identity"]["release_repository"] is None and not cfg["identity"]["release_enabled"], "release configuration")
 require(cfg["sources"]["jihe"]["release_repo"] == "SerendipityBro/jihe-drive-releases", "real upstream release provenance")
 require(cfg["sources"]["jihe"]["source_repo"] == "SerendipityBro/jihe-drive-ios", "real upstream source provenance")
