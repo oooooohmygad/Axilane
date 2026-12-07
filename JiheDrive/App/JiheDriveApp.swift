@@ -1,4 +1,7 @@
 import SwiftUI
+#if AXILANE_FULL_RUNTIME
+import Darwin
+#endif
 import UserNotifications
 
 @main
@@ -6,6 +9,11 @@ struct AxilaneApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        #if AXILANE_FULL_RUNTIME
+        // Preserve the original instrument App startup protection against
+        // socket peer disconnects; network APIs still report write errors.
+        signal(SIGPIPE, SIG_IGN)
+        #endif
         ResourceCache.bootstrap()
         UNUserNotificationCenter.current().delegate = NotificationGate.shared
         // 崩溃留痕：异常退出写 crash-report.txt，下次启动并入投屏日志

@@ -504,6 +504,13 @@
       "scope": "all pinned iOS file hashes, deterministic host patches, generated Swift closure, LICENSE/NOTICE; no core overlay or Swift compilation",
       "validation": "preflight implementation committed, full invocation pending; 27 direct literal anchors in previous generator independently matched against pinned source"
     },
-    "product_identity": "Welcome and shortcut instructions use Axilane; upstream attribution and notices retained; instrument BLE credential service com.hanlin.axilane.instrument.ble"
+    "product_identity": "Welcome and shortcut instructions use Axilane; upstream attribution and notices retained; instrument BLE credential service com.hanlin.axilane.instrument.ble",
+    "launch_parity": {
+      "status": "host startup wiring committed; runtime validation pending",
+      "auto_mount": "authenticated cold launch only if original nd_has_ever_connected_ble and nd_auto_cast_on_dash_wifi preferences are both true; normal first manual entry retained",
+      "shortcut": "system Open App → Axilane; original dedicated AppIntent not imported",
+      "socket": "SIGPIPE ignored in full-runtime host startup as in original app",
+      "limitations": "no actual iOS shortcut, BLE, projection, or socket regression verified"
+    }
   }
 }

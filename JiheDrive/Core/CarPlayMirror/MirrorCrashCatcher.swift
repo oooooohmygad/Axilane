@@ -35,7 +35,7 @@ enum MirrorCrashCatcher {
 
         // 预热信号安全写盘所需的一切（信号处理器内绝不触发惰性初始化）
         filePathC = Array(url.path.utf8CString)
-        headerText = Array("JiheDrive 异常退出报告\n".utf8)
+        headerText = Array("Axilane 异常退出报告\n".utf8)
         let named: [(Int32, String)] = [
             (SIGABRT, "SIGABRT（abort/未捕获异常）"),
             (SIGILL, "SIGILL（非法指令）"),

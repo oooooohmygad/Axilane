@@ -33,7 +33,11 @@ enum MainTab: String, CaseIterable, Identifiable {
 struct MainTabView: View {
     @State private var tab: MainTab = .vehicle
     #if AXILANE_FULL_RUNTIME
-    @State private var instrumentMounted = false
+    // The standalone runtime used to initialize on app launch. Keep that
+    // behavior for an already-paired vehicle with explicitly enabled auto-cast,
+    // without starting a new unconfigured user's BLE/GPS runtime on login.
+    @State private var instrumentMounted = UserDefaults.standard.bool(forKey: "nd_has_ever_connected_ble")
+        && UserDefaults.standard.bool(forKey: "nd_auto_cast_on_dash_wifi")
     #endif
     /// 设备详情页已推入：隐藏 Tab 栏，把边缘手势还给系统返回
     @State private var detailActive = false
