@@ -38,7 +38,7 @@ struct DeviceTabView: View {
     #if AXILANE_FULL_RUNTIME
     @EnvironmentObject private var instrumentRuntime: SharedInstrumentDeviceRuntime
     @State private var showInstrumentBatterySettings = false
-    private enum InstrumentDeviceRoute: Hashable { case controller }
+    private enum InstrumentDeviceRoute: Hashable { case controller, controllerScan }
     #endif
 
     var body: some View {
@@ -54,9 +54,9 @@ struct DeviceTabView: View {
                     detailView(for: kind)
                 }
                 #if AXILANE_FULL_RUNTIME
-                .navigationDestination(for: InstrumentDeviceRoute.self) { _ in
+                .navigationDestination(for: InstrumentDeviceRoute.self) { route in
                     if let session = instrumentRuntime.session {
-                        AxilaneControllerDeviceDetail(session: session)
+                        AxilaneControllerDeviceDetail(session: session, scanOnEntry: route == .controllerScan)
                     }
                 }
                 #endif
@@ -105,6 +105,7 @@ struct DeviceTabView: View {
             scanAutoConnectName: scanAutoConnectName,
             scanMeterGroupOnly: scanMeterGroupOnly,
             onOpenCompatibleBattery: compatibleBatteryScanAction,
+            onOpenController: controllerScanAction,
             onConnectedKind: { kind in path.append(kind) },
             showBLELogs: $showBLELogs,
             bleLogSheet: { AnyView(bleLogSheet) },
@@ -163,6 +164,17 @@ struct DeviceTabView: View {
         #endif
     }
 
+    private var controllerScanAction: (() -> Void)? {
+        #if AXILANE_FULL_RUNTIME
+        return {
+            instrumentRuntime.ensureSession()
+            path.append(InstrumentDeviceRoute.controllerScan)
+        }
+        #else
+        return nil
+        #endif
+    }
+
     /// 设备页的四个弹层：单独成 Modifier，避免整条 sheet 链一起参与 body 的类型推导
     private struct DeviceSheets: ViewModifier {
         @Binding var showScan: Bool
@@ -171,6 +183,8 @@ struct DeviceTabView: View {
         let scanMeterGroupOnly: Bool
         let onOpenCompatibleBattery: (() -> Void)?
         @State private var openCompatibleBatteryAfterScan = false
+        let onOpenController: (() -> Void)?
+        @State private var openControllerAfterScan = false
         let onConnectedKind: (DeviceKind) -> Void
         @Binding var showBLELogs: Bool
         let bleLogSheet: () -> AnyView
@@ -182,9 +196,13 @@ struct DeviceTabView: View {
         func body(content: Content) -> some View {
             content
                 .sheet(isPresented: $showScan, onDismiss: {
-                    guard openCompatibleBatteryAfterScan else { return }
-                    openCompatibleBatteryAfterScan = false
-                    onOpenCompatibleBattery?()
+                    if openControllerAfterScan {
+                        openControllerAfterScan = false
+                        onOpenController?()
+                    } else if openCompatibleBatteryAfterScan {
+                        openCompatibleBatteryAfterScan = false
+                        onOpenCompatibleBattery?()
+                    }
                 }) {
                     DeviceScanSheet(
                         filter: scanFilter,
@@ -204,6 +222,10 @@ struct DeviceTabView: View {
                         meterGroupOnly: scanMeterGroupOnly,
                         onOpenCompatibleBattery: onOpenCompatibleBattery == nil ? nil : {
                             openCompatibleBatteryAfterScan = true
+                            showScan = false
+                        },
+                        onOpenController: onOpenController == nil ? nil : {
+                            openControllerAfterScan = true
                             showScan = false
                         }
                     )

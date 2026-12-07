@@ -1,4 +1,7 @@
 import SwiftUI
+#if AXILANE_FULL_RUNTIME
+import AxilaneInstrumentRuntime
+#endif
 
 struct SettingsView: View {
     @EnvironmentObject private var model: AppModel
@@ -6,10 +9,16 @@ struct SettingsView: View {
     @EnvironmentObject private var seatLinkage: SeatLinkageStore
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.activeMainTab) private var activeMainTab
+    #if AXILANE_FULL_RUNTIME
+    @EnvironmentObject private var instrumentRuntime: SharedInstrumentDeviceRuntime
+    #endif
 
     /// 多个弹层收成一个。iOS 17 在滚动页上叠多个 sheet，点进去会把整页点死。
     private enum PageSheet: Identifiable {
         case signin, update, disclaimer
+        #if AXILANE_FULL_RUNTIME
+        case diagnosticLogs
+        #endif
         var id: Self { self }
     }
     @State private var pageSheet: PageSheet?
@@ -65,6 +74,17 @@ struct SettingsView: View {
                     .environmentObject(AppUpdateService.shared)
             case .disclaimer:
                 DisclaimerSheet()
+            #if AXILANE_FULL_RUNTIME
+            case .diagnosticLogs:
+                NavigationStack {
+                    if let session = instrumentRuntime.session {
+                        AxilaneInstrumentDiagnosticLogs(session: session)
+                            .toolbar { ToolbarItem(placement: .cancellationAction) {
+                                Button("关闭") { pageSheet = nil }
+                            } }
+                    }
+                }
+            #endif
             }
         }
     }
@@ -169,6 +189,10 @@ struct SettingsView: View {
             VStack(spacing: 0) {
                 modelSection
                 HairLine()
+                #if AXILANE_FULL_RUNTIME
+                diagnosticLogsSection
+                HairLine()
+                #endif
                 UpdateEntryCard { pageSheet = .update }
                 HairLine()
                 disclaimerSection
@@ -189,6 +213,36 @@ struct SettingsView: View {
     }
 
     // MARK: - 调试与日志
+    #if AXILANE_FULL_RUNTIME
+    private var diagnosticLogsSection: some View {
+        Button {
+            instrumentRuntime.ensureSession()
+            pageSheet = .diagnosticLogs
+        } label: {
+            HStack(spacing: 12) {
+                Image(systemName: "doc.text.magnifyingglass")
+                    .font(.system(size: 15, weight: .medium))
+                    .foregroundStyle(BentoTokens.actionInk)
+                    .frame(width: 28, height: 28)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("诊断日志")
+                        .font(.system(size: 17))
+                        .foregroundStyle(Theme.label)
+                    Text("仪表投屏 · 查看、脱敏与导出")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(Theme.tertiary)
+            }
+            .contentShape(Rectangle())
+            .padding(.vertical, 14)
+        }
+        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+    }
+    #endif
 
     // MARK: - 账号
 

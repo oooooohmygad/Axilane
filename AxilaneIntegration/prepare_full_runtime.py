@@ -89,11 +89,56 @@ def adapt_content(text):
     text = text[:a] + text[b:]
     if 'Section("关于")' in text:
         raise ValueError("Instrument About section still present")
-    text = replace_once(text, 'Text("NinebotDash v', 'Text("Axilane v')
+    # Move the original diagnostic UI, not the log controller, into the host Mine page.
+    text = replace_once(text, "                    RowDivider()\n                    logsRows\n", "")
+    text = replace_once(text, '''                Text("NinebotDash v\\(controller.currentAppShortVersion)　开源免费，谨防倒卖")
+                    .font(.caption)
+                    .foregroundStyle(DS.textTertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+''', "")
+    for state in ("    @State private var showLogs = false\n",
+                  "    @State private var copiedLogHint = false\n",
+                  "    @State private var exportedShareItem: ShareableURL?\n"):
+        text = replace_once(text, state, "")
+    share_sheet = """            .sheet(item: $exportedShareItem) { item in
+                ActivityShareSheet(items: [item.url]) {
+                    exportedShareItem = nil
+                }
+                .ignoresSafeArea()
+            }
+"""
+    text = replace_once(text, share_sheet, "")
+    a = text.index("    @ViewBuilder\n    private var logsRows: some View {")
+    b = text.index("    // MARK: Bottom primary action", a)
+    logs = text[a:b]
+    text = text[:a] + text[b:]
+    diagnostic_view = """
+/// Original upstream diagnostic controls, hosted by Axilane's Mine tab.
+struct AxilaneNativeDiagnosticLogs: View {
+    @ObservedObject var controller: DashboardController
+    @State private var showLogs = true
+    @State private var copiedLogHint = false
+    @State private var exportedShareItem: ShareableURL?
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) { logsRows }
+                .padding(.horizontal, 16)
+        }
+        .background(DS.bg)
+        .navigationTitle("诊断日志")
+        .navigationBarTitleDisplayMode(.inline)
+""" + share_sheet + """
+    }
+
+""" + logs + "}\n"
+    # Keep access to the original private ListRow/SecondaryButton/share helpers.
+    text = replace_once(text, "private struct ShareableURL: Identifiable, Equatable {",
+                        diagnostic_view + "\nprivate struct ShareableURL: Identifiable, Equatable {")
     text = replace_once(text, 'Text("欢迎使用 NinebotDash")', 'Text("欢迎使用 Axilane")')
     text = replace_once(text, "添加「打开 NinebotDash」操作并保存", "添加「打开 Axilane」操作并保存")
     text = replace_once(text, "打开 App → NinebotDash", "打开 App → Axilane")
-    text = replace_once(text, "开源免费，谨防倒卖", "仪表功能源自 NinebotDash，谨防倒卖")
     text = replace_once(text, "本软件完全免费开源，不收取任何费用！", "NinebotDash 原项目免费开源，不收取任何费用！")
     colors = {
         "0xF3F5FA, dark: 0x0B0E14": "0xE8E8E6, dark: 0x121214",
@@ -117,15 +162,14 @@ def adapt_content(text):
 
 def adapt_external_controller_view(text):
     text = replace_once(text, "    var embedsInNavigationStack: Bool = true\n", "    var embedsInNavigationStack: Bool = true\n    var hostScanOnEntry: Bool = false\n    @State private var hostEntryHandled = false\n")
-    text = replace_once(text, '.navigationTitle("外接控制器")', '.navigationTitle("控制器")')
+    text = replace_once(text, '.navigationTitle("外接控制器")', '.navigationTitle("控制器设置")')
     text = replace_once(text, ".onAppear { syncDraftsFromConfig() }", """.onAppear {
             syncDraftsFromConfig()
             if hostScanOnEntry && !hostEntryHandled {
                 hostEntryHandled = true
-                if !controller.isControllerActive && !controller.externalControllerConfig.isDeviceConfigured {
-                    var next = controller.externalControllerConfig
-                    next.enabled = true
-                    controller.updateExternalControllerConfig(next)
+                // Preserve explicit brand selection for a controller not yet configured.
+                // A configured/enabled controller can open its original scanner immediately.
+                if controller.externalControllerConfig.enabled && !controller.isControllerActive {
                     showScannerSheet = true
                 }
             }
@@ -464,9 +508,21 @@ public struct AxilaneInstrumentRoot: View {
 @MainActor
 public struct AxilaneControllerDeviceDetail: View {
     private let session: AxilaneInstrumentSession
+    private let scanOnEntry: Bool
+    public init(session: AxilaneInstrumentSession, scanOnEntry: Bool = false) {
+        self.session = session
+        self.scanOnEntry = scanOnEntry
+    }
+    public var body: some View {
+        ExternalControllerSettingsView(controller: session.controller, embedsInNavigationStack: false, hostScanOnEntry: scanOnEntry)
+    }
+}
+@MainActor
+public struct AxilaneInstrumentDiagnosticLogs: View {
+    private let session: AxilaneInstrumentSession
     public init(session: AxilaneInstrumentSession) { self.session = session }
     public var body: some View {
-        ExternalControllerSettingsView(controller: session.controller, embedsInNavigationStack: false, hostScanOnEntry: true)
+        AxilaneNativeDiagnosticLogs(controller: session.controller)
     }
 }
 @MainActor

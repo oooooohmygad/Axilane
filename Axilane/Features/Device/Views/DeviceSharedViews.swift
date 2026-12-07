@@ -208,6 +208,7 @@ struct DeviceScanSheet: View {
     var meterGroupOnly: Bool = false
     /// Optional full-runtime handoff; the original scanner remains unchanged for other devices.
     var onOpenCompatibleBattery: (() -> Void)? = nil
+    var onOpenController: (() -> Void)? = nil
 
     @State private var scanReady = false
     @State private var handingOff = false
@@ -304,6 +305,7 @@ struct DeviceScanSheet: View {
                     }
                     filterChips
                     compatibleBatteryEntry
+                    controllerEntry
 
                     if visibleDevices.isEmpty {
                         rememberedHint
@@ -389,6 +391,39 @@ struct DeviceScanSheet: View {
         }
     }
 
+    private func handoffController() {
+        guard let onOpenController, connectingID == nil, !handingOff else { return }
+        handingOff = true
+        ble.stopScan()
+        onOpenController()
+    }
+
+    @ViewBuilder
+    private var controllerEntry: some View {
+        if onOpenController != nil, allowedKinds == nil {
+            Button(action: handoffController) {
+                HStack(spacing: 12) {
+                    Image(systemName: "cpu")
+                        .font(.system(size: 19, weight: .semibold))
+                        .frame(width: 42, height: 42)
+                        .background(BentoAccent.lavender.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius))
+                        .foregroundStyle(BentoTokens.coloredInk)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("控制器").font(Theme.headline).foregroundStyle(Theme.label)
+                        Text("按控制器品牌及原有协议搜索")
+                            .font(Theme.caption).foregroundStyle(Theme.secondary)
+                    }
+                    Spacer(minLength: 4)
+                    Image(systemName: "chevron.right").foregroundStyle(Theme.tertiary)
+                }
+                .padding(14)
+                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+            }
+            .buttonStyle(.plain)
+            .disabled(connectingID != nil || handingOff)
+        }
+    }
+
     // MARK: 扫描状态条
 
     private var scanStatusBar: some View {
@@ -445,6 +480,19 @@ struct DeviceScanSheet: View {
                     filterChip(.kind(kind), title: kind.shortTitle, icon: kind.icon, tint: kind.accent)
                 }
                 filterChip(.meterGroup, title: "计量模块", icon: "gauge", tint: Color(hex: 0x2BD1A0))
+                if onOpenController != nil {
+                    Button(action: handoffController) {
+                        HStack(spacing: 5) {
+                            Image(systemName: "cpu").font(.system(size: 11, weight: .semibold))
+                            Text("控制器").font(.system(size: 13))
+                        }
+                        .foregroundStyle(Theme.label)
+                        .padding(.horizontal, 13).padding(.vertical, 7)
+                        .background(Theme.surface, in: Capsule())
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
+                    .disabled(connectingID != nil || handingOff)
+                }
             }
             .padding(.vertical, 2)
         }
