@@ -5,6 +5,7 @@ on:
       - 'JiheDrive/**'
       - 'JiheDriveWidget/**'
       - 'AxilaneIntegration/Tests/**'
+      - 'AxilaneIntegration/run_portable_contracts.sh'
       - 'AxilaneIntegration/verify_product_identity.py'
       - 'Sync/upstreams.json'
       - 'DISCLAIMER.md'
@@ -33,9 +34,7 @@ jobs:
       - name: Verify Axilane product identity
         run: python3 AxilaneIntegration/verify_product_identity.py
       - name: Verify independent dashboard contracts
-        run: |
-          swiftc JiheDrive/Features/Dashboard/DashboardTelemetry.swift JiheDrive/Features/Dashboard/ProjectionSessionGate.swift JiheDrive/Features/Dashboard/InstrumentPeripheralOwnership.swift AxilaneIntegration/Tests/DashboardContractsTests.swift -o "$RUNNER_TEMP/dashboard-contract-tests"
-          "$RUNNER_TEMP/dashboard-contract-tests"
+        run: bash AxilaneIntegration/run_portable_contracts.sh
       - run: brew install xcodegen
       - run: xcodegen generate
       - name: Compile only (no signing, packaging or distribution)

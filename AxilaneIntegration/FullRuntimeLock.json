@@ -23,5 +23,5 @@
     "LICENSE",
     "NOTICE"
   ],
-  "mode": "compile-only; no runtime mount"
+  "mode": "mounted in generated AXILANE_FULL_RUNTIME evaluation build only; latest full iOS compile/runtime validation blocked"
 }

@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "full_runtime_private_evaluation_tab_mounted_pending_compile",
+  "status": "full_runtime_tab_integration_ci_blocked_portable_contracts_passed",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -476,6 +476,27 @@
     "ble_ownership": {
       "strategy": "retain both original central implementations and reserve UUID before connection; no same-peripheral duplicate ownership; release on terminal callback or terminal adapter state",
       "limitations": "distinct peripherals may use different centrals; scan coexistence and missing callbacks need physical validation"
+    },
+    "portable_validation": {
+      "source_commit": "5b9e0afee7a4b44cea9b9e949267e8ca50cdf117",
+      "toolchain": "Swift 6.2.1, x86_64 Linux, Swift 5 language mode",
+      "result": "passed: battery selection, signed pack power, projection lease, peripheral ownership",
+      "source_blobs": {
+        "DashboardContractsTests.swift": "a7c0594f4c7661789eb9c81d9d4bc33915d9c41a",
+        "DashboardTelemetry.swift": "68c3db414dfde49caae1bb0999ee6fcee03c7310",
+        "InstrumentPeripheralOwnership.swift": "03810d566f8d7d5108ee04d57af103bfa5eb6f63",
+        "ProjectionSessionGate.swift": "343fdd984093171b5ce4cb8411750371ed75c0e6"
+      },
+      "reproduce": "bash AxilaneIntegration/run_portable_contracts.sh",
+      "scope": "pure Swift only; no Apple frameworks, actual BLE, UI or signing tested"
+    },
+    "ci_blocker": {
+      "source_commit": "5b9e0afee7a4b44cea9b9e949267e8ca50cdf117",
+      "full_runtime_run": 47730570423,
+      "mcp_run": 47730570479,
+      "attempt": 2,
+      "result": "both failed within seconds, no recorded steps; logs unavailable, annotations access blocked",
+      "cause": "unconfirmed; inspect GitHub Actions UI and account billing/runner availability before further build claims"
     }
   }
 }
