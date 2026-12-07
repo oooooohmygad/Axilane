@@ -19,6 +19,11 @@ final class InstrumentPeripheralOwnership {
         return true
     }
 
+    func hasForeignBattery(owner: UUID) -> Bool {
+        lock.lock(); defer { lock.unlock() }
+        return batteryOwners.values.contains { $0 != owner }
+    }
+
     func release(_ peripheral: UUID, owner: UUID) {
         lock.lock(); defer { lock.unlock() }
         if owners[peripheral] == owner {

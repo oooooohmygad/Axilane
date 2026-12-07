@@ -632,6 +632,10 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         #if AXILANE_FULL_RUNTIME
         guard InstrumentPeripheralOwnership.shared.acquire(device.id, owner: InstrumentPeripheralOwnership.hostOwner,
             battery: device.kind == .bms || DeviceKind.meterKinds.contains(device.kind)) else {
+            if (device.kind == .bms || DeviceKind.meterKinds.contains(device.kind)),
+               InstrumentPeripheralOwnership.shared.hasForeignBattery(owner: InstrumentPeripheralOwnership.hostOwner) {
+                throw DeviceBLEError.batterySourceConflict
+            }
             throw DeviceBLEError.cancelled
         }
         #endif

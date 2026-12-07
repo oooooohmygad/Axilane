@@ -399,6 +399,27 @@ public final class AxilaneInstrumentSession: ObservableObject {
     public var controllerProtocol: String { controller.externalControllerConfig.kind.displayName }
     public var nativeBatteryActive: Bool { controller.isBMSActive }
     public var nativeBatteryName: String { controller.bmsConfig.deviceNameHint }
+    public var nativeBatteryConnected: Bool { controller.bmsState.isConnected }
+    public var nativeBatteryStatus: String { controller.bmsState.statusText }
+    public var nativeBatteryProtocol: String { (controller.bmsTelemetry.detectedKind ?? controller.bmsConfig.kind).displayName }
+    public var nativeBatteryIsMeter: Bool {
+        let kind = controller.bmsTelemetry.detectedKind ?? controller.bmsConfig.kind
+        return kind == .lanbao || kind == .luxing
+    }
+    public static var savedControllerName: String {
+        guard let data = UserDefaults.standard.data(forKey: "nd_ext_controller_config"),
+              let cfg = try? JSONDecoder().decode(ExternalControllerConfig.self, from: data) else { return "" }
+        return cfg.deviceNameHint
+    }
+    public func forgetBattery() {
+        controller.disconnectBMS()
+        var cfg = controller.bmsConfig
+        cfg.enabled = false
+        cfg.deviceNameHint = ""
+        cfg.preferredDeviceID = nil
+        cfg.lanbaoMatchCode = ""
+        controller.updateBMSConfig(cfg)
+    }
     public func controllerReadings(now: Date = Date()) -> (speed: Double?, power: Double?, voltage: Double?, current: Double?) {
         guard controller.controllerState.isConnected else { return (nil, nil, nil, nil) }
         let t = controller.controllerTelemetry

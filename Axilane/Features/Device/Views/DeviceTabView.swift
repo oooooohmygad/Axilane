@@ -305,7 +305,7 @@ struct DeviceTabView: View {
     private func clearAllBleCaches() {
         #if AXILANE_FULL_RUNTIME
         instrumentRuntime.session?.forgetController()
-        instrumentRuntime.session?.disconnectBattery()
+        instrumentRuntime.session?.forgetBattery()
         #endif
         ble.disconnectAndClearAll()
         bmsStore.clearCache()
@@ -396,7 +396,7 @@ struct DeviceTabView: View {
             }
             #if AXILANE_FULL_RUNTIME
             Divider()
-            instrumentBatterySettingsLink
+            instrumentBatterySettingsLink(forMeter: true)
             #endif
             }
         }
@@ -409,7 +409,7 @@ struct DeviceTabView: View {
             let session = instrumentRuntime.session
             let connected = session?.controllerConnected == true
             let active = session?.controllerActive == true
-            let remembered = session?.controllerName ?? ""
+            let remembered = session?.controllerName ?? AxilaneInstrumentSession.savedControllerName
             let readings = session?.controllerReadings(now: context.date)
             AppleCard(padding: 14, onTap: {
                 instrumentRuntime.ensureSession()
@@ -456,22 +456,31 @@ struct DeviceTabView: View {
         }
     }
 
-    private var instrumentBatterySettingsLink: some View {
-        Button {
-            instrumentRuntime.ensureSession()
-            showInstrumentBatterySettings = true
-        } label: {
-            HStack {
-                Label("电量来源设置", systemImage: "slider.horizontal.3")
-                    .font(Theme.caption.weight(.semibold))
-                Spacer()
-                Text("兼容协议 · 小哈 · 电压估算").font(.caption2)
-                Image(systemName: "chevron.right").font(.caption2)
+    private func instrumentBatterySettingsLink(forMeter: Bool) -> some View {
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
+            let session = instrumentRuntime.session
+            let active = session?.nativeBatteryActive == true && session?.nativeBatteryIsMeter == forMeter
+            Button {
+                instrumentRuntime.ensureSession()
+                showInstrumentBatterySettings = true
+            } label: {
+                HStack {
+                    Label("电量来源设置", systemImage: "slider.horizontal.3")
+                        .font(Theme.caption.weight(.semibold))
+                    Spacer()
+                    if active, let session {
+                        Text(session.nativeBatteryProtocol + " · " + session.nativeBatteryStatus)
+                            .font(.caption2).lineLimit(1)
+                    } else {
+                        Text("兼容协议 · 小哈 · 电压估算").font(.caption2)
+                    }
+                    Image(systemName: "chevron.right").font(.caption2)
+                }
+                .foregroundStyle(Theme.secondary)
             }
-            .foregroundStyle(Theme.secondary)
+            .buttonStyle(.plain)
+            .padding(.vertical, 6)
         }
-        .buttonStyle(.plain)
-        .padding(.vertical, 6)
     }
     #endif
 
@@ -580,7 +589,7 @@ struct DeviceTabView: View {
                 #if AXILANE_FULL_RUNTIME
                 if kind == .bms {
                     Divider()
-                    instrumentBatterySettingsLink
+                    instrumentBatterySettingsLink(forMeter: false)
                 }
                 #endif
             }

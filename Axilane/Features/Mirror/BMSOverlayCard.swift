@@ -40,7 +40,7 @@ struct BMSOverlayCard: View {
     }
     /// 电量条颜色：电池语义（<20% 红、<45% 橙、其余绿），与充放状态色解耦
     private var socBarColor: Color {
-        let soc = connected ? (soc ?? 0) : 0
+        let soc = connected ? (self.soc ?? 0) : 0
         if soc <= 20 { return Color(hex: 0xEF4444) }
         if soc <= 45 { return Color(hex: 0xF59E0B) }
         return Color(hex: 0x22C55E)

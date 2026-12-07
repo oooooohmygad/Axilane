@@ -200,6 +200,7 @@ enum DeviceBLEError: LocalizedError {
     case notConnected
     case characteristicMissing
     case cancelled
+    case batterySourceConflict
     case invalidFrame(String)
     case invalidHex
 
@@ -210,6 +211,7 @@ enum DeviceBLEError: LocalizedError {
         case .notConnected: return "设备未连接"
         case .characteristicMissing: return "设备服务或特征不匹配"
         case .cancelled: return "操作已取消"
+        case .batterySourceConflict: return "已有兼容电量来源连接，请在电量来源设置中先断开，再连接保护板或计量模块"
         case .invalidFrame(let text): return "数据帧无效：\(text)"
         case .invalidHex: return "十六进制格式不正确"
         }
