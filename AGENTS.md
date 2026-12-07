@@ -9,7 +9,7 @@ This is the independent private oooooohmygad/Axilane product repository. All fut
 - Separate upstream checks every 6 hours. Jihe public release notices are metadata only, not source. Original private source requires explicit access; never substitute the local mirror as remote. Ninebot source updates are candidates only. Do not execute upstream scripts, copy secrets, import binary IPAs, or auto-merge/release.
 - Keep source baselines, pending features and actual integration state distinct. Review changes and dependencies before integrating. Never update a lock or hashes simply to bypass a failing check.
 - GPL and resource authorization must be verified before incorporating or distributing upstream code/assets. No legacy signing material or MFi credentials copied. If legally required signing credentials are missing, release fails closed. Use independent three-part product versions.
-- No direct push to main, no weakening tests, no unsigned product release. Do not call a mockup a working implementation.
+- No direct push to main, no weakening tests. Owner-authorized unsigned IPA self-signing distribution is allowed from Main after complete validation; never include MFi private keys. Do not call a mockup a working implementation.
 
 - Dashboard model catalog: use only the five registered NinebotDash models (4.3inch, 5inch, 7inch, zeeho6.2inch, zeehoae3). Do not infer additional hardware models from PXC-reported dimensions, comments, or pixel-buffer tests. Review actual upstream registry changes before introducing new entries. Preserve original negotiation behavior independently of the catalog.
 

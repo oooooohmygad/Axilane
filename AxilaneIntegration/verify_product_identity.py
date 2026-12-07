@@ -59,7 +59,7 @@ require('product == "Axilane"' in updater and 'product: "Axilane"' in updater an
 require("private static let productUpdatesEnabled = false" in updater, "release gate")
 require('private static let githubRepo = ""' in updater, "independent release source not yet set")
 preflight = read(".github/workflows/ios-unsigned.yml")
-require("exit 1" in preflight and "upload-artifact" not in preflight and "zip -q" not in preflight, "unsigned package gate")
+require("uses: ./.github/workflows/axilane-ios-release-candidate.yml" in preflight and "refs/heads/main" in preflight, "manual Main release entry")
 cfg = json.loads(read("Sync/upstreams.json"))
 require(cfg["identity"]["product"] == cfg["product"] == "Axilane", "maintenance identity")
 require(cfg["identity"]["project_repository"] == "oooooohmygad/Axilane", "independent repository identity")
@@ -81,13 +81,13 @@ for name in secrets["ios_mfi"]:
 for name in secrets["android_signing"]:
     require("secrets." + name not in cloud, "cloud Android isolation " + name)
 require("prepare_full_runtime.py" in cloud and "generic/platform=iOS" in cloud, "full device build")
-require("upload-artifact" not in cloud and "gh release create" not in cloud, "cloud candidate publication remains disabled")
+require("actions/upload-artifact@v4" in cloud and "publish_unsigned_release.py" in cloud and "needs: device-build" in cloud, "verified release pipeline")
 require("validate_ipa_layout.py" in cloud and "TemporaryDirectory" in read("AxilaneIntegration/validate_ipa_layout.py"), "transient IPA layout validation")
 candidate = cfg["identity"]["release_candidate"]
 version = app["CFBundleShortVersionString"]
 require(candidate["version"] == version and str(candidate["build"]) == app["CFBundleVersion"], "release candidate version/build")
 require(candidate["tag"] == "v" + version and candidate["name"] == "Axilane v" + version and candidate["ipa"] == "Axilane-" + version + ".ipa", "release naming")
-require(cfg["identity"]["release_repository"] is None and not cfg["identity"]["release_enabled"], "release configuration")
+require(cfg["identity"]["release_repository"] == "oooooohmygad/Axilane" and cfg["identity"]["release_enabled"] and not cfg["identity"]["updates_enabled"], "unsigned release configuration; updater isolated until live release verified")
 require(cfg["sources"]["jihe"]["release_repo"] == "SerendipityBro/jihe-drive-releases", "real upstream release provenance")
 require(cfg["sources"]["jihe"]["source_repo"] == "SerendipityBro/jihe-drive-ios", "real upstream source provenance")
 require(cfg["interval_hours"] == 6, "six-hour cadence")

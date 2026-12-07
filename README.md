@@ -42,3 +42,8 @@ Main was promoted at 28dd61f55e27 after all six candidate CI checks passed. The 
 ## Current release handoff
 
 See [Axilane v1.0.0 release handoff](AxilaneIntegration/RELEASE_HANDOFF.md) for current verified CI evidence and remaining owner-controlled prerequisites. Older build notes above are historical.
+
+
+## Current unsigned self-signing release policy (2026-12-07)
+
+The owner explicitly requested restoring unsigned IPA distribution with user self-signing. Main builds publish verified unsigned IPA, SHA256SUMS and upstream license/notice after validation; existing release versions are never overwritten. MFi private keys are not bundled. This supersedes older publication-disabled notes. See [release handoff](AxilaneIntegration/RELEASE_HANDOFF.md). The app updater remains isolated until the live release is verified.

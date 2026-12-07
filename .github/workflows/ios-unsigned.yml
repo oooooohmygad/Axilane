@@ -1,15 +1,10 @@
-name: Axilane release preflight (publication disabled)
-
+name: Axilane unsigned IPA release (self-signing)
 on:
   workflow_dispatch:
 permissions:
-  contents: read
-
+  contents: write
 jobs:
-  preflight:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Reject unsigned product packaging
-        run: |
-          echo "::error::Axilane release packaging is blocked pending independent signing, MFi validation and distribution authorization."
-          exit 1
+  build-and-release:
+    if: github.repository == 'oooooohmygad/Axilane' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/axilane-ios-release-candidate.yml
+    secrets: inherit

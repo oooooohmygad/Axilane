@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
-"""Cloud-only, transient IPA layout test. Does not sign, publish or export an artifact."""
+"""Validate an unsigned IPA; optionally retain only the verified archive for self-signing."""
 import argparse
 import hashlib
 import json
 import plistlib
 import stat
+import shutil
 import subprocess
 import tempfile
 import zipfile
@@ -65,13 +66,14 @@ def verify(ipa, expected):
     with ipa.open("rb") as stream:
         for block in iter(lambda: stream.read(1024 * 1024), b""):
             digest.update(block)
-    print(f"Temporary IPA layout verified: {ipa.name}, {ipa.stat().st_size} bytes")
+    print(f"IPA layout verified: {ipa.name}, {ipa.stat().st_size} bytes")
     print(f"SHA256: {digest.hexdigest()}")
-    print("Unsigned evaluation only; not a release or downloadable artifact.")
+    return digest.hexdigest()
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, required=True)
+    parser.add_argument("--output-dir", type=Path, help="Retain verified unsigned IPA and checksums")
     args = parser.parse_args()
     app = args.app.resolve(strict=True)
     require(app.is_dir() and app.name == "Axilane.app", "expected built Axilane.app")
@@ -87,8 +89,14 @@ def main():
         subprocess.run(["ditto", str(app), str(payload / app.name)], check=True)
         ipa = root / expected["ipa"]
         subprocess.run(["ditto", "-c", "-k", "--norsrc", "--keepParent", str(payload), str(ipa)], check=True)
-        verify(ipa, expected)
-    print("Temporary archive removed; no artifact uploaded.")
+        digest = verify(ipa, expected)
+        if args.output_dir is not None:
+            out = args.output_dir.resolve()
+            out.mkdir(parents=True, exist_ok=False)
+            shutil.copy2(ipa, out / ipa.name)
+            (out / "SHA256SUMS.txt").write_text(f"{digest}  {ipa.name}\n", encoding="ascii")
+            print("Retained verified unsigned IPA for self-signing.")
+    print("Temporary archive removed.")
 
 if __name__ == "__main__":
     main()
