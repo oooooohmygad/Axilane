@@ -17,13 +17,13 @@ def require(condition, message):
 
 # Reject tracked accessory identity resources, even when locally ignored.
 tracked = subprocess.check_output(
-    ["git", "-C", str(root), "ls-files", "-z", "--", "JiheDrive/Resources/Identity/"],
+    ["git", "-C", str(root), "ls-files", "-z", "--", "Axilane/Resources/Identity/", "Jihe" + "Drive/Resources/Identity/"],
     text=True,
 )
 require(not tracked, "tracked accessory credentials; never publish repository history")
 
-app = plistlib.loads((root / "JiheDrive/Info.plist").read_bytes())
-widget = plistlib.loads((root / "JiheDriveWidget/Info.plist").read_bytes())
+app = plistlib.loads((root / "Axilane/Info.plist").read_bytes())
+widget = plistlib.loads((root / "AxilaneWidget/Info.plist").read_bytes())
 require(app["CFBundleDisplayName"] == widget["CFBundleDisplayName"] == "Axilane", "display names")
 for info, package_type in ((app, "APPL"), (widget, "XPC!")):
     require(info.get("CFBundleExecutable") == "$(EXECUTABLE_NAME)", package_type + " executable binding")
@@ -35,26 +35,26 @@ require(re.fullmatch(r"\d+\.\d+\.\d+", app["CFBundleShortVersionString"]) is not
 project = read("project.yml")
 for marker in ("name: Axilane\n", "  Axilane:\n", "  AxilaneWidget:\n", "PRODUCT_NAME: Axilane\n", "PRODUCT_NAME: AxilaneWidget\n", "        Axilane: all", "        AxilaneWidget: all"):
     require(marker in project, marker)
-require("PRODUCT_NAME: JiheDrive" not in project, "legacy product name")
-require("INFOPLIST_FILE: JiheDriveWidget/Info.plist" in project and not re.search(r"(?m)^\s*info:\s*$", project), "tracked plists must not be overwritten by XcodeGen")
+require("PRODUCT_NAME: " + "Jihe" + "Drive" not in project, "legacy product name")
+require("INFOPLIST_FILE: AxilaneWidget/Info.plist" in project and not re.search(r"(?m)^\s*info:\s*$", project), "tracked plists must not be overwritten by XcodeGen")
 require(widget["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.widgetkit-extension", "widget extension point")
 require(not re.search(r"(?m)^\s*entitlements:\s*$", project), "tracked entitlements must not be overwritten by XcodeGen")
-for ent_path in ("JiheDrive/JiheDrive.entitlements", "JiheDriveWidget/JiheDriveWidget.entitlements"):
+for ent_path in ("Axilane/Axilane.entitlements", "AxilaneWidget/AxilaneWidget.entitlements"):
     require("CODE_SIGN_ENTITLEMENTS: " + ent_path in project, ent_path + " signing binding")
 full_workflow = read(".github/workflows/axilane-full-runtime-compile.yml")
 require("bash AxilaneIntegration/validate_full_runtime.sh --acknowledge-private-evaluation" in full_workflow, "canonical full runtime validation")
 require("AXILANE_FULL_RUNTIME" in read("AxilaneIntegration/prepare_full_runtime.py"), "integrated build flag")
 require("AXILANE_REGRESSION_BUILD" in read("AxilaneIntegration/prepare_native_preview.py"), "explicit preview regression")
-require("#if !AXILANE_FULL_RUNTIME && !AXILANE_REGRESSION_BUILD" in read("JiheDrive/App/MainTabView.swift"), "reject accidental incomplete product")
+require("#if !AXILANE_FULL_RUNTIME && !AXILANE_REGRESSION_BUILD" in read("Axilane/App/MainTabView.swift"), "reject accidental incomplete product")
 for regression in (".github/workflows/axilane-ios-validation.yml", ".github/workflows/axilane-native-ios-compile.yml"):
     require("on:\n  workflow_dispatch:\npermissions:" in read(regression), "manual regression only " + regression)
 for path in (".github/workflows/axilane-ios-validation.yml", ".github/workflows/axilane-native-ios-compile.yml"):
     require("-project Axilane.xcodeproj -scheme Axilane" in read(path), path)
-for path in ("JiheDrive/Features/Login/LoginView.swift", "JiheDriveWidget/JiheDriveWidget.swift",
-             "JiheDrive/Features/Settings/DisclaimerSheet.swift", "DISCLAIMER.md", "branding/README.md"):
+for path in ("Axilane/Features/Login/LoginView.swift", "AxilaneWidget/AxilaneWidget.swift",
+             "Axilane/Features/Settings/DisclaimerSheet.swift", "DISCLAIMER.md", "branding/README.md"):
     require(not re.search(r"ride智行|极核智行", read(path), re.I), path)
-updater = read("JiheDrive/Features/Update/AppUpdateService.swift")
-require("jihe-drive" not in updater.lower() and "JiheDrive" not in updater, "legacy update identity")
+updater = read("Axilane/Features/Update/AppUpdateService.swift")
+require("jihe-drive" not in updater.lower() and ("Jihe" + "Drive") not in updater, "legacy update identity")
 require('product == "Axilane"' in updater and 'product: "Axilane"' in updater and "hasDigest else" in updater, "update manifest")
 require("private static let productUpdatesEnabled = true" in updater, "own repository updater enabled")
 require('private static let githubRepo = "oooooohmygad/Axilane"' in updater and "asset.browserDownloadURL == expectedURL" in updater and "giteeAPIBase" not in updater, "pinned independent release source")
@@ -100,23 +100,23 @@ require(identity["app_group"] == group and identity["keychain_access_group"] == 
 require("bundleIdPrefix: com.hanlin" in project, "bundle prefix")
 require("PRODUCT_BUNDLE_IDENTIFIER: " + bundle + "\n" in project and
         "PRODUCT_BUNDLE_IDENTIFIER: " + bundle + ".widget\n" in project, "bundle IDs")
-for filename in ("JiheDrive/JiheDrive.entitlements", "JiheDriveWidget/JiheDriveWidget.entitlements"):
+for filename in ("Axilane/Axilane.entitlements", "AxilaneWidget/AxilaneWidget.entitlements"):
     ent = plistlib.loads((root / filename).read_bytes())
     require(ent["com.apple.security.application-groups"] == [group], filename + " app group")
     require(ent["keychain-access-groups"] == [keychain], filename + " keychain")
 for info in (app, widget):
     require(info["AxilaneKeychainAccessGroup"] == keychain, "keychain group expansion")
-for filename in ("JiheDrive/Core/KeychainStore.swift", "JiheDrive/Core/WidgetSnapshot.swift",
-                 "JiheDrive/Core/CarPlayMirror/CPIdentity.swift", "JiheDrive/Core/ZeehoMirror/ZeehoMirrorIdentity.swift",
+for filename in ("Axilane/Core/KeychainStore.swift", "Axilane/Core/WidgetSnapshot.swift",
+                 "Axilane/Core/CarPlayMirror/CPIdentity.swift", "Axilane/Core/ZeehoMirror/ZeehoMirrorIdentity.swift",
                  "AxilaneIntegration/prepare_native_preview.py"):
     require(bundle in read(filename), filename + " namespace")
-require('static let kind = "AxilaneWidget"' in read("JiheDrive/Core/WidgetSnapshot.swift"), "widget kind")
-require('let kind = "AxilaneWidget"' in read("JiheDriveWidget/JiheDriveWidget.swift"), "extension widget kind")
+require('static let kind = "AxilaneWidget"' in read("Axilane/Core/WidgetSnapshot.swift"), "widget kind")
+require('let kind = "AxilaneWidget"' in read("AxilaneWidget/AxilaneWidget.swift"), "extension widget kind")
 # Scan tracked first-party source/config, not credential files or historical docs.
 # Construct old string so this check cannot match itself.
-legacy = "com.qianxu." + "jihedrive"
+legacy = "com.qianxu." + "jihe" + "drive"
 residual_paths = []
-for directory in ("JiheDrive", "JiheDriveWidget"):
+for directory in ("Axilane", "AxilaneWidget"):
     for file in (root / directory).rglob("*"):
         if file.suffix in (".swift", ".plist", ".entitlements") and "Identity" not in file.parts:
             if legacy in file.read_text(encoding="utf-8").lower():
@@ -125,9 +125,10 @@ require(not residual_paths, "legacy namespace in: " + ", ".join(sorted(residual_
 require(legacy not in project.lower(), "legacy project namespace")
 require(cfg["sources"]["jihe"]["sync_enabled"] is False, "private upstream pause")
 require(app.get("UIFileSharingEnabled") is True and app.get("LSSupportsOpeningDocumentsInPlace") is True, "Files app identity import")
-require("CPAccessoryIdentity.importInstructions" in read("JiheDrive/Core/CarPlayMirror/CPMirrorDiagnostics.swift"), "shared identity prompt")
-require("CPAccessoryIdentity.prepareImportDirectory()" in read("JiheDrive/App/JiheDriveApp.swift"), "identity directory on startup")
-require(not (root / "JiheDrive/Features/Settings/DonateView.swift").exists(), "donation view removed")
-require(not list((root / "JiheDrive/Assets.xcassets").glob("Donate*QR.imageset")), "donation and partner QR resources removed")
-require("DonateEntryCard" not in read("JiheDrive/Features/Settings/SettingsView.swift"), "donation entry removed")
+require("CPAccessoryIdentity.importInstructions" in read("Axilane/Core/CarPlayMirror/CPMirrorDiagnostics.swift"), "shared identity prompt")
+require("CPAccessoryIdentity.prepareImportDirectory()" in read("Axilane/App/AxilaneApp.swift"), "identity directory on startup")
+require(not (root / "Axilane/Features/Settings/DonateView.swift").exists(), "donation view removed")
+require(not list((root / "Axilane/Assets.xcassets").glob("Donate*QR.imageset")), "donation and partner QR resources removed")
+require("DonateEntryCard" not in read("Axilane/Features/Settings/SettingsView.swift"), "donation entry removed")
+require(not (root / ("Jihe" + "Drive")).exists() and not (root / ("Jihe" + "DriveWidget")).exists(), "no legacy source directories")
 print("Axilane product identity, bundle groups, update isolation and upstream provenance verified.")

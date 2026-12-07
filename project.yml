@@ -23,16 +23,16 @@ targets:
     type: application
     platform: iOS
     sources:
-      - path: JiheDrive
+      - path: Axilane
         excludes:
           - "Info.plist"
-          - "JiheDrive.entitlements"
+          - "Axilane.entitlements"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane
         PRODUCT_NAME: Axilane
-        INFOPLIST_FILE: JiheDrive/Info.plist
-        CODE_SIGN_ENTITLEMENTS: JiheDrive/JiheDrive.entitlements
+        INFOPLIST_FILE: Axilane/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Axilane/Axilane.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: "NO"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
@@ -63,30 +63,30 @@ targets:
     type: app-extension
     platform: iOS
     sources:
-      - path: JiheDriveWidget
+      - path: AxilaneWidget
         excludes:
           - "Info.plist"
-          - "JiheDriveWidget.entitlements"
-      - path: JiheDrive/Core/WidgetSnapshot.swift
-      - path: JiheDrive/Core/WidgetLiveSync.swift
-      - path: JiheDrive/Core/ZeehoClient.swift
-      - path: JiheDrive/Core/ZeehoSigner.swift
-      - path: JiheDrive/Core/H5Client.swift
-      - path: JiheDrive/Core/KeychainStore.swift
-      - path: JiheDrive/Core/Models.swift
-      - path: JiheDrive/Core/TireService.swift
-      - path: JiheDrive/Core/RideTrackService.swift
-      - path: JiheDrive/Core/CommunityTask.swift
-      - path: JiheDrive/Core/SigninInfo.swift
-      - path: JiheDrive/Core/ChargeActivityAttributes.swift
-      - path: JiheDrive/Core/CastActivityAttributes.swift
-      - path: JiheDrive/Core/BatteryInfo.swift
+          - "AxilaneWidget.entitlements"
+      - path: Axilane/Core/WidgetSnapshot.swift
+      - path: Axilane/Core/WidgetLiveSync.swift
+      - path: Axilane/Core/ZeehoClient.swift
+      - path: Axilane/Core/ZeehoSigner.swift
+      - path: Axilane/Core/H5Client.swift
+      - path: Axilane/Core/KeychainStore.swift
+      - path: Axilane/Core/Models.swift
+      - path: Axilane/Core/TireService.swift
+      - path: Axilane/Core/RideTrackService.swift
+      - path: Axilane/Core/CommunityTask.swift
+      - path: Axilane/Core/SigninInfo.swift
+      - path: Axilane/Core/ChargeActivityAttributes.swift
+      - path: Axilane/Core/CastActivityAttributes.swift
+      - path: Axilane/Core/BatteryInfo.swift
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane.widget
         PRODUCT_NAME: AxilaneWidget
-        INFOPLIST_FILE: JiheDriveWidget/Info.plist
-        CODE_SIGN_ENTITLEMENTS: JiheDriveWidget/JiheDriveWidget.entitlements
+        INFOPLIST_FILE: AxilaneWidget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: AxilaneWidget/AxilaneWidget.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
         SKIP_INSTALL: "YES"

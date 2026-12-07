@@ -289,7 +289,7 @@ def verify_host_capabilities(upstream):
     """Check the original runtime's OS declarations survive host integration."""
     with (upstream / "iOSApp" / "Info.plist").open("rb") as f:
         original = plistlib.load(f)
-    with (ROOT / "JiheDrive" / "Info.plist").open("rb") as f:
+    with (ROOT / "Axilane" / "Info.plist").open("rb") as f:
         host = plistlib.load(f)
     for key, value in original.items():
         if key.startswith("NS") and key.endswith("UsageDescription"):
