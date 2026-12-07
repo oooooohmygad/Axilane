@@ -2,7 +2,7 @@ name: Axilane cloud iOS release candidate
 
 on:
   push:
-    branches: [axilane/release-pipeline, axilane/brand-cleanup, main]
+    branches: [axilane/release-pipeline, axilane/brand-cleanup, axilane/carplay-import-fix, main]
     paths:
       - 'Axilane/**'
       - 'AxilaneWidget/**'
@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   device-build:
-    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/release-pipeline' || github.ref == 'refs/heads/axilane/brand-cleanup' || github.ref == 'refs/heads/main')
+    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/release-pipeline' || github.ref == 'refs/heads/axilane/brand-cleanup' || github.ref == 'refs/heads/axilane/carplay-import-fix' || github.ref == 'refs/heads/main')
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -41,6 +41,16 @@ jobs:
           python3 AxilaneIntegration/verify_product_identity.py
           python3 AxilaneIntegration/audit_product_brand.py
           bash AxilaneIntegration/run_portable_contracts.sh
+      - name: Test CarPlay local import with synthetic inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcrun --sdk macosx swiftc -swift-version 5 \
+            Axilane/Core/CarPlayMirror/CPIdentity.swift \
+            AxilaneIntegration/CarPlayImportContracts.swift \
+            -o "$RUNNER_TEMP/axilane-carplay-import-test"
+          "$RUNNER_TEMP/axilane-carplay-import-test"
+          rm -f "$RUNNER_TEMP/axilane-carplay-import-test"
       - name: Compile original MFi self-test
         if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && github.ref == 'refs/heads/main'
         shell: bash

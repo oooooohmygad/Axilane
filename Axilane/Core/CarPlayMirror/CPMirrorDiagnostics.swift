@@ -194,6 +194,9 @@ enum CPUserFacing {
         }
         if text.contains("配件身份") || text.contains("证书") || text.contains("私钥")
             || text.contains("IdentityImport") {
+            if text.contains("IdentityImport") || text.contains("Keychain") || text.hasPrefix("配件身份无效：") || text.hasPrefix("缺少配件身份：") {
+                return text.contains(CPAccessoryIdentity.importInstructions) ? text : text + "\n" + CPAccessoryIdentity.importInstructions
+            }
             return "缺少或无效的 CarPlay 配件身份。" + CPAccessoryIdentity.importInstructions
         }
         if text.contains("0x4301") || text.contains("控制连接") || text.contains("引导未成功")

@@ -287,20 +287,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.1",
-      "build": 371,
-      "tag": "v1.0.1",
-      "name": "Axilane v1.0.1",
-      "ipa": "Axilane-1.0.1.ipa",
-      "state": "patch release preparation; existing v1.0.0 published and immutable",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 371\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.2",
+      "build": 372,
+      "tag": "v1.0.2",
+      "name": "Axilane v1.0.2",
+      "ipa": "Axilane-1.0.2.ipa",
+      "state": "minimal CarPlay local identity import repair; existing v1.0.1 remains published",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 372\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "统一 Axilane 品牌与 CarPlay 配件身份提示，启动时创建 Files 身份导入目录。",
-        "移除开发者赞赏、微信及支付宝二维码、车友合作伙伴相关入口和资源。",
-        "版本更新与历史版本固定读取 Axilane 仓库 GitHub Releases，下载执行 SHA256 与大小校验。",
-        "主工程、Widget、构建脚本与保护路径统一采用 Axilane 命名。",
-        "移除仪表设置中的整个关于分组，版本更新统一在我的页面。",
-        "设备设置中的绑定云盒入口统一更名为 Axilane 智能云盒，保留原有设置及功能状态。"
+        "保留原项目 CarPlay 认证、投屏协议及三项 Keychain 身份存储格式，兼容既有身份记录。",
+        "修复本机身份导入时提前删除文件及保存失败不报错的问题；配对和回读成功后才清除暂存文件。",
+        "显示实际缺失文件、证书配对及 Keychain 错误，返回应用时重新检查身份。"
       ]
     }
   },
