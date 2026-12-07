@@ -1,0 +1,96 @@
+name: Axilane cloud iOS release candidate
+
+on:
+  push:
+    branches: [axilane/bootstrap]
+    paths:
+      - 'JiheDrive/**'
+      - 'JiheDriveWidget/**'
+      - 'AxilaneIntegration/**'
+      - 'project.yml'
+      - 'Sync/upstreams.json'
+      - '.github/workflows/axilane-ios-release-candidate.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: axilane-cloud-release-candidate
+  cancel-in-progress: true
+
+jobs:
+  device-build:
+    if: github.repository == 'oooooohmygad/Axilane' && github.event.repository.private == true && (github.ref == 'refs/heads/axilane/bootstrap' || github.ref == 'refs/heads/main')
+    runs-on: macos-15
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select newest installed Xcode
+        shell: bash
+        run: |
+          set -eu
+          NEWEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$NEWEST/Contents/Developer"
+          xcodebuild -version
+      - name: Validate repository identity and portable contracts
+        run: |
+          python3 AxilaneIntegration/verify_product_identity.py
+          bash AxilaneIntegration/run_portable_contracts.sh
+      - name: Compile original MFi self-test
+        shell: bash
+        run: |
+          set -eu
+          xcrun --sdk macosx swiftc -swift-version 5 \
+            JiheDrive/Core/CarPlayMirror/CPIdentity.swift \
+            JiheDrive/Core/KeychainStore.swift \
+            AxilaneIntegration/MFiIdentityPreflight.swift \
+            -o "$RUNNER_TEMP/axilane-mfi-preflight"
+      - name: Mandatory MFi credential pairing self-test
+        shell: bash
+        env:
+          AXILANE_MFI_CERTIFICATE_P7B_B64: ${{ secrets.AXILANE_MFI_CERTIFICATE_P7B_B64 }}
+          AXILANE_MFI_LEAF_CER_B64: ${{ secrets.AXILANE_MFI_LEAF_CER_B64 }}
+          AXILANE_MFI_PRIVATE_X963_B64: ${{ secrets.AXILANE_MFI_PRIVATE_X963_B64 }}
+        run: |
+          set -eu
+          "$RUNNER_TEMP/axilane-mfi-preflight"
+      - name: Fetch pinned upstream and generate the complete runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          PIN="$(python3 -c 'import json; print(json.load(open("AxilaneIntegration/FullRuntimeLock.json"))["commit"])')"
+          git init "$RUNNER_TEMP/NinebotDash"
+          git -C "$RUNNER_TEMP/NinebotDash" fetch --depth=1 https://github.com/zyfzsi/NinebotDash.git "$PIN"
+          git -C "$RUNNER_TEMP/NinebotDash" checkout --detach FETCH_HEAD
+          brew install xcodegen
+          python3 AxilaneIntegration/prepare_full_runtime.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-private-evaluation --verify-source-only
+          python3 AxilaneIntegration/prepare_full_runtime.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-private-evaluation
+      - name: Build complete device target (compile validation, not signed)
+        shell: bash
+        run: |
+          set -euo pipefail
+          xcodebuild -project Axilane.xcodeproj -scheme Axilane \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -derivedDataPath "$RUNNER_TEMP/axilane-device-build" \
+            CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build
+      - name: Verify full runtime resource bundle and app identity
+        shell: bash
+        run: |
+          set -eu
+          APP="$RUNNER_TEMP/axilane-device-build/Build/Products/Release-iphoneos/Axilane.app"
+          python3 AxilaneIntegration/prepare_full_runtime.py --verify-built-app "$APP" --acknowledge-private-evaluation
+          /usr/libexec/PlistBuddy -c 'Print CFBundleIdentifier' "$APP/Info.plist" | grep -Fx com.hanlin.axilane
+          test -d "$APP/PlugIns/AxilaneWidget.appex"
+          if find "$APP" -type f \( -iname '*.x963' -o -iname 'certificate.p7b' -o -iname 'leaf.cer' \) -print | grep -q .; then
+            echo "::error::Unexpected accessory identity resources in build"
+            exit 1
+          fi
+          echo "Device target compiled; no signed IPA or Release produced."
+      - name: Remove temporary self-test executable and device output
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/axilane-mfi-preflight"
+          rm -rf "$RUNNER_TEMP/axilane-device-build"

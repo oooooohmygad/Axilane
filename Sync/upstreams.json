@@ -103,7 +103,8 @@
     "JiheDrive/App/OpenAxilaneIntent.swift",
     "JiheDrive/Core/CarPlayMirror/MirrorCrashCatcher.swift",
     "AxilaneIntegration/validate_full_runtime.sh",
-    ".gitignore"
+    ".gitignore",
+    ".github/workflows/axilane-ios-release-candidate.yml"
   ],
   "review_required": [
     "license",
@@ -269,6 +270,13 @@
       "history_cleanup": "not performed; imported history and baseline still contain credential objects",
       "rights_review": "pending source and assets redistribution permission",
       "release_enabled": false
+    },
+    "cloud_build": {
+      "workflow": ".github/workflows/axilane-ios-release-candidate.yml",
+      "trigger": "trusted Axilane development branch push; no local Mac required",
+      "scope": "mandatory original MFi identity self-test, pinned complete runtime, Release configuration device target compile, app and resource checks",
+      "publication": "disabled; not a signed IPA; no embedded credentials or downloadable artifacts",
+      "state": "implemented, runner execution pending"
     }
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"
