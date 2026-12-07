@@ -200,7 +200,6 @@ struct UpdateSheet: View {
     var close: (() -> Void)?
     @Environment(\.dismiss) private var dismiss
     @State private var fileMissingHint = false
-    @State private var selectedSource: UpdateSource = AppUpdateService.updateSource
 
     /// 清单在检查到新版后全程保留（下载/下载完成阶段也展示版本信息）
     private var manifest: AppUpdateManifest? { updater.currentManifest }
@@ -482,41 +481,13 @@ struct UpdateSheet: View {
     }
 
     private var serverSection: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            // 源三选：自动（GitHub 失败换 Gitee，下载也有双源镜像兜底）/ 锁定 GitHub / 锁定 Gitee。
-            // 不展示任何仓库地址——仓库对 App 是内置配置，用户只管选源。
-            HStack(spacing: 8) {
-                Text("更新源")
-                    .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Theme.secondary)
-                if let active = updater.activeSourceLabel {
-                    Text("当前：\(active)")
-                        .font(.system(size: 11, weight: .semibold))
-                        .foregroundStyle(Theme.brand)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 2)
-                        .background(Capsule().fill(Theme.brand.opacity(0.10)))
-                }
-            }
-            HStack(spacing: 8) {
-                ForEach(UpdateSource.allCases, id: \.rawValue) { source in
-                    let selected = selectedSource == source
-                    Button {
-                        guard selectedSource != source else { return }
-                        selectedSource = source
-                        AppUpdateService.updateSource = source
-                        Task { await updater.manualCheck() }
-                    } label: {
-                        Text(source.title)
-                            .font(.system(size: 12, weight: .semibold))
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(selected ? Theme.brand : Theme.surfaceAlt))
-                            .foregroundStyle(selected ? Color.white : Theme.secondary)
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
-                }
-            }
+        VStack(alignment: .leading, spacing: 6) {
+            Text("更新源")
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.secondary)
+            Link("GitHub · Axilane Releases", destination: URL(string: "https://github.com/oooooohmygad/Axilane/releases")!)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(Theme.brand)
         }
         .padding(.top, 6)
     }

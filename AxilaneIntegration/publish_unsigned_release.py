@@ -55,9 +55,12 @@ def main():
     require(not any(x["ref"] == "refs/tags/" + tag for x in tags), "existing tag requires manual review")
     pin = json.loads(Path("AxilaneIntegration/FullRuntimeLock.json").read_text())["commit"]
     date = subprocess.check_output(["git", "show", "-s", "--format=%cs", sha], text=True).strip()
+    changes = expected.get("changes", [])
+    require(isinstance(changes, list) and all(isinstance(x, str) and x.strip() and "\n" not in x and "<!--" not in x for x in changes), "invalid release changes")
+    change_notes = "### 更新内容\n" + "\n".join("- " + x for x in changes) + "\n\n" if changes else ""
     notes = root.parent / "release-notes.md"
     notes.write_text(
-        f"## Axilane {version}\n\n"
+        f"## Axilane {version}\n\n" + change_notes +
         "未签名 iOS IPA；下载者自行签名。App Group、Keychain 与 Widget 需签名工具正确处理。"
         "安装及真机功能未在 CI 中验证。MFi 配件认证独立，安装包不包含认证私钥；需要时使用合法的本机身份导入。\n\n"
         f"Modified {date}: Axilane is an unofficial modified integration of NinebotDash, not an official NinebotDash release. "

@@ -90,6 +90,13 @@ struct CPAccessoryIdentity {
     private static let keyAccount = "private-key-x963"
     private static var accessGroup: String? { KeychainStore.sharedAccessGroup }
 
+    static let importInstructions = "请将 certificate.p7b、leaf.cer、private.x963 放入「文件」App → 我的 iPhone → Axilane → IdentityImport/。"
+
+    static func prepareImportDirectory() {
+        guard let directory = try? stagingDirectory() else { return }
+        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+
     static func load() throws -> CPAccessoryIdentity {
         if let (chain, leaf, keyData) = readKeychain() {
             return try CPAccessoryIdentity(certificateChain: chain, leafCertificate: leaf, privateKeyX963: keyData)
@@ -104,7 +111,7 @@ struct CPAccessoryIdentity {
             persist(chain: chain, leaf: leaf, key: keyData)
             return identity
         }
-        throw IdentityError.missing("未找到身份。请把 certificate.p7b、leaf.cer、private.x963 放入「文件」App 的 Axilane/IdentityImport/ 目录，或联系构建者内置身份。")
+        throw IdentityError.missing("未找到身份。" + importInstructions)
     }
 
     static func deleteStoredIdentity() {
@@ -229,7 +236,6 @@ struct CPAccessoryIdentity {
         try? FileManager.default.removeItem(at: keyURL)
         try? FileManager.default.removeItem(at: chainURL)
         try? FileManager.default.removeItem(at: leafURL)
-        try? FileManager.default.removeItem(at: directory)
         return (chain, leaf, key)
     }
 }

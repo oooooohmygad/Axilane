@@ -6,7 +6,7 @@ import CryptoKit
 /// 版本信息现在来自 GitHub Release（2026-12-01 起在线更新全面走 GitHub，
 /// 自建服务器 8.141.3.227 退役）：
 /// - 检查源：GET {api}/releases/latest（api.github.com，公开仓库匿名可读）
-/// - tag 格式 v<版本>-b<构建>（如 v1.5.7-b295），比较只看 build
+/// - tag 格式 v<版本>（如 v1.0.1），构建号来自 Release 元数据
 /// - 发版说明在 Release body（gh_release.py 会在末尾附加机器可读的
 ///   SHA256/size 元数据注释）；Axilane 必须携带有效 SHA256
 /// - IPA 下载地址取 Release 附件的 browser_download_url
@@ -70,22 +70,6 @@ private struct GitHubReleasePayload: Decodable {
 }
 
 // MARK: - 更新源
-
-/// 更新源：自动（GitHub 失败自动换 Gitee）/ 锁定 GitHub / 锁定 Gitee（国内直连快）。
-/// Gitee 源 = 公开仓库的 Releases（API v5 字段与 GitHub 对齐，解析复用同一套）。
-enum UpdateSource: String, CaseIterable {
-    case auto
-    case github
-    case gitee
-
-    var title: String {
-        switch self {
-        case .auto: return "自动"
-        case .github: return "GitHub"
-        case .gitee: return "Gitee（国内快）"
-        }
-    }
-}
 
 /// 单个更新源端点（Releases API 根，匿名可读）
 struct UpdateEndpoint {
@@ -154,7 +138,7 @@ final class AppUpdateService: ObservableObject {
     @Published private(set) var history: [AppUpdateManifest] = []
     /// 自动检查发现新版时置 true，RootView 据此弹更新页（手动检查不打扰）
     @Published var offerSheet = false
-    /// 本次检查实际生效的更新源（auto 模式下 GitHub 失败会切 Gitee，UI 显示用）
+    /// 本次检查实际生效的更新源
     @Published private(set) var activeSourceLabel: String?
 
     private var downloadTask: Task<Void, Never>?
@@ -167,72 +151,14 @@ final class AppUpdateService: ObservableObject {
 
     // MARK: 配置
 
-    // Staging product: never check/download the original author's IPA as an Axilane update.
-    private static let productUpdatesEnabled = false
-    private static let githubRepo = "" // No independent release repository approved yet.
-
-    /// 默认更新源：GitHub 下载仓库的 API 根（公开仓库匿名可读）
+    private static let productUpdatesEnabled = true
+    nonisolated private static let githubRepo = "oooooohmygad/Axilane"
     private static let githubAPIBase = "https://api.github.com/repos/\(githubRepo)"
 
-    /// Gitee 下载仓库（owner/repo，公开）。独立发布源未配置；
-    /// 不同账号在更新页「更新源 → 高级」里改，存 UserDefaults，无需重新编译。
-    static var giteeRepo: String {
-        get {
-            let stored = UserDefaults.standard.string(forKey: "app.update.gitee.repo")?
-                .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-            return productUpdatesEnabled ? stored : ""
-        }
-        set { UserDefaults.standard.set(newValue, forKey: "app.update.gitee.repo") }
-    }
-
-    private static var giteeAPIBase: String {
-        "https://gitee.com/api/v5/repos/\(giteeRepo)"
-    }
-
-    /// 用户选定的更新源（auto/github/gitee，存 UserDefaults）
-    static var updateSource: UpdateSource {
-        get {
-            UpdateSource(rawValue: UserDefaults.standard.string(forKey: "app.update.source") ?? "") ?? .auto
-        }
-        set { UserDefaults.standard.set(newValue.rawValue, forKey: "app.update.source") }
-    }
-
-    /// 按选定源组成端点尝试序列；auto = GitHub 优先、失败换 Gitee。
-    /// GitHub 端点走 serverBaseURL（默认官方地址，长按更新页可自定义 API 根）。
+    /// Axilane updates are pinned to this repository; ignore old stored mirrors.
     private static var endpoints: [UpdateEndpoint] {
         guard productUpdatesEnabled else { return [] }
-        switch updateSource {
-        case .github:
-            return [UpdateEndpoint(label: "GitHub", apiBase: serverBaseURL)]
-        case .gitee:
-            return [UpdateEndpoint(label: "Gitee", apiBase: giteeAPIBase)]
-        case .auto:
-            return [UpdateEndpoint(label: "GitHub", apiBase: serverBaseURL),
-                    UpdateEndpoint(label: "Gitee", apiBase: giteeAPIBase)]
-        }
-    }
-
-    /// 自定义 GitHub API 根（长按更新页状态区可改，无需重新编译）。
-    /// 旧版曾存 8.141.3.227 自建服务器地址：服务器已退役，读到旧值直接迁移回默认。
-    /// 注意：这是「锁定 GitHub 源时的 API 根」高级配置；Gitee 仓库另有 giteeRepo 配置。
-    static var serverBaseURL: String {
-        get {
-            guard productUpdatesEnabled else { return "" }
-            let defaults = UserDefaults.standard
-            let stored = defaults.string(forKey: "app.update.server")?
-                .trimmingCharacters(in: .whitespacesAndNewlines)
-            if let stored, stored.isEmpty == false,
-               stored.lowercased().contains("github.com"),
-               stored.lowercased().hasPrefix("https://") {
-                return stored
-            }
-            if stored != nil, stored?.isEmpty == false {
-                // 旧服务器地址等历史脏数据：清掉，回归默认 GitHub 源
-                defaults.removeObject(forKey: "app.update.server")
-            }
-            return githubAPIBase
-        }
-        set { UserDefaults.standard.set(newValue, forKey: "app.update.server") }
+        return [UpdateEndpoint(label: "GitHub", apiBase: githubAPIBase)]
     }
 
     static var installedBuild: Int {
@@ -282,7 +208,7 @@ final class AppUpdateService: ObservableObject {
         if case .downloading = phase { return }
         phase = .checking
         var lastFailure = ""
-        // auto 模式依次试 GitHub → Gitee；锁定单源时只有一个端点
+        // Only the Axilane GitHub repository is trusted.
         for endpoint in Self.endpoints {
             do {
                 let manifest = try await Self.fetchLatest(endpoint: endpoint)
@@ -333,7 +259,7 @@ final class AppUpdateService: ObservableObject {
         return try manifest(fromReleaseJSON: data)
     }
 
-    /// GitHub/Gitee Release JSON → AppUpdateManifest
+    /// GitHub Release JSON → AppUpdateManifest
     nonisolated private static func manifest(fromReleaseJSON data: Data) throws -> AppUpdateManifest {
         try manifest(from: JSONDecoder().decode(GitHubReleasePayload.self, from: data))
     }
@@ -359,23 +285,16 @@ final class AppUpdateService: ObservableObject {
             throw AppUpdateError.invalid("Release 缺 IPA 附件")
         }
 
-        // SHA256 元数据行（gh_release.py 写入）
-        var sha = String(repeating: "0", count: 64)
-        if let range = body.range(of: #"SHA256:\s*([0-9a-fA-F]{64})"#,
-                                  options: .regularExpression) {
-            let hex = body[range].replacingOccurrences(
-                of: #"(?i)sha256:\s*"#, with: "", options: .regularExpression)
-            let cleaned = hex.trimmingCharacters(in: .whitespaces).lowercased()
-            if cleaned.count == 64 { sha = cleaned }
+        // Only accept the exact Axilane release asset and metadata from this repository.
+        let expectedURL = "https://github.com/\(githubRepo)/releases/download/\(tag)/Axilane-\(version).ipa"
+        guard asset.browserDownloadURL == expectedURL,
+              let shaRange = body[metadataRange].range(of: #"(?m)^SHA256:[ \t]*[0-9a-fA-F]{64}[ \t]*$"#, options: .regularExpression),
+              let sizeRange = body[metadataRange].range(of: #"(?m)^size:[ \t]*[0-9]+[ \t]*$"#, options: .regularExpression),
+              let size = Int64(body[metadataRange][sizeRange].dropFirst("size:".count).trimmingCharacters(in: .whitespaces)),
+              asset.size == size else {
+            throw AppUpdateError.invalid("Release 附件地址或校验元数据不一致")
         }
-        // Gitee 的 assets 不带 size：从 body 元数据解析（gh_release.py / gitee_release.py 写入）
-        var size = asset.size ?? 0
-        if size == 0, let range = body.range(of: #"size:\s*(\d+)"#,
-                                             options: .regularExpression) {
-            let text = body[range].replacingOccurrences(of: "size:", with: "")
-                .trimmingCharacters(in: .whitespaces)
-            size = Int64(text) ?? 0
-        }
+        let sha = body[metadataRange][shaRange].dropFirst("SHA256:".count).trimmingCharacters(in: .whitespaces).lowercased()
         // 展示用 notes：剥掉机器可读元数据注释
         var notes = body
         if let range = notes.range(of: #"<!--\s*Axilane build metadata[\s\S]*?-->"#,
@@ -426,23 +345,11 @@ final class AppUpdateService: ObservableObject {
 
     // MARK: 下载
 
-    /// 按当前生效源排优先级的镜像下载列表：同一 tag 在 GitHub/Gitee 两个源都有
-    /// 固定路径直链，可由 manifest 直接构造；检查源的附件直链最优先。
+    /// Download only the pinned repository asset already validated by the manifest.
     private func mirrorURLs(for manifest: AppUpdateManifest) -> [URL] {
-        let tag = "v\(manifest.version)"
-        let github = URL(string: "https://github.com/\(Self.githubRepo)/releases/download/\(tag)/\(manifest.ipaName)")
-        let gitee = URL(string: "https://gitee.com/\(Self.giteeRepo)/releases/download/\(tag)/\(manifest.ipaName)")
-        var urls: [URL] = []
-        if let primary = manifest.assetURL.flatMap(URL.init(string:)) {
-            urls.append(primary)
-        }
-        urls += [gitee, github].compactMap { $0 }
-        // 首选顺序：检查时生效的源排前，其余镜像兜底；按 URL 去重
-        if activeSourceLabel == "GitHub" {
-            urls = [github, gitee].compactMap { $0 } + urls
-        }
-        var seen = Set<String>()
-        return urls.filter { seen.insert($0.absoluteString).inserted }
+        let expected = "https://github.com/\(Self.githubRepo)/releases/download/v\(manifest.version)/\(manifest.ipaName)"
+        guard manifest.assetURL == expected, let url = URL(string: expected) else { return [] }
+        return [url]
     }
 
     func startDownload() {
