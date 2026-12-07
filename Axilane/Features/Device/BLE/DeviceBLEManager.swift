@@ -630,7 +630,8 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             return
         }
         #if AXILANE_FULL_RUNTIME
-        guard InstrumentPeripheralOwnership.shared.acquire(device.id, owner: InstrumentPeripheralOwnership.hostOwner) else {
+        guard InstrumentPeripheralOwnership.shared.acquire(device.id, owner: InstrumentPeripheralOwnership.hostOwner,
+            battery: device.kind == .bms || DeviceKind.meterKinds.contains(device.kind)) else {
             throw DeviceBLEError.cancelled
         }
         #endif

@@ -66,6 +66,17 @@ struct DashboardContractsTests {
         precondition(!ownership.acquire(device, owner: a))
         ownership.releaseAll(owner: b)
         precondition(ownership.acquire(device, owner: a))
+        let batteryGate = InstrumentPeripheralOwnership()
+        let battery1 = UUID(), battery2 = UUID(), motor = UUID()
+        precondition(batteryGate.acquire(battery1, owner: a, battery: true))
+        precondition(!batteryGate.acquire(battery2, owner: b, battery: true))
+        precondition(batteryGate.acquire(motor, owner: b))
+        batteryGate.release(battery1, owner: b)
+        precondition(!batteryGate.acquire(battery2, owner: b, battery: true))
+        batteryGate.release(battery1, owner: a)
+        precondition(batteryGate.acquire(battery2, owner: b, battery: true))
+        batteryGate.releaseAll(owner: b)
+        precondition(batteryGate.acquire(battery1, owner: a, battery: true))
         print("Dashboard battery selection, projection lease and peripheral ownership tests passed")
     }
 }

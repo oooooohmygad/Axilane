@@ -44,6 +44,7 @@ struct MainTabView: View {
     // The standalone runtime used to initialize on app launch. Keep that
     // behavior for an already-paired vehicle with explicitly enabled auto-cast,
     // without starting a new unconfigured user's BLE/GPS runtime on login.
+    @StateObject private var sharedInstrumentRuntime = SharedInstrumentDeviceRuntime()
     @State private var instrumentMounted = UserDefaults.standard.bool(forKey: "nd_has_ever_connected_ble")
         && UserDefaults.standard.bool(forKey: "nd_auto_cast_on_dash_wifi")
     #endif
@@ -56,6 +57,13 @@ struct MainTabView: View {
 
     var body: some View {
         root
+            #if AXILANE_FULL_RUNTIME
+            .environmentObject(sharedInstrumentRuntime)
+            .task { await sharedInstrumentRuntime.pump() }
+            .onReceive(NotificationCenter.default.publisher(for: Notification.Name("Axilane.host.didLogout"))) { _ in
+                sharedInstrumentRuntime.shutdown()
+            }
+            #endif
             .environment(\.activeMainTab, tab)
             .onPreferenceChange(DeviceDetailActiveKey.self) { detailActive = $0 }
             .sensoryFeedback(.selection, trigger: tab)
