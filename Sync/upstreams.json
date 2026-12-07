@@ -247,7 +247,13 @@
         "AXILANE_ANDROID_KEY_PASSWORD",
         "AXILANE_ANDROID_STORE_PASSWORD"
       ],
-      "policy": "use existing repository secret names; no creation, overwrite, display, export or copy; missing required values fail closed; presence alone is not MFi or app signing validation"
+      "policy": "use existing repository secret names; no creation, overwrite, display, export or copy; missing required values fail closed; presence alone is not MFi or app signing validation",
+      "validation": {
+        "workflow": ".github/workflows/axilane-mfi-secret-preflight.yml",
+        "scope": "manual macOS runner, exact MFi bindings, strict Base64 decoding, original CPAccessoryIdentity initializer including leaf/key challenge sign and verify",
+        "exclusions": "not full certificate-chain trust, physical accessory negotiation, Apple application signing, packaging or publication",
+        "state": "implemented; not executed"
+      }
     }
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"
