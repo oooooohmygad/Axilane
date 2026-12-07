@@ -72,6 +72,8 @@ jobs:
           brew install xcodegen
           python3 AxilaneIntegration/prepare_full_runtime.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-private-evaluation --verify-source-only
           python3 AxilaneIntegration/prepare_full_runtime.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-private-evaluation
+          git diff --exit-code -- JiheDrive/Info.plist JiheDriveWidget/Info.plist
+          python3 AxilaneIntegration/verify_product_identity.py
       - name: Build complete device target (compile validation, not signed)
         shell: bash
         run: |
@@ -96,8 +98,8 @@ jobs:
           for bundle, bundle_id in [(app, "com.hanlin.axilane"), (app / "PlugIns/AxilaneWidget.appex", "com.hanlin.axilane.widget")]:
               info = plistlib.loads((bundle / "Info.plist").read_bytes())
               assert info["CFBundleIdentifier"] == bundle_id, bundle_id
-              assert info["CFBundleShortVersionString"] == expected["version"], bundle_id + " version"
-              assert str(info["CFBundleVersion"]) == str(expected["build"]), bundle_id + " build"
+              assert info["CFBundleShortVersionString"] == expected["version"], f"{bundle_id} version: actual={info['CFBundleShortVersionString']!r}, expected={expected['version']!r}"
+              assert str(info["CFBundleVersion"]) == str(expected["build"]), f"{bundle_id} build: actual={info['CFBundleVersion']!r}, expected={expected['build']!r}"
               print(f"{bundle_id}: {expected['version']} ({expected['build']}) verified")
           PY
           if find "$APP" -type f \( -iname '*.x963' -o -iname 'certificate.p7b' -o -iname 'leaf.cer' \) -print | grep -q .; then

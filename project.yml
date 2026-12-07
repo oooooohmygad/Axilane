@@ -101,13 +101,7 @@ targets:
       - sdk: CryptoKit.framework
     entitlements:
       path: JiheDriveWidget/JiheDriveWidget.entitlements
-    info:
-      path: JiheDriveWidget/Info.plist
-      properties:
-        CFBundleDisplayName: Axilane
-        AxilaneKeychainAccessGroup: "$(AppIdentifierPrefix)com.hanlin.axilane"
-        NSExtension:
-          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    # Use the tracked Widget Info.plist via INFOPLIST_FILE; do not regenerate it.
 
 schemes:
   Axilane:
