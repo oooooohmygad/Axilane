@@ -2,7 +2,7 @@ name: Axilane cloud iOS release candidate
 
 on:
   push:
-    branches: [axilane/bootstrap]
+    branches: [axilane/independent-history, main]
     paths:
       - 'JiheDrive/**'
       - 'JiheDriveWidget/**'
@@ -21,7 +21,7 @@ concurrency:
 
 jobs:
   device-build:
-    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/bootstrap' || github.ref == 'refs/heads/main')
+    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/independent-history' || github.ref == 'refs/heads/main')
     runs-on: macos-15
     timeout-minutes: 60
     steps:

@@ -222,7 +222,7 @@
     "updates_enabled": false,
     "release_enabled": false,
     "legacy_identity": "new isolated app namespace; existing legacy UserDefaults keys remain internally for compatibility; no automatic old container or keychain migration; signed profile/MFi verification pending",
-    "repository_rename": "complete: independent private Axilane repository, exact source history migrated; original repository untouched",
+    "repository_rename": "independent public Axilane repository; independent-history candidate imported from reviewed integration snapshot; original repository untouched",
     "source_provenance": "actual upstream names and existing source paths retained",
     "bundle_identifier": "com.hanlin.axilane",
     "widget_bundle_identifier": "com.hanlin.axilane.widget",
@@ -273,10 +273,19 @@
     },
     "cloud_build": {
       "workflow": ".github/workflows/axilane-ios-release-candidate.yml",
-      "trigger": "trusted Axilane development branch push; public credential-free compile supported",
+      "trigger": "trusted independent-history and main branch pushes",
       "scope": "pinned full runtime, Release configuration device compile and resource checks; MFi self-test restricted to remediated private evaluation only",
       "publication": "disabled; not a signed IPA; no embedded credentials or downloadable artifacts",
-      "state": "public compatible compile wiring, execution pending; publication remains disabled"
+      "state": "source snapshot device compilation passed; independent branch CI pending; publication disabled"
+    },
+    "independent_history": {
+      "base": "12dfba50026760d5778f15453524f23af359a036",
+      "source_snapshot": "a27f3cc7075d1f6b3e993463a1a8ee64206d7267",
+      "source_tree": "d014d35a208c5ea6cf793557a515746013195295",
+      "snapshot_commit": "690251c0ee31633846dc403ca1f0c34980263618",
+      "source_compile_run": 47743294573,
+      "scope": "new commits record integration, not authorship of upstream contributions; preserve attribution and notices",
+      "status": "candidate pending independent CI and review; historical refs remain exposed; no claim of complete credential purge"
     }
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"
