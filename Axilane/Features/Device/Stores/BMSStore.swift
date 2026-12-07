@@ -44,6 +44,7 @@ final class BMSStore: ObservableObject {
     private let yanyang = YanyangProtocol()
     private let jikong = JikongProtocol()
     private let jbd = JbdProtocol()
+    private let huangjin = HuangjinProtocol()
     private let daly = DalyProtocol()
     private weak var ble: DeviceBLEManager?
     private let pollLoop = DevicePollLoop()
@@ -80,8 +81,10 @@ final class BMSStore: ObservableObject {
         self.ble = ble
         channel = ble.bmsChannel
         // 按已连接设备名判定品牌
-        if let name = ble.connectedDevice(for: .bms)?.name,
-           let detected = BMSBrand.detect(name: name) {
+        if let stored = ble.connectedDevice(for: .bms)?.bmsBrand, stored == .huangjin {
+            brand = stored
+        } else if let name = ble.connectedDevice(for: .bms)?.name,
+                  let detected = BMSBrand.detect(name: name) {
             brand = detected
         } else if let stored = ble.connectedDevice(for: .bms)?.bmsBrand {
             brand = stored
@@ -91,6 +94,8 @@ final class BMSStore: ObservableObject {
         yanyang.reset()
         jikong.reset()
         jbd.reset()
+        huangjin.reset()
+        if brand == .huangjin { realtime = nil; channelStatus = "等待黄金锂电数据" }
         daly.reset()
         appendLog("保护板协议：\(brand.title)")
         ble.registerDataHandler("bms") { [weak self] data in
@@ -202,6 +207,13 @@ final class BMSStore: ObservableObject {
             } catch {
                 appendLog("嘉佰达轮询失败：\(error.localizedDescription)")
             }
+        case .huangjin:
+            guard let request = huangjin.nextRequest(now: ProcessInfo.processInfo.systemUptime) else {
+                if huangjin.halted { channelStatus = "黄金锂电读取超时，请重新连接" }
+                return
+            }
+            do { try await ble.write(request, kind: .bms) }
+            catch { appendLog("黄金锂电轮询失败：\(error.localizedDescription)") }
         case .daly:
             do {
                 try await ble.write(daly.pollRequest(), kind: .bms)
@@ -270,6 +282,40 @@ final class BMSStore: ObservableObject {
                 realtimeTick += 1
                 if channelStatus != "实时通信正常" { channelStatus = "实时通信正常" }
             }
+        case .huangjin:
+            if let value = huangjin.append(data, now: ProcessInfo.processInfo.systemUptime) {
+                var snap = BMSRealtime()
+                snap.brand = .huangjin
+                snap.totalVoltage = value.voltage
+                snap.current = value.current
+                snap.power = Int((value.voltage * value.current).rounded())
+                snap.soc = value.soc
+                snap.remainingCapacity = value.remaining
+                snap.physicalCapacity = value.capacity
+                snap.cycleCount = value.cycles
+                snap.cellCount = value.cellCount
+                snap.cellVoltages = value.cells
+                snap.temperatures = value.temperatures
+                snap.temperatureCount = value.temperatures.count
+                snap.chargeMOS = value.mos & 1 != 0 ? 1 : 0
+                snap.dischargeMOS = value.mos & 2 != 0 ? 1 : 0
+                snap.balanceState = value.balance != 0 ? 1 : 0
+                snap.protectFlags = UInt64(value.protection)
+                snap.protectNames = (0..<16).filter { value.protection & (UInt16(1) << $0) != 0 }.map { "保护位 \($0)" }
+                snap.batteryTypeLabel = "黄金锂电 · 固件 " + value.firmware
+                snap.flowOverride = "方向待确认"
+                if let high = value.cells.max(), let low = value.cells.min() {
+                    snap.highestCell = high
+                    snap.lowestCell = low
+                    snap.voltageDiff = high - low
+                    snap.averageCell = value.cells.reduce(0, +) / Double(value.cells.count)
+                    snap.highestCellIndex = UInt16((value.cells.firstIndex(of: high) ?? 0) + 1)
+                    snap.lowestCellIndex = UInt16((value.cells.firstIndex(of: low) ?? 0) + 1)
+                }
+                publishRealtime(snap)
+                realtimeTick += 1
+                if channelStatus != "实时通信正常" { channelStatus = "实时通信正常" }
+            }
         case .daly:
             if let snap = daly.onNotify(data) {
                 publishRealtime(snap)
@@ -291,7 +337,7 @@ final class BMSStore: ObservableObject {
 
     func diagnoseChannels() async {
         guard brand == .ant else {
-            channelStatus = "彦阳固定 FFE1/FFE2，无需通道诊断"
+            channelStatus = brand == .huangjin ? "黄金锂电固定 FF01/FF02，只读" : "固定协议，无需通道诊断"
             return
         }
         guard !isDiagnosing else { return }

@@ -830,8 +830,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             $0.properties.contains(.notify) || $0.properties.contains(.indicate)
         }
         let preferredChar = session.characteristics[preferredNotify]
-        guard let notify = (preferredChar.flatMap { canNotify($0) ? $0 : nil })
-                ?? session.characteristics.values.first(where: canNotify) else {
+        let isHuangjin = kind == .bms && session.device.bmsBrand == .huangjin
+        let candidate = isHuangjin ? huangjinCharacteristic(session, id: "FF01") :
+            ((preferredChar.flatMap { canNotify($0) ? $0 : nil }) ?? session.characteristics.values.first(where: canNotify))
+        guard let notify = candidate, canNotify(notify),
+              !isHuangjin || activeWriteCharacteristic(session) != nil else {
             failConnect(session, DeviceBLEError.characteristicMissing)
             log("特征不匹配：需要可通知的特征（优先 \(preferredNotify)）")
             return
@@ -876,7 +879,22 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         return LampTransport.detect(name: session.device.name)
     }
 
+    /// FF04 is the captured channel; FF00 is accepted only for an explicitly identified Huangjin device.
+    private func huangjinCharacteristic(_ session: Session, id: String) -> CBCharacteristic? {
+        for serviceID in ["FF04", "FF00"] {
+            if let service = session.peripheral.services?.first(where: { Self.shortUUIDKey($0.uuid) == serviceID }),
+               let notify = service.characteristics?.first(where: { Self.shortUUIDKey($0.uuid) == "FF01" && ($0.properties.contains(.notify) || $0.properties.contains(.indicate)) }),
+               let write = service.characteristics?.first(where: { Self.shortUUIDKey($0.uuid) == "FF02" && $0.properties.contains(.writeWithoutResponse) }) {
+                return id == "FF01" ? notify : write
+            }
+        }
+        return nil
+    }
+
     private func activeWriteCharacteristic(_ session: Session) -> CBCharacteristic? {
+        if session.device.kind == .bms, session.device.bmsBrand == .huangjin {
+            return huangjinCharacteristic(session, id: "FF02")
+        }
         let preferred: String
         switch session.device.kind {
         case .bms:
@@ -953,6 +971,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         guard let session = sessionByKind[.bms], session.peripheral.state == .connected else {
             throw DeviceBLEError.notConnected
         }
+        guard session.device.bmsBrand != .huangjin else { throw DeviceBLEError.characteristicMissing }
         if let old = session.activeNotify, old.uuid.uuidString.uppercased() != channel.notifyID {
             session.peripheral.setNotifyValue(false, for: old)
         }
@@ -985,7 +1004,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         guard let characteristic = activeWriteCharacteristic(session) else {
             throw DeviceBLEError.characteristicMissing
         }
-        let useResponseFinal = useResponse || !characteristic.properties.contains(.writeWithoutResponse)
+        let isHuangjin = kind == .bms && session.device.bmsBrand == .huangjin
+        if isHuangjin, !HuangjinProtocol.permits(data) {
+            throw DeviceBLEError.invalidFrame("黄金锂电仅允许 DD03 / DD04 只读请求")
+        }
+        let useResponseFinal = !isHuangjin && (useResponse || !characteristic.properties.contains(.writeWithoutResponse))
         let type: CBCharacteristicWriteType = useResponseFinal ? .withResponse : .withoutResponse
         log("\(kind.shortTitle) 发送 \(data.count) 字节：\(data.map { String(format: "%02X", $0) }.joined())")
         // 入队串行下发：任何时刻一条会话只有一个在途写入，didWriteValueFor 不会错配
@@ -1186,6 +1209,10 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
             }
             return
         }
+        if kind == .bms, name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+           BMSBrand.detect(name: name, manufacturerData: mfrData, serviceUUIDs: services) == .huangjin {
+            name = "黄金锂电"
+        }
         if kind == .meterDL, name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             name = "达锂计量"
         }
@@ -1364,6 +1391,8 @@ extension DeviceBLEManager: CBPeripheralDelegate {
         guard let data = characteristic.value else { return }
         guard let session = session(for: peripheral) else { return }
         let kind = session.device.kind
+        if kind == .bms, session.device.bmsBrand == .huangjin,
+           characteristic !== session.activeNotify { return }
         // 收包诊断（每 kind 限 1 条/秒，防刷屏）：设备 ACK 写入却不回数据时，
         // 这行能区分「根本没通知」vs「通知到了但被解析层忽略」
         let now = Date()
