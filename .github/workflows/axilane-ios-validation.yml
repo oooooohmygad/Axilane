@@ -34,7 +34,7 @@ jobs:
         run: python3 AxilaneIntegration/verify_product_identity.py
       - name: Verify independent dashboard contracts
         run: |
-          swiftc JiheDrive/Features/Dashboard/DashboardTelemetry.swift JiheDrive/Features/Dashboard/ProjectionSessionGate.swift AxilaneIntegration/Tests/DashboardContractsTests.swift -o "$RUNNER_TEMP/dashboard-contract-tests"
+          swiftc JiheDrive/Features/Dashboard/DashboardTelemetry.swift JiheDrive/Features/Dashboard/ProjectionSessionGate.swift JiheDrive/Features/Dashboard/InstrumentPeripheralOwnership.swift AxilaneIntegration/Tests/DashboardContractsTests.swift -o "$RUNNER_TEMP/dashboard-contract-tests"
           "$RUNNER_TEMP/dashboard-contract-tests"
       - run: brew install xcodegen
       - run: xcodegen generate
