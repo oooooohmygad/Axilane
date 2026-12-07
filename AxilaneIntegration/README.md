@@ -152,3 +152,11 @@ The standalone iOS app supports portrait and both landscape orientations in Info
 
 ## Original CarPlay cached host parity
 The standalone host retained MirrorView across tab switches. The full-runtime sheet previously created it only on entry and destroyed its state on dismiss, losing the original automatic Wi-Fi watch, scene observations and manual stop suppression. The full-runtime shell now retains one original MirrorView while authenticated, using the earlier regression host's inline cached routing approach, independent of lazy native runtime startup. The CarPlay row reveals that page; the original carUI request reveals it too. Leaving the page preserves controller and store identity. Automatic start checks the existing projection lease before consuming a retry; original controller start still owns final acquisition. Pending start task is retained, guarded against duplicate launch and logout, and cancelled when the host logs out; the original stop path runs on logout. No changes to CarPlay codecs, authentication or projection protocol. Original scene and PiP logic retained; device-level UI presentation, permission prompts, orientation and cleanup remain unverified. No changes to old repository, six Secrets, release gate or paused upstream.
+
+## Local macOS validation when Actions cannot start
+At 241e092657d90, seven target-repository Actions runs failed, including full runtime 47739453920 (no recorded job steps). Cause is not verified. On a Mac with full Xcode and XcodeGen installed, from a trusted checkout of the Axilane development branch run:
+
+```bash
+bash AxilaneIntegration/validate_full_runtime.sh --acknowledge-private-evaluation
+```
+The script uses the checked-out commit in a separate temporary detached worktree and a fresh pinned upstream checkout; it runs the existing identity checks, portable tests, source-only preflight, full generation, simulator build and resource verification. It does not install software, modify the user's working files, push, read repository Secrets, sign, package or publish. Temporary checkout/build directories are removed on exit; output remains in the terminal. It cannot establish physical BLE, CarPlay, MFi or UI acceptance. Current CI remains blocked, local macOS execution not yet performed.

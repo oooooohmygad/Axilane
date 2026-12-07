@@ -101,7 +101,8 @@
     "JiheDrive/Features/Device/BLE/DeviceBLEManager.swift",
     "JiheDrive/App/RootView.swift",
     "JiheDrive/App/OpenAxilaneIntent.swift",
-    "JiheDrive/Core/CarPlayMirror/MirrorCrashCatcher.swift"
+    "JiheDrive/Core/CarPlayMirror/MirrorCrashCatcher.swift",
+    "AxilaneIntegration/validate_full_runtime.sh"
   ],
   "review_required": [
     "license",
