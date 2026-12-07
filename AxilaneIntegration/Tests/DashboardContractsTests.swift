@@ -1,0 +1,71 @@
+import Foundation
+
+@main
+struct DashboardContractsTests {
+    static func main() {
+        let now = Date(timeIntervalSince1970: 100)
+        func sample(_ source: DashboardBatterySample.Source, _ age: Double,
+                    _ soc: Double? = 50) -> DashboardBatterySample {
+            .validated(source: source, observedAt: now.addingTimeInterval(-age),
+                       soc: soc, voltage: 72, current: -12, power: -864)
+        }
+        let old = sample(.bms, 9)
+        let fresh = sample(.bms, 1)
+        let zx = sample(.zx, 2)
+        let dl = sample(.dl, 0)
+        precondition(DashboardBatterySelection.select(bms: fresh, meters: [zx, dl], now: now) == fresh)
+        precondition(DashboardBatterySelection.select(bms: old, meters: [zx, dl], now: now) == dl)
+        precondition(DashboardBatterySelection.select(bms: old, meters: [sample(.zx, 9)], now: now) == nil)
+        precondition(DashboardBatterySelection.select(bms: sample(.bms, -1), meters: [], now: now) == nil)
+        let invalid = DashboardBatterySample.validated(source: .zx, observedAt: now, soc: 101,
+                                                       voltage: 0, current: .nan, power: nil)
+        precondition(!invalid.hasAnyValue)
+        precondition(sample(.dl, 0, 0).socPercent == 0)
+        precondition(DashboardBatterySelection.select(bms: nil, meters: [invalid], now: now) == nil)
+        func pack(_ flow: DashboardBatterySample.Flow, current: Double = -12, power: Double = -864,
+                  age: Double = 0) -> DashboardBatterySample {
+            .validated(source: .zx, observedAt: now.addingTimeInterval(-age), soc: 50,
+                       voltage: 72, current: current, power: power, flow: flow)
+        }
+        precondition(pack(.discharging).normalizedPackPower(at: now) == 864)
+        precondition(pack(.charging, current: 12, power: 864).normalizedPackPower(at: now) == -864)
+        precondition(pack(.unknown).normalizedPackPower(at: now) == nil)
+        precondition(pack(.discharging, power: -100).normalizedPackPower(at: now) == nil)
+        precondition(pack(.discharging, power: 864).normalizedPackPower(at: now) == nil)
+        precondition(pack(.discharging, age: 4).normalizedPackPower(at: now) == nil)
+        precondition(pack(.idle, current: 0, power: 0).normalizedPackPower(at: now) == 0)
+        precondition(pack(.idle).normalizedPackPower(at: now) == nil)
+        let gate = ProjectionSessionGate()
+        guard let first = gate.acquire(.carPlay) else { fatalError("first lease denied") }
+        precondition(gate.acquire(.nativeDashboard) == nil)
+        precondition(gate.acquire(.carPlay) == nil)
+        precondition(gate.release(first))
+        guard let second = gate.acquire(.nativeDashboard) else { fatalError("second lease denied") }
+        precondition(!gate.release(first))
+        precondition(gate.owner == .nativeDashboard)
+        precondition(gate.release(second))
+        precondition(gate.owner == nil)
+        let diagnostic = gate.acquire(.controllerDiagnostic)!
+        precondition(gate.acquire(.carPlay) == nil && gate.acquire(.nativeDashboard) == nil)
+        precondition(!gate.release(first))
+        precondition(gate.release(diagnostic) && gate.owner == nil)
+        let ownership = InstrumentPeripheralOwnership()
+        let a = UUID(), b = UUID(), device = UUID(), otherDevice = UUID()
+        precondition(ownership.acquire(device, owner: a))
+        precondition(!ownership.acquire(device, owner: a))
+        precondition(!ownership.acquire(device, owner: b))
+        precondition(ownership.acquire(otherDevice, owner: b))
+        ownership.release(device, owner: b)
+        precondition(!ownership.acquire(device, owner: b))
+        ownership.releaseAll(owner: b)
+        precondition(!ownership.acquire(device, owner: b))
+        precondition(ownership.acquire(otherDevice, owner: a))
+        ownership.release(device, owner: a)
+        precondition(ownership.acquire(device, owner: b))
+        ownership.release(device, owner: a)
+        precondition(!ownership.acquire(device, owner: a))
+        ownership.releaseAll(owner: b)
+        precondition(ownership.acquire(device, owner: a))
+        print("Dashboard battery selection, projection lease and peripheral ownership tests passed")
+    }
+}

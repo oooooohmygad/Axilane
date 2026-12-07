@@ -1,0 +1,464 @@
+#!/usr/bin/env python3
+"""Build-only migration of the entire pinned NinebotDash iOS runtime.
+No upstream scripts, credentials, original App entry or publication.
+"""
+import argparse
+import hashlib
+import json
+import plistlib
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+from apply_transport_overlay import apply as apply_transport_overlay
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent
+LOCK = json.loads((HERE / "FullRuntimeLock.json").read_text())
+
+def git_blob(data):
+    return hashlib.sha1(b"blob " + str(len(data)).encode() + b"\0" + data).hexdigest()
+
+def replace_once(text, before, after):
+    if text.count(before) != 1:
+        raise ValueError("Host anchor changed: " + before[:100])
+    return text.replace(before, after, 1)
+
+def adapt_content(text):
+    text = replace_once(text, "isActiveTab: primaryTab == .themes", "isActiveTab: primaryTab == .themes && hostVisible")
+    text = replace_once(text, "struct ContentView: View {", """struct ContentView: View {
+    let onCarPlay: () -> Void
+    let hostSessionActive: () -> Bool
+    let hostVisible: Bool
+    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, hostSessionActive: @escaping () -> Bool, hostVisible: Bool) {
+        self.onCarPlay = onCarPlay
+        self.hostSessionActive = hostSessionActive
+        self.hostVisible = hostVisible
+        _controller = StateObject(wrappedValue: DashboardController(hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE))
+    }
+""")
+    text = replace_once(text, "    @StateObject private var controller = DashboardController()", "    @StateObject private var controller: DashboardController")
+    text = replace_once(text, "        .animation(.easeInOut(duration: 0.2), value: controller.showWelcomeNotice)", """        .onDisappear {
+            if !hostSessionActive() { controller.shutdownHostRuntime() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("Axilane.host.didLogout"))) { _ in
+            if !hostSessionActive() { controller.shutdownHostRuntime() }
+        }
+        .animation(.easeInOut(duration: 0.2), value: controller.showWelcomeNotice)""")
+    text = replace_once(text, "                liveTelemetrySection\n", "                // No standalone telemetry panel in Axilane reference layout.\n")
+    text = replace_once(text, "                    navigationRow\n", """                    navigationRow
+                    RowDivider()
+                    ListRow(title: "CarPlay", subtitle: "本机 CarPlay · 原有投屏功能",
+                            icon: "airplayvideo", tint: DS.purple, action: onCarPlay)
+""")
+    text = replace_once(text, "                    if controller.externalControllerConfig.enabled {\n                        RowDivider()\n                        externalControllerRow\n                    }", "                    RowDivider()\n                    externalControllerRow")
+    text = replace_once(text, "        .background(PanelWindowAppearance(style: panelAppearance.interfaceStyle).frame(width: 0, height: 0))\n", "        // Axilane owns global window appearance.\n")
+    a = text.index('                Section("面板外观") {')
+    b = text.index('                Section("功能") {', a)
+    text = text[:a] + text[b:]
+    a = text.index('                    SettingsNavRow(title: "GitHub 发布页"')
+    b = text.index("                    SettingsNavRow(\n", a)
+    text = text[:a] + '                    LabeledContent("GitHub 发布页", value: "独立发布源待配置")\n' + text[b:]
+    text = replace_once(text, 'Text("NinebotDash v', 'Text("Axilane v')
+    text = replace_once(text, 'Text("欢迎使用 NinebotDash")', 'Text("欢迎使用 Axilane")')
+    text = replace_once(text, "添加「打开 NinebotDash」操作并保存", "添加「打开 Axilane」操作并保存")
+    text = replace_once(text, "打开 App → NinebotDash", "打开 App → Axilane")
+    text = replace_once(text, "开源免费，谨防倒卖", "仪表功能源自 NinebotDash，谨防倒卖")
+    text = replace_once(text, "本软件完全免费开源，不收取任何费用！", "NinebotDash 原项目免费开源，不收取任何费用！")
+    text = replace_once(text, "社区致谢与新功能", "NinebotDash 上游致谢与新功能")
+    colors = {
+        "0xF3F5FA, dark: 0x0B0E14": "0xE8E8E6, dark: 0x121214",
+        "0xFFFFFF, dark: 0x151A23": "0xFFFFFF, dark: 0x242426",
+        "0xE9EDF7, dark: 0x1D2330": "0xDCDCD8, dark: 0x303032",
+        "0xD3DAE7, dark: 0x292E37": "0xDCDCD8, dark: 0x363638",
+        "0xE0E5EF, dark: 0x252A32": "0xE8E8E6, dark: 0x363638",
+        "0x22D3EE": "0xD8EE2E",
+        "0x874EFE, dark: nightAccent": "0xD8EE2E, dark: nightAccent",
+        "0x713BD8, dark: nightAccent": "0x51438B, dark: 0xA79CF4",
+        "0x192634, dark: 0xF1F5F9": "0x121214, dark: 0xF5F5F2",
+        "0x435469, dark: 0xA1B0C3": "0x686866, dark: 0xB6B6B2",
+        "0x536275, dark: 0x8B9BB0": "0x686866, dark: 0xB6B6B2",
+        "0xFFFFFF, dark: 0x04141A": "0x121214, dark: 0x121214",
+        "cardRadius: CGFloat = 20": "cardRadius: CGFloat = 24",
+        "innerRadius: CGFloat = 14": "innerRadius: CGFloat = 15",
+    }
+    for before, after in colors.items():
+        text = replace_once(text, before, after)
+    return text
+
+def adapt_controller(text):
+    # Module-boundary fix: initialize from the very same upstream streamer.
+    text = replace_once(text, "    @Published var streamStats = NinebotStreamStats()", "    @Published var streamStats: NinebotStreamStats")
+    text = replace_once(text, "    private let streamer = NinebotStreamer()", "    private let streamer: NinebotStreamer\n    private let hostBattery: AxilaneHostBatteryFeed\n    private let hostProjection: AxilaneProjectionHooks\n    private var releaseHostProjection: (() -> Void)?\n    @Published private(set) var hostProjectionDraining = false")
+    text = replace_once(text, "    init() {\n        UIDevice.current.isBatteryMonitoringEnabled = true", """    init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks) {
+        let streamer = NinebotStreamer()
+        self.streamer = streamer
+        self.streamStats = streamer.stats
+        self.hostBattery = hostBattery
+        self.hostProjection = hostProjection
+        UIDevice.current.isBatteryMonitoringEnabled = true""")
+    text = replace_once(text, "    private let batteryResolver = BatteryTelemetryResolver()", "    private let batteryResolver = BatteryTelemetryResolver()\n    private let hostBattery: AxilaneHostBatteryFeed")
+    text = replace_once(text, "        tileProcessor: DarkMapTileProcessor\n    ) {", "        tileProcessor: DarkMapTileProcessor,\n        hostBattery: AxilaneHostBatteryFeed\n    ) {")
+    text = replace_once(text, "        self.tileProcessor = tileProcessor", "        self.tileProcessor = tileProcessor\n        self.hostBattery = hostBattery")
+    text = replace_once(text, "        tileProcessor: tileProcessor\n    )", "        tileProcessor: tileProcessor,\n        hostBattery: hostBattery\n    )")
+    # Both the live and gallery paths go through the existing arbiter and resolver.
+    # Base BMS/meter takes precedence when present; no new BLE poller.
+    before = """            let bmsConnected = bmsStateSnapshot.isConnected
+            let bmsTel = smartBMSClient.telemetry
+            let bmsPowerFallback: Double? = (curBmsCfg.enabled && curBmsCfg.usePowerFallbackWhenNoVehicleOrController && bmsConnected)"""
+    after = """            let hostSample = hostBattery.read(now: Date(), uptime: now)
+            let bmsConnected = hostSample != nil || bmsStateSnapshot.isConnected
+            let bmsTel = hostSample?.telemetry ?? smartBMSClient.telemetry
+            let bmsEnabled = hostSample != nil || curBmsCfg.enabled
+            let bmsPowerFallback: Double? = (bmsEnabled && curBmsCfg.usePowerFallbackWhenNoVehicleOrController && bmsConnected)"""
+    if text.count(before) != 2:
+        raise ValueError("Original BMS input points changed")
+    text = text.replace(before, after)
+    before = "                bmsEnabled: curBmsCfg.enabled,"
+    if text.count(before) != 2:
+        raise ValueError("Original resolver input points changed")
+    text = text.replace(before, "                bmsEnabled: bmsEnabled,")
+    before = "                if case .connected(let name) = bmsStateSnapshot { return name }"
+    if text.count(before) != 2:
+        raise ValueError("Original battery source label changed")
+    text = text.replace(before, "                if let hostSample { return hostSample.source }\n" + before)
+    text = replace_once(text, "    private let bleTransport = CoreBluetoothTransport()", "    private let bleTransport: CoreBluetoothTransport\n    private var hostRuntimeClosed = false")
+    text = replace_once(text, "        self.hostProjection = hostProjection\n        UIDevice", "        self.hostProjection = hostProjection\n        self.bleTransport = CoreBluetoothTransport(hostBLE: hostBLE)\n        UIDevice")
+    text = replace_once(text, "    func evaluateDashboardWiFiAutoTrigger(reason: String) {", "    func evaluateDashboardWiFiAutoTrigger(reason: String) {\n        guard !hostRuntimeClosed else { return }")
+    text = replace_once(text, "    private func syncBackgroundPowerState() {", "    private func syncBackgroundPowerState() {\n        guard !hostRuntimeClosed else { return }")
+    text = replace_once(text, "    func startNinebotStreaming() {\n        refreshLocalIP()", """    func shutdownHostRuntime() {
+        guard !hostRuntimeClosed else { return }
+        hostRuntimeClosed = true
+        wifiMonitor.cancel()
+        wifiPollTimer?.invalidate()
+        wifiPollTimer = nil
+        for token in lifecycleObservers { NotificationCenter.default.removeObserver(token) }
+        lifecycleObservers.removeAll()
+        stopNinebotStreaming(recordManualStop: false)
+        stopNavigation()
+        navCandidateRequestID &+= 1
+        navSearchRequestID &+= 1
+        amapKeyMutationID &+= 1
+        activeCandidateTask?.cancel()
+        activeCandidateTask = nil
+        activeSearchTask?.cancel()
+        activeSearchTask = nil
+        activeKeyValidationTask?.cancel()
+        activeKeyValidationTask = nil
+        blePairingClient.cancelPairing()
+        bleClient.disconnect()
+        externalControllerClient.disconnect()
+        smartBMSClient.disconnect()
+        bleTransport.stopScan()
+        bleTransport.controllerChannel.stopScan()
+        bleTransport.bmsChannel.stopScan()
+        bleTransport.configureXiaohaScan(enabled: false, intervalSec: 20, boundPrefix: nil, boundDeviceID: nil)
+        previewServer.stop()
+        sensorProvider.stop()
+        pipeline.setPaused(true)
+        hostBattery.clear()
+    }
+
+    func startNinebotStreaming() {
+        refreshLocalIP()""")
+    # Guard all original manual and automatic starts at the common entry point.
+    text = replace_once(text, "    func startNinebotStreaming() {\n        refreshLocalIP()", """    func startNinebotStreaming() {
+        guard !hostRuntimeClosed, !isStreamingToNinebot, !hostProjectionDraining, releaseHostProjection == nil else { return }
+        refreshLocalIP()""")
+    text = replace_once(text, "        userManuallyStoppedForWiFiKey = nil\n        stoppedByDashboardExitForWiFiKey = nil\n        confirmedPowerOffSinceDashboardExit = false", """        guard let release = hostProjection.acquire() else {
+            appendLog("其他投屏会话尚未释放，请先停止 CarPlay 或诊断连接", category: "NINEBOT")
+            return
+        }
+        releaseHostProjection = release
+        userManuallyStoppedForWiFiKey = nil
+        stoppedByDashboardExitForWiFiKey = nil
+        confirmedPowerOffSinceDashboardExit = false""")
+    text = replace_once(text, "        streamer.stop()\n        keepAlive.stop()", """        if let release = releaseHostProjection {
+            releaseHostProjection = nil
+            hostProjectionDraining = true
+            streamer.axilaneStopAllAndDrain { [weak self] in
+                Task { @MainActor in
+                    release()
+                    self?.hostProjectionDraining = false
+                }
+            }
+        } else if !hostProjectionDraining {
+            streamer.stop()
+        }
+        keepAlive.stop()""")
+    a = text.index("    func checkForUpdates(manual: Bool = false) {")
+    b = text.index("    func toggleNinebotStreaming()", a)
+    return text[:a] + """    func checkForUpdates(manual: Bool = false) {
+        hasTriggeredInitialUpdateCheck = true
+        isCheckingForUpdates = false
+        isUpdateAvailable = false
+        latestReleaseInfo = nil
+        updateStatusText = "Axilane 独立更新源尚未配置"
+    }
+
+""" + text[b:]
+
+def adapt_ble(text):
+    text = replace_once(text, "    override init() {\n        super.init()", """    private let hostBLE: AxilaneBLEHooks
+    private let hostBLEOwner = UUID()
+
+    init(hostBLE: AxilaneBLEHooks) {
+        self.hostBLE = hostBLE
+        super.init()""")
+    text = replace_once(text, "        cancelSavedUUIDFallbackOnQueue()\n        fallbackScanWhileConnecting = false\n        stopConnectedReprobeTimerOnQueue()\n        activePeripheral = peripheral", """        guard hostBLE.acquire(peripheral.identifier, hostBLEOwner) else {
+            onDisconnected?("设备已有 Axilane 蓝牙会话，请先断开")
+            return
+        }
+        cancelSavedUUIDFallbackOnQueue()
+        fallbackScanWhileConnecting = false
+        stopConnectedReprobeTimerOnQueue()
+        activePeripheral = peripheral""")
+    text = replace_once(text, "    private func beginImmediateControllerConnectOnQueue(_ peripheral: CBPeripheral, isSavedUUIDAttempt: Bool) {", """    private func beginImmediateControllerConnectOnQueue(_ peripheral: CBPeripheral, isSavedUUIDAttempt: Bool) {
+        guard hostBLE.acquire(peripheral.identifier, hostBLEOwner) else {
+            controllerAdapter?.onDisconnected?(controllerClientAttemptToken, "设备已有 Axilane 蓝牙会话，请先断开")
+            return
+        }""")
+    text = replace_once(text, "    private func initiateBMSPeripheralConnection(_ peripheral: CBPeripheral, isSavedUUIDAttempt: Bool) {", """    private func initiateBMSPeripheralConnection(_ peripheral: CBPeripheral, isSavedUUIDAttempt: Bool) {
+        guard hostBLE.acquire(peripheral.identifier, hostBLEOwner) else {
+            bmsAdapter?.onDisconnected?("设备已有 Axilane 蓝牙会话，请先断开")
+            return
+        }""")
+    for event in ("didFailToConnect", "didDisconnectPeripheral"):
+        anchor = "    func centralManager(_ central: CBCentralManager, " + event + " peripheral: CBPeripheral, error: Error?) {"
+        text = replace_once(text, anchor, anchor + "\n        hostBLE.release(peripheral.identifier, hostBLEOwner)")
+    text = replace_once(text, "        let mapped = mapState(central.state)\n", """        if central.state == .poweredOff || central.state == .unauthorized || central.state == .unsupported {
+            hostBLE.releaseAll(hostBLEOwner)
+        }
+        let mapped = mapState(central.state)
+""")
+    return text
+
+def adapt_gallery(text):
+    # Keep the original rendered image, swipe, step and dismiss gestures.
+    # Present above the host's entire tab shell, not inside its clipped content.
+    text = replace_once(text, "        .overlay {\n            if isZoomed {\n                zoomOverlay\n                    .transition(.opacity)\n            }\n        }\n        .animation(.easeInOut(duration: 0.18), value: isZoomed)", "        .fullScreenCover(isPresented: $isZoomed) {\n            zoomOverlay\n                .frame(maxWidth: .infinity, maxHeight: .infinity)\n                .background(Color.black.ignoresSafeArea())\n        }")
+    text = replace_once(text, "            } else {\n                previewEngine.pauseSimulation()\n            }\n        }\n        .onChange(of: scenePhase)", "            } else {\n                isZoomed = false\n                previewEngine.pauseSimulation()\n            }\n        }\n        .onChange(of: scenePhase)")
+    return text
+
+def adapt_credentials(text):
+    # Preserve the original credential format and storage implementation.
+    # Only change its service namespace; never import old app credentials.
+    return replace_once(text, '"com.zyfzsi.ninebotdash.ble"', '"com.hanlin.axilane.instrument.ble"')
+
+def verify_resource_files(directory, expected):
+    """Require the pinned byte-for-byte resource closure, not a recreated theme."""
+    if not directory.is_dir():
+        raise ValueError("Missing original resource directory: " + str(directory))
+    actual = {p.relative_to(directory).as_posix(): p
+              for p in directory.rglob("*") if p.is_file()}
+    if set(actual) != set(expected):
+        missing = sorted(set(expected) - set(actual))
+        extra = sorted(set(actual) - set(expected))
+        raise ValueError(f"Original resource closure mismatch: missing={missing}, extra={extra}")
+    for name, digest in expected.items():
+        if actual[name].is_symlink() or git_blob(actual[name].read_bytes()) != digest:
+            raise ValueError("Original resource blob mismatch: " + name)
+
+def verify_upstream_resources(upstream):
+    resource = LOCK["core_resources"]
+    if git_blob((upstream / "Package.swift").read_bytes()) != resource["package_blob"]:
+        raise ValueError("Original resource package declaration changed")
+    tree = subprocess.check_output(
+        ["git", "-C", str(upstream), "rev-parse", "HEAD:" + resource["path"]],
+        text=True).strip()
+    if tree != resource["tree"]:
+        raise ValueError("Original resource tree changed")
+    verify_resource_files(upstream / resource["path"], resource["files"])
+    print("Verified", len(resource["files"]), "original core resource blobs.")
+
+def verify_built_resources(app, acknowledged):
+    """Check the actual simulator application contains the original SwiftPM resources."""
+    if not acknowledged:
+        raise ValueError("Explicit private evaluation acknowledgment required")
+    app = Path(app).resolve()
+    if app.suffix != ".app" or not app.is_dir():
+        raise ValueError("Expected a built Axilane application directory")
+    resource = LOCK["core_resources"]
+    bundles = [p for p in app.rglob(resource["bundle"]) if p.is_dir()]
+    if len(bundles) != 1:
+        raise ValueError("Expected exactly one original SwiftPM resource bundle in the app")
+    verify_resource_files(bundles[0] / "Resources", resource["files"])
+    print("Built application contains all", len(resource["files"]), "original core resource blobs.")
+
+def verify_host_capabilities(upstream):
+    """Check the original runtime's OS declarations survive host integration."""
+    with (upstream / "iOSApp" / "Info.plist").open("rb") as f:
+        original = plistlib.load(f)
+    with (ROOT / "JiheDrive" / "Info.plist").open("rb") as f:
+        host = plistlib.load(f)
+    for key, value in original.items():
+        if key.startswith("NS") and key.endswith("UsageDescription"):
+            if not isinstance(host.get(key), str) or not host[key].strip():
+                raise ValueError("Missing host privacy usage description: " + key)
+    for key in ("UIBackgroundModes", "UIRequiredDeviceCapabilities",
+                "UISupportedInterfaceOrientations"):
+        missing = set(original.get(key, [])) - set(host.get(key, []))
+        if missing:
+            raise ValueError("Missing host " + key + ": " + ", ".join(sorted(missing)))
+    print("Original iOS privacy descriptions, background modes, capabilities and orientations covered by host.")
+
+def stage_runtime(upstream, destination):
+    upstream = Path(upstream).resolve()
+    destination = Path(destination).resolve()
+    if destination.exists() or upstream == destination or upstream in destination.parents:
+        raise ValueError("Use a separate new disposable destination")
+    def git(*args):
+        return subprocess.check_output(["git", "-C", str(upstream), *args], text=True).strip()
+    if git("rev-parse", "HEAD") != LOCK["commit"] or git("status", "--porcelain", "--untracked-files=all"):
+        raise ValueError("Full runtime requires a pristine pinned checkout")
+    verify_host_capabilities(upstream)
+    verify_upstream_resources(upstream)
+    actual = {p.name for p in (upstream / "iOSApp").glob("*.swift")}
+    if actual != set(LOCK["files"]) | {LOCK["excluded_entry"]}:
+        raise ValueError("Runtime file closure changed")
+    for name, expected in {**LOCK["files"], LOCK["excluded_entry"]: LOCK["excluded_entry_blob"]}.items():
+        if git_blob((upstream / "iOSApp" / name).read_bytes()) != expected:
+            raise ValueError("Runtime source blob mismatch: " + name)
+    sources = destination / "Sources" / "AxilaneInstrumentRuntime"
+    sources.mkdir(parents=True)
+    for name in LOCK["license_files"]:
+        shutil.copyfile(upstream / name, destination / name)
+    for name in LOCK["files"]:
+        data = (upstream / "iOSApp" / name).read_bytes()
+        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift", "KeychainCredentialStore.swift", "ThemeGalleryView.swift"):
+            body = data.decode("utf-8")
+            body = {"ContentView.swift": adapt_content, "DashboardController.swift": adapt_controller,
+                    "CoreBluetoothTransport.swift": adapt_ble,
+                    "KeychainCredentialStore.swift": adapt_credentials, "ThemeGalleryView.swift": adapt_gallery}[name](body)
+            data = ("// Modified 2026-12-07 for unofficial Axilane integration.\n" + body).encode("utf-8")
+        (sources / name).write_bytes(data)
+    (sources / "AxilaneInstrumentRoot.swift").write_text("""// Axilane integration adapter, 2026-12-07.
+#if os(iOS)
+import SwiftUI
+public struct AxilaneInstrumentRoot: View {
+    private let onCarPlay: () -> Void
+    private let hostBattery: AxilaneHostBatteryFeed
+    private let hostProjection: AxilaneProjectionHooks
+    private let hostBLE: AxilaneBLEHooks
+    private let hostSessionActive: () -> Bool
+    private let hostVisible: Bool
+    public init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, hostSessionActive: @escaping () -> Bool, hostVisible: Bool, onCarPlay: @escaping () -> Void) {
+        self.hostBattery = hostBattery
+        self.hostProjection = hostProjection
+        self.hostBLE = hostBLE
+        self.hostSessionActive = hostSessionActive
+        self.hostVisible = hostVisible
+        self.onCarPlay = onCarPlay
+    }
+    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE, hostSessionActive: hostSessionActive, hostVisible: hostVisible) }
+}
+#endif
+""", encoding="utf-8")
+    shutil.copyfile(HERE / "AxilaneHostBatteryFeed.swift", sources / "AxilaneHostBatteryFeed.swift")
+    shutil.copyfile(HERE / "AxilaneProjectionHooks.swift", sources / "AxilaneProjectionHooks.swift")
+    shutil.copyfile(HERE / "AxilaneBLEHooks.swift", sources / "AxilaneBLEHooks.swift")
+    (destination / "Package.swift").write_text("""// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(
+    name: "AxilaneInstrumentRuntime",
+    platforms: [.iOS(.v17)],
+    products: [.library(name: "AxilaneInstrumentRuntime", targets: ["AxilaneInstrumentRuntime"])],
+    dependencies: [.package(name: "NinebotDash", path: """ + json.dumps(str(upstream)) + """)],
+    targets: [.target(name: "AxilaneInstrumentRuntime",
+        dependencies: [.product(name: "NinebotDashCore", package: "NinebotDash")],
+        swiftSettings: [.swiftLanguageMode(.v5)])]
+)
+""", encoding="utf-8")
+    print("Staged all", len(LOCK["files"]), "original runtime files, with host/UI and update adaptations only.")
+    return destination
+
+def verify_source_only(upstream, acknowledged):
+    """Validate pinned source closure and all iOS host patches without Xcode.
+    Never mutate the supplied checkout. This is not a Swift compile or a
+    transport-overlay/core build check.
+    """
+    if not acknowledged:
+        raise ValueError("Explicit private evaluation acknowledgment required")
+    upstream = Path(upstream).resolve()
+    if upstream == ROOT or ROOT in upstream.parents:
+        raise ValueError("Separate upstream checkout required")
+    with tempfile.TemporaryDirectory(prefix="axilane-source-preflight-") as directory:
+        stage = stage_runtime(upstream, Path(directory) / "Runtime")
+        sources = stage / "Sources" / "AxilaneInstrumentRuntime"
+        generated = {p.name for p in sources.glob("*.swift")}
+        expected = set(LOCK["files"]) | {"AxilaneInstrumentRoot.swift",
+            "AxilaneHostBatteryFeed.swift", "AxilaneProjectionHooks.swift", "AxilaneBLEHooks.swift"}
+        if generated != expected:
+            raise ValueError("Generated runtime source closure mismatch")
+        for name in LOCK["license_files"]:
+            if not (stage / name).is_file():
+                raise ValueError("Missing upstream notice: " + name)
+    print("Pinned runtime source generation and closure verified; no Xcode, core overlay or iOS compilation performed.")
+
+def generate(upstream, acknowledged):
+    if not acknowledged:
+        raise ValueError("Explicit private evaluation acknowledgment required")
+    upstream = Path(upstream).resolve()
+    if upstream == ROOT or ROOT in upstream.parents:
+        raise ValueError("Separate upstream checkout required")
+    stage = Path(tempfile.mkdtemp(prefix="axilane-full-runtime-", dir=upstream.parent)) / "Runtime"
+    stage_runtime(upstream, stage)
+    # Apply the already reviewed local worker/queue drain overlay on the
+    # disposable core checkout, then add the full-runtime all-transport barrier.
+    apply_transport_overlay(upstream, True)
+    streamer_path = upstream / "Sources/NinebotDashCore/NinebotStreamer.swift"
+    streamer_source = streamer_path.read_text(encoding="utf-8")
+    streamer_source = replace_once(streamer_source,
+        "    /// Submits a rendered BGRA pixel buffer using a latest-frame-wins policy.",
+        """    /// Host lease barrier. The MainActor controller must not restart until
+    /// completion. Wait for both local transport queues, including PXC workers
+    /// left by an earlier model switch. Not a remote or BLE exit acknowledgement.
+    public func axilaneStopAllAndDrain(completion: @escaping () -> Void) {
+        stop()
+        let drains = DispatchGroup()
+        drains.enter()
+        queue.async { [self] in
+            _ = self.stats
+            drains.leave()
+        }
+        drains.enter()
+        zeehoStreamer.axilaneStopAndDrain {
+            drains.leave()
+        }
+        drains.notify(queue: .global(qos: .userInitiated), execute: completion)
+    }
+
+    /// Submits a rendered BGRA pixel buffer using a latest-frame-wins policy.""")
+    streamer_path.write_text(streamer_source, encoding="utf-8")
+    spec = (ROOT / "project.yml").read_text()
+    anchor = "targets:\n  Axilane:"
+    dep = "    dependencies:\n      - target: AxilaneWidget"
+    if "\npackages:" in spec:
+        raise ValueError("Review base package configuration")
+    spec = replace_once(spec, anchor, "packages:\n  NinebotDash:\n    path: " + json.dumps(str(upstream)) +
+        "\n  AxilaneInstrumentRuntime:\n    path: " + json.dumps(str(stage)) + "\n\n" + anchor)
+    spec = replace_once(spec, dep, "    dependencies:\n      - package: AxilaneInstrumentRuntime\n        product: AxilaneInstrumentRuntime\n      - package: NinebotDash\n        product: NinebotDashCore\n      - target: AxilaneWidget")
+    setting = "        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane\n"
+    spec = replace_once(spec, setting, setting + '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) AXILANE_FULL_RUNTIME"\n')
+    with tempfile.NamedTemporaryFile(mode="w", suffix=".yml", prefix=".axilane-full-", dir=ROOT) as f:
+        f.write(spec)
+        f.flush()
+        subprocess.run(["xcodegen", "generate", "--spec", f.name], cwd=ROOT, check=True)
+    print("Full runtime mounted in the generated private-evaluation build; no signing or distribution.")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--upstream", type=Path)
+    source.add_argument("--verify-built-app", type=Path, help="Check original resources inside the built simulator app")
+    parser.add_argument("--acknowledge-private-evaluation", action="store_true")
+    parser.add_argument("--verify-source-only", action="store_true", help="Check pinned source generation without Xcode or checkout mutation")
+    args = parser.parse_args()
+    if args.verify_built_app:
+        if args.verify_source_only:
+            parser.error("--verify-source-only requires --upstream")
+        verify_built_resources(args.verify_built_app, args.acknowledge_private_evaluation)
+    elif args.verify_source_only:
+        verify_source_only(args.upstream, args.acknowledge_private_evaluation)
+    else:
+        generate(args.upstream, args.acknowledge_private_evaluation)

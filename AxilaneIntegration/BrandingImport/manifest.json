@@ -1,0 +1,32 @@
+{
+  "source_repository": "oooooohmygad/Axilane",
+  "source_commit": "1dbabcf8fc7b00006e3812f904e8d24682c05ab6",
+  "activation": "staged only; not in app target; old release URL not adopted",
+  "files": [
+    {
+      "source": "Axilane/Branding/AxilaneBrand.swift",
+      "destination": "AxilaneIntegration/BrandingImport/Axilane/Branding/AxilaneBrand.swift",
+      "git_blob_sha": "b01241b96259998a2c11256c88158fea526ac455"
+    },
+    {
+      "source": "Axilane/Branding/StartupAnimation.swift",
+      "destination": "AxilaneIntegration/BrandingImport/Axilane/Branding/StartupAnimation.swift",
+      "git_blob_sha": "cfa60e20e9c4ef0ee281275cae49e1a18023b9f2"
+    },
+    {
+      "source": "Axilane/Branding/design-tokens.json",
+      "destination": "AxilaneIntegration/BrandingImport/Axilane/Branding/design-tokens.json",
+      "git_blob_sha": "dcf342251661dc7c48c2fe698ebe383b23c006c2"
+    },
+    {
+      "source": "Axilane/Branding/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "destination": "AxilaneIntegration/BrandingImport/Axilane/Branding/Assets.xcassets/AppIcon.appiconset/AppIcon.png",
+      "git_blob_sha": "3ca2e38f79fc379b42d521c77d876e8a96370cd9"
+    },
+    {
+      "source": "Branding/Axilane.svg",
+      "destination": "AxilaneIntegration/BrandingImport/Branding/Axilane.svg",
+      "git_blob_sha": "3887167c8947e7bc79fa7793b443d02460a7e952"
+    }
+  ]
+}

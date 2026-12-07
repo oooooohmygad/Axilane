@@ -1,0 +1,45 @@
+# Maintenance foundation (Phase 1.2)
+Run from repository root with Python 3.11+ and Git:
+```sh
+python3 -m unittest discover -s Sync -p 'test_*.py'
+python3 Sync/maintenance.py check_upstream ninebot
+python3 Sync/maintenance.py check_upstream jihe
+python3 Sync/maintenance.py list_reports ninebot
+python3 Sync/maintenance.py get_report REPORT_ID
+python3 Sync/maintenance.py list_candidates REPORT_ID
+python3 Sync/maintenance.py plan_integration REPORT_ID CANDIDATE_ID
+```
+Default SQLite file: ~/.axilane/observations.sqlite3. Back up using SQLite's backup API. Keep it private, outside the checkout. A local DB persists across CLI invocations, but Actions runners are ephemeral; their current JSON artifacts expire after 30 days. Remote-to-local artifact import, durable remote ledger, decision history and feature supersession are not implemented. IDs identify exact report contents and grouped change candidates, not verified features or permissions. A digest detects corruption, not adversarial modification of the whole database. The service must own the DB and access permissions.
+```sh
+python3 Sync/protection.py --repo . --baseline REVIEWED_FULL_COMMIT --candidate CANDIDATE_FULL_COMMIT
+```
+Run protection from independently trusted code, with a reviewed baseline SHA provided by the orchestrator, never by an untrusted candidate or model. It reads Git objects and baseline rules, detects protected path adds/deletes/content/mode changes, does not approve exceptions, and does not validate runtime behavior. It is not yet an enforced merge gate. Changes to policy require separate review before pinning a new baseline.
+MCP adapter: exposes only the five read-only/observation operations declared in mcp-tools.json. The JSON contract is transport-neutral; an MCP server must wrap non-object outputs in an object for structuredContent and validate requests. No raw shell, arbitrary URL, source write, approval, merge, credential or publish operations. The local stdio adapter is implemented. It has no remote HTTP listener and must be installed by the trusted local operator.
+
+## Local MCP setup (v0.2.0)
+From a reviewed private checkout:
+```sh
+python3 -m venv .venv
+.venv/bin/python -m pip install -r Sync/requirements-mcp.txt
+.venv/bin/python Sync/mcp_wire_test.py
+```
+For any stdio-compatible MCP host, configure command as the absolute path to .venv/bin/python and args as the absolute path to Sync/mcp_server.py. Optional host env AXILANE_LEDGER_PATH selects the private SQLite location. Only an operator with authorized upstream access may configure JIHE_UPSTREAM_READ_TOKEN; never place tokens in prompts, tracked config or logs. No automatic activation in a client's settings.
+The SDK and jsonschema direct dependency versions are pinned; transitive dependency locking/audit is still required before production. The protocol CI runs without repository secrets and uses fixture data. Public releases and actual remote observations are not exercised by this wire test.
+
+## Phase 1.4 additions
+Local operator preference history:
+```sh
+python3 Sync/decisions.py record REPORT_ID CANDIDATE_ID deferred --reason "Review after device tests"
+python3 Sync/decisions.py history REPORT_ID CANDIDATE_ID
+```
+These are preferences, not signed approvals. They remain outside MCP write tools and never permit code integration. History is scoped to exact report/candidate; cross-head feature reconciliation is not implemented.
+The trusted upstream protection workflow is defined for integration/* PRs after the reviewed base contains it. It checks out only base code, fetches candidate Git objects without executing them, and verifies the exact observed SHA. No branch ruleset or required status is configured by this change; do not treat it as enforced yet. Do not use it for general bootstrap PRs that intentionally alter protected paths.
+Long-term cloud report persistence and artifact ingestion remain pending. Local SQLite history is independent of the current 30-day Actions artifacts.
+
+## jihe-drive-ios synchronization paused by owner
+The private source is not currently authorized. The source configuration has sync_enabled=false; both source and release observations return paused without network requests or reading JIHE_UPSTREAM_READ_TOKEN. Existing history stays readable, but new integration plans from that source are blocked. The jihe workflow has no schedule and runs local policy/tests only. NinebotDash remains enabled at its existing six-hour schedule (scheduled execution needs the workflow on the default branch). When the owner obtains authorization, explicitly verify read-only source access and pin an approved source baseline, then enable jihe in the configuration, restore the saved cron and the reviewed discovery workflow, and update pause-specific tests. Do not infer access from release metadata, automatically resume or acquire credentials from unofficial sources. No automatic merge or release.
+
+Resume workflow preserved verbatim as an inactive template at Sync/templates/jihe-sync-resume.yml. It must be reviewed before restoration; it is not an active Actions workflow. Identity scan reports all matching source paths without printing their contents.
+
+## Repository cutover
+The private product repository is now oooooohmygad/Axilane. All MCP integration targets and future code changes must be in that repository. `base.repo` remains original source provenance, not a write destination; `identity.project_repository` identifies the product target. Preserve `jihe-baseline` as an immutable reference, use `axilane/bootstrap` for integration, and leave main unchanged until validation and reviewed promotion. Both upstream identifiers and the jihe pause remain unchanged. No GitHub Secrets migrate with a Git push. Scheduled workflows remain inactive until their reviewed definitions reach the default branch. Release and update endpoints stay disabled.

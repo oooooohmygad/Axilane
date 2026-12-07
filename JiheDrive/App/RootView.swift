@@ -1,0 +1,101 @@
+import SwiftUI
+import UIKit
+
+struct RootView: View {
+    @StateObject private var model = AppModel()
+    @StateObject private var themeStore = ThemeStore()
+    @StateObject private var wallpaperStore = WallpaperStore()
+    @StateObject private var videoStore = VideoBackdropStore()
+    @StateObject private var appearance = AppearanceStore()
+    @StateObject private var messages = MessageStore()
+    @StateObject private var seatLinkage = SeatLinkageStore()
+    @StateObject private var updater = AppUpdateService.shared
+    @Environment(\.scenePhase) private var scenePhase
+
+    var body: some View {
+        ZStack {
+            Theme.groupedBackground.ignoresSafeArea()
+
+            if model.isLoggedIn {
+                MainTabView()
+                    .transition(.opacity)
+            } else {
+                LoginView()
+                    .ignoresSafeArea(.keyboard)
+                    .transition(.opacity)
+            }
+        }
+        .environmentObject(model)
+        .environmentObject(themeStore)
+        .environmentObject(wallpaperStore)
+        .environmentObject(videoStore)
+        .environmentObject(appearance)
+        .environmentObject(messages)
+        .environmentObject(seatLinkage)
+        .environmentObject(updater)
+        // 在线更新：自动检查发现新版时全局弹出更新页（24h 一次，可忽略/稍后）
+        .sheet(isPresented: $updater.offerSheet) {
+            UpdateSheet(automatic: true)
+                .environmentObject(updater)
+        }
+        .preferredColorScheme(appearance.mode == .system ? nil : appearance.resolvedScheme)
+        .tint(Theme.brand)
+        .animation(Motion.spring, value: model.isLoggedIn)
+        .animation(nil, value: appearance.resolvedScheme)
+        .task {
+            await model.bootstrap()
+            if let video = themeStore.resolvedVideoURL(local: videoStore.url) {
+                _ = await ResourceCache.file(for: video, folder: "videos")
+            }
+            _ = await ResourceCache.image(for: themeStore.current.posterURL)
+            _ = await ResourceCache.image(for: model.selectedVehicle?.imageURL)
+        }
+        .onAppear {
+            appearance.applyToWindows(setStyle: true)
+            KeyboardAvoidance.setKeyboardRegion(!model.isLoggedIn)
+        }
+        .onChange(of: model.isLoggedIn) { _, loggedIn in
+            KeyboardAvoidance.setKeyboardRegion(!loggedIn)
+            #if AXILANE_FULL_RUNTIME
+            if !loggedIn {
+                AppDelegate.setInstrumentRotationAllowed(false)
+                NotificationCenter.default.post(name: Notification.Name("Axilane.host.didLogout"), object: nil)
+            }
+            #endif
+        }
+        .task(id: model.isLoggedIn) {
+            guard model.isLoggedIn else { return }
+            LocationPermissionRequester.shared.request()
+            await messages.requestPermission()
+            await messages.refresh()
+            // 登录后延迟 5 秒做一次在线更新检查（节奏受 24h 策略约束）
+            try? await Task.sleep(nanoseconds: 5_000_000_000)
+            if !Task.isCancelled { await updater.autoCheckIfNeeded() }
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
+                guard !Task.isCancelled else { break }
+                await messages.refresh()
+            }
+        }
+        .onChange(of: appearance.mode) { _, _ in
+            var transaction = Transaction()
+            transaction.disablesAnimations = true
+            withTransaction(transaction) {
+                appearance.refreshResolved()
+            }
+        }
+        .onChange(of: scenePhase) { _, phase in
+            if phase == .active {
+                appearance.applyToWindows(setStyle: false)
+                guard model.isLoggedIn else { return }
+                // 回前台时若车辆列表还没拉到（网络权限/断网期间启动失败）就补拉，
+                // 避免首页一直空着只能退出重登
+                if model.vehicles.isEmpty {
+                    Task { await model.bootstrap() }
+                }
+                Task { await messages.refresh() }
+            }
+        }
+        .animation(nil, value: scenePhase)
+    }
+}
