@@ -217,7 +217,7 @@ struct LampDetailView: View {
         AppleCard(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
-                    Image(systemName: "lightbulb.2.fill")
+                    Image(systemName: DeviceKind.lamp.icon)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.brand)
                     Text("多灯同步")

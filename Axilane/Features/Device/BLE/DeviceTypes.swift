@@ -78,13 +78,16 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Controller is owned by the native instrument runtime, not a host DeviceKind.
+    static let controllerIcon = "memorychip"
+
     var icon: String {
         switch self {
         case .bms: return "battery.100.bolt"
-        case .shilanLight: return "headlight.high.beam"
+        case .shilanLight: return "headlight.low.beam"
         case .charger: return "powerplug"
         case .dianjingMeter: return "speedometer"
-        case .lamp: return "sun.max"
+        case .lamp: return "headlight.daytime"
         case .dashcam: return "videocam"
         case .meterZX, .meterBlueBabe, .meterDL: return "gauge.with.dots.needle.50percent"
         }

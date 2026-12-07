@@ -403,7 +403,7 @@ struct DeviceScanSheet: View {
         if onOpenController != nil, allowedKinds == nil {
             Button(action: handoffController) {
                 HStack(spacing: 12) {
-                    Image(systemName: "cpu")
+                    Image(systemName: DeviceKind.controllerIcon)
                         .font(.system(size: 19, weight: .semibold))
                         .frame(width: 42, height: 42)
                         .background(BentoAccent.lavender.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius))
@@ -483,7 +483,7 @@ struct DeviceScanSheet: View {
                 if onOpenController != nil {
                     Button(action: handoffController) {
                         HStack(spacing: 5) {
-                            Image(systemName: "cpu").font(.system(size: 11, weight: .semibold))
+                            Image(systemName: DeviceKind.controllerIcon).font(.system(size: 11, weight: .semibold))
                             Text("控制器").font(.system(size: 13))
                         }
                         .foregroundStyle(Theme.label)

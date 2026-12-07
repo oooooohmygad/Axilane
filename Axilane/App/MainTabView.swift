@@ -31,7 +31,7 @@ enum MainTab: String, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .vehicle: return "car.side"
-        case .device: return "cpu"
+        case .device: return "square.grid.2x2"
         case .mirror: return "gauge.with.dots.needle.50percent"
         case .settings: return "person.crop.circle"
         }
@@ -40,7 +40,7 @@ enum MainTab: String, CaseIterable, Identifiable {
     var selectedIcon: String {
         switch self {
         case .vehicle: return "car.side.fill"
-        case .device: return "cpu.fill"
+        case .device: return "square.grid.2x2.fill"
         case .mirror: return "gauge.with.dots.needle.50percent"
         case .settings: return "person.crop.circle.fill"
         }

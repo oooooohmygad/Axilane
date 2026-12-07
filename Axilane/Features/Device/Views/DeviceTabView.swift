@@ -495,7 +495,7 @@ struct DeviceTabView: View {
             }) {
                 VStack(spacing: 12) {
                     HStack(spacing: 12) {
-                        Image(systemName: "cpu")
+                        Image(systemName: DeviceKind.controllerIcon)
                             .font(.system(size: 20, weight: .semibold))
                             .foregroundStyle(BentoTokens.coloredInk)
                             .frame(width: 46, height: 46)
