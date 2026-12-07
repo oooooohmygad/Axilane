@@ -68,6 +68,8 @@ require(secrets["repository"] == cfg["identity"]["project_repository"], "secret 
 require(secrets["ios_mfi"] == ["AXILANE_MFI_CERTIFICATE_P7B_B64","AXILANE_MFI_LEAF_CER_B64","AXILANE_MFI_PRIVATE_X963_B64"], "MFi secret names")
 require(secrets["android_signing"] == ["AXILANE_ANDROID_KEYSTORE_B64","AXILANE_ANDROID_KEY_PASSWORD","AXILANE_ANDROID_STORE_PASSWORD"], "Android secret names")
 secret_preflight = read(".github/workflows/axilane-mfi-secret-preflight.yml")
+require("needs: policy" in secret_preflight and "No MFi secrets accessed. Validation blocked, not passed." in secret_preflight, "explicit MFi policy failure")
+require("refs/heads/axilane/bootstrap" not in secret_preflight and "github.ref == 'refs/heads/main'" in secret_preflight, "trusted main MFi scope")
 for name in secrets["ios_mfi"]:
     require("secrets." + name in secret_preflight, "MFi preflight binding " + name)
 for name in secrets["android_signing"]:

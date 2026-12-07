@@ -40,7 +40,7 @@ jobs:
           python3 AxilaneIntegration/verify_product_identity.py
           bash AxilaneIntegration/run_portable_contracts.sh
       - name: Compile original MFi self-test
-        if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true'
+        if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && github.ref == 'refs/heads/main'
         shell: bash
         run: |
           set -eu
@@ -50,7 +50,7 @@ jobs:
             AxilaneIntegration/MFiIdentityPreflight.swift \
             -o "$RUNNER_TEMP/axilane-mfi-preflight"
       - name: MFi credential pairing self-test (restricted validation only)
-        if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true'
+        if: github.event.repository.private == true && vars.AXILANE_MFI_REMEDIATED == 'true' && github.ref == 'refs/heads/main'
         shell: bash
         env:
           AXILANE_MFI_CERTIFICATE_P7B_B64: ${{ secrets.AXILANE_MFI_CERTIFICATE_P7B_B64 }}
