@@ -365,6 +365,13 @@ struct DeviceTabView: View {
             if let connectedKind {
                 path.append(connectedKind)
             } else {
+                #if AXILANE_FULL_RUNTIME
+                if let session = instrumentRuntime.session,
+                   session.nativeBatteryActive, session.nativeBatteryIsMeter {
+                    showInstrumentBatterySettings = true
+                    return
+                }
+                #endif
                 requestScan(filter: nil, autoConnectName: remembered, meterGroupOnly: true)
             }
         }) {
@@ -529,6 +536,13 @@ struct DeviceTabView: View {
             if connected {
                 path.append(kind)
             } else {
+                #if AXILANE_FULL_RUNTIME
+                if kind == .bms, let session = instrumentRuntime.session,
+                   session.nativeBatteryActive, !session.nativeBatteryIsMeter {
+                    showInstrumentBatterySettings = true
+                    return
+                }
+                #endif
                 // 有记忆名称就带进扫描页，扫到同名设备直接连（点睛/灯具默认不自动回连，靠这里手动触发）
                 requestScan(filter: kind, autoConnectName: rememberedName)
             }
