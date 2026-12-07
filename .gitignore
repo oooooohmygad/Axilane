@@ -1,0 +1,34 @@
+build/
+DerivedData/
+Pods/
+Payload/
+*.ipa
+*.xcworkspace
+*.xcodeproj
+.DS_Store
+xcuserdata/
+.workbuddy/
+
+# 本地产物（不进仓库）
+tools/gh/
+dist/
+dist_buildlog*/
+analysis/
+ipa_analysis/
+demo_seat/
+_carwithin102/
+
+# 大体积素材 / 小程序解包（不进仓库）
+*.glb
+wx*/
+ZLink*/
+
+# Local build output
+/build/
+/build-local.log
+/Payload/
+/Axilane-unsigned.ipa
+/Axilane.xcodeproj/
+
+# Private accessory credentials: never commit, including in public history.
+/JiheDrive/Resources/Identity/

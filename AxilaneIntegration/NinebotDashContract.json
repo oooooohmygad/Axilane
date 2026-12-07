@@ -1,0 +1,548 @@
+{
+  "schema_version": "1.0.0",
+  "source": {
+    "repository": "zyfzsi/NinebotDash",
+    "commit": "b0044cc011259a944f7d490f93c77542aedfb5b4",
+    "package": "NinebotDashCore",
+    "license": "GPL-3.0-only plus NOTICE section 7 terms"
+  },
+  "status": "full_runtime_host_identity_lifecycle_and_source_preflight_written_ci_blocked",
+  "release_gate": {
+    "base_permission": "unverified",
+    "combined_distribution": "blocked_pending_review",
+    "third_party_theme_assets": "review_individually"
+  },
+  "interfaces": {
+    "renderer": {
+      "path": "Sources/NinebotDashCore/DashboardRenderer.swift",
+      "blob": "bd17075de633c67b40773e33a2cc5d1ecb0546e9",
+      "method": "renderPixelBuffer",
+      "inputs": [
+        "TelemetrySnapshot",
+        "DashboardTheme",
+        "DashScreenProfile"
+      ],
+      "output": "CVPixelBuffer?"
+    },
+    "screen_negotiation": {
+      "path": "Sources/NinebotDashCore/ZeehoPXCProtocol.swift",
+      "blob": "e70918a7b23e50387ec15d5b7ed83529393e1fc3",
+      "method": "ZeehoFrameSize.negotiateSixTwoInch",
+      "verified_source_cases": [
+        "1024x480"
+      ],
+      "note": "Only the five upstream registered models are supported in Axilane's current model catalog. Other PXC-reported dimensions are protocol data, not evidence of a new hardware model; do not promote to model entries without explicit verification. Preserve upstream negotiation behavior."
+    },
+    "streamer": {
+      "path": "Sources/NinebotDashCore/ZeehoPXCStreamer.swift",
+      "blob": "cea6731962ca46584b22b724c9998c1a3551c601",
+      "method": "submitFrame"
+    },
+    "theme_compatibility": {
+      "path": "Sources/NinebotDashCore/TelemetryModels.swift",
+      "blob": "491288e1c7f1ba7fcea77e8ca8c15fac8c931811",
+      "method": "ThemeCompatibility.supports(model:)"
+    },
+    "speed_fusion": {
+      "path": "Sources/NinebotDashCore/SpeedFusionEngine.swift",
+      "blob": "f0aa5a4e5cadc7d1017407a20cbda27dd8e2c94e",
+      "methods": [
+        "ingestGPSSpeed",
+        "ingestHorizontalWorldAccel",
+        "reset"
+      ]
+    },
+    "nitro": {
+      "path": "Sources/NinebotDashCore/NitroBoostEngine.swift",
+      "blob": "81f5a2faea9ec026565eab035913d5b705b0ffc0",
+      "method": "step"
+    },
+    "amap_client": {
+      "path": "Sources/NinebotDashCore/Navigation/AmapWebServiceClient.swift",
+      "blob": "d17e9da1db99c3584059d485bad02827aab08811",
+      "methods": [
+        "validateKey",
+        "searchPlaceText",
+        "planRouteOptions"
+      ]
+    },
+    "navigation_engine": {
+      "path": "Sources/NinebotDashCore/Navigation/CyclingNavigationEngine.swift",
+      "blob": "9ecc7abbb8c606247f3815a6e9e8413df8214485",
+      "methods": [
+        "startRoute",
+        "update",
+        "stopNavigation"
+      ]
+    },
+    "suniu_driver": {
+      "path": "Sources/NinebotDashCore/Controllers/SuniuControllerDriver.swift",
+      "blob": "66c59a632a9e088d0eeb9561f13443f01eac6058",
+      "methods": [
+        "initialReadOnlyFrames",
+        "nextReadOnlyFrames",
+        "ingestNotification"
+      ]
+    }
+  },
+  "local": {
+    "telemetry": "conditional foreground GPS and real battery snapshot adapter; GPS max age 3s, battery 8s; no valid GPS means no live frame; power/IMU/trip not integrated",
+    "projection_lease": "CarPlay local cleanup gate; optional single-use native transport adapter acquires same lease and releases after local queue/worker drain; no UI start yet",
+    "native_theme": "conditional shared theme store and live GPS/battery preview; default app unlinked; three renderable themes",
+    "resolution": "conditional native adapter renders to reported PXC size using existing model identity; no new model catalog entries"
+  },
+  "preview": {
+    "mode": "private_evaluation_only",
+    "enabled_by_default": false,
+    "source_checkout": "external pinned clean checkout",
+    "allowed_theme_ids": [
+      "cyber",
+      "daylight",
+      "track"
+    ],
+    "release_allowed": false,
+    "model_catalog": [
+      {
+        "id": "4.3inch",
+        "name": "九号 4.3 寸",
+        "width": 480,
+        "height": 272
+      },
+      {
+        "id": "5inch",
+        "name": "九号 5 寸",
+        "width": 848,
+        "height": 480
+      },
+      {
+        "id": "7inch",
+        "name": "九号 7 寸",
+        "width": 1024,
+        "height": 600
+      },
+      {
+        "id": "zeeho6.2inch",
+        "name": "极核 6.2 寸",
+        "width": 1024,
+        "height": 480
+      },
+      {
+        "id": "zeehoae3",
+        "name": "极核 AE3 5 寸",
+        "width": 1600,
+        "height": 770
+      }
+    ],
+    "render_test_cases": 15,
+    "catalog": "DashboardTheme.allCases; no hardcoded metadata list",
+    "theme_state": "selected applied theme shared by instrument and gallery; inspected theme independent",
+    "favorites": "ThemeFavorites upstream encode/decode; Axilane local preferences",
+    "validation": "prior reference policy CI passed; latest figure 9–13 and base Bento visual pass pending compile and rendered screenshot comparison",
+    "live_mode": {
+      "explicit_opt_in": true,
+      "foreground_only": true,
+      "location_upload": false,
+      "gps_max_age_seconds": 3,
+      "gps_horizontal_accuracy_max_m": 50,
+      "gps_speed_accuracy_max_mps": 3,
+      "battery_max_age_seconds": 8,
+      "no_valid_speed": "withhold_live_frame",
+      "power": "not_mapped_pending_sign_validation",
+      "imu": "optional 50Hz target polling of CoreMotion, upstream fusion engine, fresh GPS mandatory; fallback raw GPS on stale motion",
+      "trip": "not_integrated",
+      "casting": "DEBUG-only explicit stationary evaluation; no product or road activation"
+    },
+    "thumbnails": {
+      "source": "native renderer",
+      "cache": "bounded in-memory LRU 20 entries",
+      "max_width": 360,
+      "scope": "three renderable themes",
+      "tests": [
+        "native aspect ratio",
+        "cache reuse",
+        "capacity 20",
+        "unreviewed theme rejection",
+        "invalid scale rejection"
+      ]
+    },
+    "fullscreen": "conditional simulated full-screen preview; no transport",
+    "settings": {
+      "source": "iOSApp/ContentView.swift at pinned upstream commit",
+      "active": [
+        "model",
+        "keepout_guides",
+        "maxScaleKmh",
+        "imuFusion",
+        "gpsLagCompensation"
+      ],
+      "saved_only": [
+        "targetIP",
+        "targetFps"
+      ],
+      "pending": [
+        "amapNavigation",
+        "ninebotBLE",
+        "bikeLaunchAutomation",
+        "externalController",
+        "keepAlive",
+        "powerSaving",
+        "autoConnectAndCast",
+        "antiPreempt",
+        "preferBLETelemetry",
+        "weatherAlert",
+        "nitroEnabled",
+        "nitroColor",
+        "nitroTrigger",
+        "nitroStrobeDelay",
+        "nitroCooldown",
+        "nitroSensitivity",
+        "httpPreview",
+        "httpPort",
+        "productUpdate",
+        "whatsNew",
+        "welcomeNotice",
+        "localIP"
+      ],
+      "battery": "existing live readout; full settings pending",
+      "model_count": 5,
+      "bench_only": [
+        "targetIP",
+        "targetFps",
+        "fiveInchPowerSaving"
+      ],
+      "simulated_preview_only": [
+        "nitroEnabled",
+        "nitroColor",
+        "nitroTrigger",
+        "nitroStrobeDelay",
+        "nitroCooldown",
+        "nitroSensitivity"
+      ],
+      "panel_appearance": "global Color Bento appearance; no separate extra settings section"
+    },
+    "projection": {
+      "native_start_enabled": false,
+      "configuration": "validated model-specific IPv4/automatic address and requested/effective FPS",
+      "transport": "NinebotStreamer routes all five models including ZEEHO to ZeehoPXCStreamer",
+      "stop_gate": "upstream stop() is not a universal transport-quiescence acknowledgement; need generation-bound completion before native activation",
+      "carplay_cleanup": "local receiver queue cleanup only, not hardware disconnect acknowledgement",
+      "hardware_verified": false,
+      "adapter": "NativeProjectionTransport in DEBUG private evaluation, bottom projection action only",
+      "overlay": {
+        "source_files": [
+          "NinebotStreamer.swift",
+          "ZeehoPXCStreamer.swift"
+        ],
+        "pin": "b0044cc011259a944f7d490f93c77542aedfb5b4",
+        "scope": "disposable external checkout, exact blob checks; preserves upstream protocol and legal files",
+        "stop": "local queue drain and PXC worker group completion; no remote acknowledgement",
+        "negotiated_size": "runtime profile only; not new model"
+      },
+      "validation": "fixture tests and combined iOS compile pending for this change",
+      "debug_bench_ui": "DEBUG-only stationary evaluation integrated into original tools simulation switch, hero status and bottom projection action; no separate bench card; no riding or release activation",
+      "frame_schedule": "demand-gated, serial render actor; recheck lease, cancellation, mode and data deadline before submit; no catch-up burst",
+      "stop_on": [
+        "tab change",
+        "theme page",
+        "settings",
+        "CarPlay",
+        "inactive scene",
+        "view disappearance",
+        "connection timeout",
+        "transport stopped"
+      ],
+      "power_saving": "upstream five-inch UDP demand gate; next bench start; no BLE reduction",
+      "diagnostics": "local status history 40 entries, stats/frames/fps, negotiated size",
+      "live_stationary": {
+        "gps_max_age_seconds": 3,
+        "battery_max_age_seconds": 8,
+        "wait_timeout_seconds": 30,
+        "stop_above_kmh": 5,
+        "limit_note": "conservative test cutoff, not a certified safety interlock",
+        "no_simulated_fallback": true,
+        "power_and_imu": false,
+        "hardware_verified": false,
+        "imu": "optional, both raw and fused GPS <=5 km/h required"
+      }
+    },
+    "nitro": {
+      "source": "upstream NitroBoostEngine",
+      "scope": "phone simulated preview only",
+      "color_count": 8,
+      "factory": "no factory data; never fabricated",
+      "real_mode": false,
+      "transport": false,
+      "vehicle_control": false
+    },
+    "trip": {
+      "scope": "explicit foreground phone GPS preview only; no simulator or bench accumulation",
+      "method": "raw validated consecutive GPS speed trapezoidal integration, both samples >=1 m/s, interval <=3s; duplicates and out-of-order ignored",
+      "fields": [
+        "distanceKm",
+        "movingSeconds",
+        "maximumKmh",
+        "averageKmh"
+      ],
+      "persistence": "local aggregate only, no coordinates, separate from original vehicle/cloud data",
+      "reset": "existing figure 9 tools row, destructive confirmation",
+      "bench": "read existing aggregate only; no accumulation",
+      "power_peak": "pending verified polarity",
+      "validation": "fixture tests and iOS compilation pending; GPS accuracy unverified"
+    },
+    "navigation": {
+      "scope": "foreground route planning only, reference figures 9 and 11 existing rows",
+      "key": "user-provided Web service key, device-only Keychain; no inherited credentials",
+      "origin": "explicit GPS acquisition, <=35m accuracy, <=30s age, WGS84 to GCJ02",
+      "route_options": 3,
+      "long_distance_driving_fallback": false,
+      "motorcycle": "upstream driving avoidance approximation, disclosed",
+      "live_guidance": "development preview only, not validated road navigation",
+      "hud": "phone-only native supported-theme simple HUD preview, real foreground GPS, no map tiles",
+      "hardware_verified": false,
+      "validation": "offline route matching and renderer fixtures plus combined compile pending",
+      "bench_gate": "dashboard entry disabled while bench is non-idle",
+      "concurrent_requests": "single flight, discard cancelled generation, clear route results on key replacement",
+      "route_handoff": "explicit user selection, memory-only, clear background/end",
+      "reroute": "manual replan; suppress guidance on reroute request or >50m off-route"
+    },
+    "pack_power": {
+      "scope": "battery detail and explicit phone theme preview; not motor output or regen",
+      "source_priority": "existing BMS first, newest fresh meter otherwise; never mix source fields",
+      "convention": "positive discharge, negative charge",
+      "eligible": "explicit state ANT/Yanyang, BlueBabe, online ZX with unambiguous current channels; other protocols unknown",
+      "coherence": "same-frame V/I/P, <=3s, 10–320V, <=1500A, magnitude agreement within max(20W,15%), raw current/power sign agreement",
+      "freshness": "connection generation guards; ZX metadata retains realtime timestamp; clear cached meter snapshots at reconnect",
+      "hardware_verified": false,
+      "controller": "pending shared BLE ownership review, no new connection",
+      "theme": "explicit figure 10 实车功率 mode, GPS required, positive pack discharge or verified idle only; charge excluded, no regen inference, no transport",
+      "validation": "new offline tests and iOS compile pending"
+    },
+    "external_controller": {
+      "scope": "explicit foreground stationary bench connection and diagnostic display",
+      "driver": "pinned SuniuControllerDriver",
+      "outbound": "four exact upstream read-only queries; whole batch rejected on unexpected frame",
+      "freshness": "same realtime frame, <=3s wall/monotonic; non-realtime frames never refresh",
+      "connection": "same DeviceBLEManager CBCentralManager, isolated logical slot, no new DeviceKind, no auto reconnect",
+      "hardware_verified": false,
+      "reason": "shared BLE transport ownership and device matching pending; original speed/light devices unchanged",
+      "match": "name matches upstream Suniu and not lamp catalog; advertised primary FF00 only; FF01 notify, FF02 writeWithoutResponse; no fallback probing",
+      "lifecycle": "12s scan, 10s connect/subscription, stale watchdog, stop on leaving active instrument/CarPlay, retain reservation until disconnect",
+      "power_arbitration": "pending actual polarity and connection validation; raw controller readings shown separately",
+      "projection_gate": "exclusive controllerDiagnostic lease during physical connection, release after terminal callback or powered-off/unauthorized/unsupported; no native or CarPlay casting while diagnostic reserved"
+    }
+  },
+  "design_policy": {
+    "visual_style": {
+      "source": "Color Bento",
+      "scope": "all phone UI",
+      "allowed": [
+        "palette",
+        "typography",
+        "corner radius",
+        "icons",
+        "card and control styling"
+      ],
+      "native_theme_artwork": "preserve original"
+    },
+    "app_structure": {
+      "source": "jihe-drive-ios user reference screenshots",
+      "scope": [
+        "app shell",
+        "bottom navigation",
+        "vehicle",
+        "device",
+        "profile",
+        "original settings",
+        "original CarPlay flow"
+      ],
+      "tabs": [
+        "车辆",
+        "设备",
+        "仪表",
+        "我的"
+      ],
+      "preserve_original_business_logic": true
+    },
+    "dashboard_structure": {
+      "source": "NinebotDash user reference screenshots",
+      "scope": "third tab 仪表 only",
+      "segments": [
+        "仪表",
+        "主题"
+      ],
+      "settings_entry": "top-right gear",
+      "dashboard_order": [
+        "仪表/主题及设置",
+        "原生主题画面及投屏状态",
+        "车辆与导航",
+        "工具",
+        "底部开始/停止投屏"
+      ],
+      "vehicle_navigation_order": [
+        "高德骑行导航",
+        "CarPlay",
+        "外接控制器",
+        "电量与电压"
+      ],
+      "conditional_upstream_rows": "preserve in original section when applicable",
+      "theme_order": [
+        "主题原生预览及画面内左右切换/避让框/全屏",
+        "主题名称/使用状态/收藏/信息/作者/模拟骑行",
+        "实车功率/手机测速/高德导航及仪表型号",
+        "全部/收藏/官方/社区与数量",
+        "风格筛选",
+        "双列原生缩略图",
+        "当前应用状态"
+      ],
+      "settings_order": [
+        "功能",
+        "仪表与投屏",
+        "测速与表盘",
+        "网页预览服务",
+        "关于"
+      ],
+      "carplay": "existing jihe-drive-ios MirrorView under 车辆与导航",
+      "simulation": "toggle in 工具; separate preview toggle in 主题; default off",
+      "prohibited": [
+        "standalone telemetry metric grid",
+        "top-level simulated/live telemetry selector",
+        "standalone bench projection card",
+        "generic gauge replacing native artwork",
+        "unapproved structural redesign"
+      ]
+    },
+    "review": {
+      "reference_precedence": "User's latest 13 reference screenshots in upload order; explicit corrections override earlier interpretations",
+      "screenshot_review_required": true,
+      "compile_is_not_visual_acceptance": true,
+      "reference_map": {
+        "1": "车辆主页",
+        "5": "设备主页",
+        "6": "设备设置",
+        "7": "原有 CarPlay 页面，入口移至图9车辆与导航",
+        "8": "我的",
+        "9": "仪表主页",
+        "10": "主题页面",
+        "2-4": "车辆设置",
+        "11-13": "仪表设置"
+      }
+    }
+  },
+  "base_visual_pass": {
+    "scope": "figures 1–8, original views only",
+    "changes": "accent fills, text contrast, icon badges and radius; original structure and actions retained",
+    "hardware_or_screenshot_verified": false
+  },
+  "full_runtime": {
+    "source_commit": "b0044cc011259a944f7d490f93c77542aedfb5b4",
+    "lock": "AxilaneIntegration/FullRuntimeLock.json",
+    "file_count": 13,
+    "entry": "AxilaneInstrumentRoot",
+    "mode": "actual third tab in generated AXILANE_FULL_RUNTIME private evaluation build; default and old regression lanes unchanged",
+    "strategy": "full upstream runtime preservation rather than per-feature reimplementation",
+    "adaptations": [
+      "exclude original app entry and icon",
+      "Color Bento phone chrome",
+      "CarPlay callback",
+      "remove standalone telemetry panel and separate panel appearance",
+      "independent product update gate"
+    ],
+    "blocked": [
+      "latest compile and runtime activation verification",
+      "physical BLE/projection coexistence",
+      "theme asset rights and visual acceptance",
+      "signed distribution"
+    ],
+    "publication": false,
+    "compile_attempt": {
+      "commit": "991e09e22beee29f9db9d5ce88b53cd6dea3a77b",
+      "run_id": 47693454675,
+      "result": "all seven checks passed before tab activation"
+    },
+    "host_battery": {
+      "status": "joint compilation passed; not mounted or runtime tested",
+      "source": "existing Axilane BMS/meter adapter; no BLE connection created",
+      "freshness": "original observation timestamp, wall/monotonic age <=3s",
+      "fallback": "original native BMS when host sample unavailable, original power fallback setting retained",
+      "peaks": "host peak history not supplied"
+    },
+    "projection": {
+      "status": "host lease wired to original common start/stop, compilation pending",
+      "owner": "ProjectionSessionGate.nativeDashboard",
+      "scope": "manual and automatic native streaming starts; model restarts retain lease",
+      "release": "original stop plus UDP/KCP queue and PXC worker drain; exact lease, no restart while draining",
+      "limitations": "local transport cleanup only, not remote or BLE exit acknowledgment; host lifecycle and BLE ownership remain pending"
+    },
+    "ble_ownership": {
+      "strategy": "retain both original central implementations and reserve UUID before connection; no same-peripheral duplicate ownership; release on terminal callback or terminal adapter state",
+      "limitations": "distinct peripherals may use different centrals; scan coexistence and missing callbacks need physical validation"
+    },
+    "portable_validation": {
+      "source_commit": "5b9e0afee7a4b44cea9b9e949267e8ca50cdf117",
+      "toolchain": "Swift 6.2.1, x86_64 Linux, Swift 5 language mode",
+      "result": "passed: battery selection, signed pack power, projection lease, peripheral ownership",
+      "source_blobs": {
+        "DashboardContractsTests.swift": "a7c0594f4c7661789eb9c81d9d4bc33915d9c41a",
+        "DashboardTelemetry.swift": "68c3db414dfde49caae1bb0999ee6fcee03c7310",
+        "InstrumentPeripheralOwnership.swift": "03810d566f8d7d5108ee04d57af103bfa5eb6f63",
+        "ProjectionSessionGate.swift": "343fdd984093171b5ce4cb8411750371ed75c0e6"
+      },
+      "reproduce": "bash AxilaneIntegration/run_portable_contracts.sh",
+      "scope": "pure Swift only; no Apple frameworks, actual BLE, UI or signing tested"
+    },
+    "ci_blocker": {
+      "source_commit": "5b9e0afee7a4b44cea9b9e949267e8ca50cdf117",
+      "full_runtime_run": 47730570423,
+      "mcp_run": 47730570479,
+      "attempt": 2,
+      "result": "both failed within seconds, no recorded steps; logs unavailable, annotations access blocked",
+      "cause": "unconfirmed; inspect GitHub Actions UI and account billing/runner availability before further build claims"
+    },
+    "lifecycle": "Preserve cached runtime on temporary view disappearance, stop original controller on authenticated host logout; cancel pending navigation candidate/search/key tasks",
+    "source_preflight": {
+      "command": "python3 AxilaneIntegration/prepare_full_runtime.py --upstream /path/to/pristine/NinebotDash --acknowledge-private-evaluation --verify-source-only",
+      "scope": "all pinned iOS file hashes, deterministic host patches, generated Swift closure, LICENSE/NOTICE; no core overlay or Swift compilation",
+      "validation": "preflight implementation committed, full invocation pending; 27 direct literal anchors in previous generator independently matched against pinned source"
+    },
+    "product_identity": "Welcome and shortcut instructions use Axilane; upstream attribution and notices retained; instrument BLE credential service com.hanlin.axilane.instrument.ble",
+    "launch_parity": {
+      "status": "host startup and dedicated shortcut wiring committed; iOS metadata and runtime validation pending",
+      "auto_mount": "authenticated cold launch only if original nd_has_ever_connected_ble and nd_auto_cast_on_dash_wifi preferences are both true; normal first manual entry retained",
+      "shortcut": "dedicated OpenAxilaneIntent adapted from pinned upstream; system Open App → Axilane fallback retained; foreground only, host login and original configured auto-cast gates unchanged",
+      "socket": "SIGPIPE ignored in full-runtime host startup as in original app",
+      "limitations": "no actual iOS shortcut, BLE, projection, or socket regression verified"
+    },
+    "gallery_presentation": {
+      "status": "host full-screen cover and visibility wiring committed; iOS validation pending",
+      "preview": "original ThemeGalleryView zoomOverlay, renderer, selection and gestures retained",
+      "visibility": "original theme preview pauses when host instrument tab is inactive or CarPlay is presented; close zoom when inactive",
+      "orientation": "instrument tab permits original portrait and both landscape orientations, suspended during CarPlay; host portrait restoration on tab exit/logout; existing CarPlay explicit mask retained; iOS rotation validation pending",
+      "projection": "no changes to real casting or controller lifecycle"
+    },
+    "background_parity": {
+      "status": "original controller lifecycle observers and background power policy retained by source inspection",
+      "notifications": [
+        "UIApplication.willEnterForegroundNotification",
+        "UIApplication.didBecomeActiveNotification",
+        "UIApplication.didEnterBackgroundNotification"
+      ],
+      "behavior": "original pipeline, GPS/IMU resume, BLE standby, Wi-Fi polling, keep-alive and streaming handling unchanged; no duplicate host observer",
+      "validation": "physical lock/unlock and background execution not yet verified"
+    },
+    "carplay_host": {
+      "status": "cached original MirrorView restored in full-runtime host; runtime validation pending",
+      "mount": "authenticated shell keeps one original CarPlay view; independent native runtime lazy mount",
+      "navigation": "inline original page under instrument entry; original carUI request reveals it",
+      "automatic": "original Wi-Fi watcher, cooldown and stop suppression retained; skip while another projection owns the gate",
+      "lifecycle": "original scene observers, PiP and lock handling retained; logout cancels pending start and requests original stop",
+      "limitations": "no iOS compile, PiP or device regression yet"
+    },
+    "build_entry": {
+      "mode": "full runtime is required for integrated app; incomplete host and preview builds fail unless explicitly marked regression",
+      "canonical": "bash AxilaneIntegration/validate_full_runtime.sh --acknowledge-private-evaluation",
+      "ci": ".github/workflows/axilane-full-runtime-compile.yml",
+      "regressions": "manual host and conditional preview workflows retained; no auto PR compile for those two",
+      "state": "source and workflow wiring implemented; macOS compile not yet verified"
+    }
+  }
+}

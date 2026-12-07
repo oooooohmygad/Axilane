@@ -1,0 +1,91 @@
+{
+  "schemaVersion": 1,
+  "name": "Axilane",
+  "colors": {
+    "graphite": "0B0D12",
+    "blue": "3B7BFF",
+    "cyan": "5FE6FF",
+    "silver": "E6E9F0",
+    "white": "FFFFFF"
+  },
+  "mark": {
+    "viewport": 100,
+    "contours": [
+      {
+        "color": "blue",
+        "points": [
+          [
+            12,
+            69
+          ],
+          [
+            39,
+            31
+          ],
+          [
+            48,
+            31
+          ],
+          [
+            77,
+            69
+          ],
+          [
+            65,
+            69
+          ],
+          [
+            43,
+            41
+          ],
+          [
+            24,
+            69
+          ]
+        ]
+      },
+      {
+        "color": "cyan",
+        "points": [
+          [
+            44,
+            69
+          ],
+          [
+            76,
+            31
+          ],
+          [
+            89,
+            31
+          ],
+          [
+            57,
+            69
+          ]
+        ]
+      }
+    ]
+  },
+  "layout": {
+    "groupRadius": 20,
+    "iconRadius": 10,
+    "iconSize": 36,
+    "controlHeight": 48
+  },
+  "startup": {
+    "markSize": 152,
+    "captionSize": 21,
+    "captionGap": 16,
+    "centerOffset": 34,
+    "traceDrawMs": 300,
+    "traceFadeMs": 460,
+    "markDelayMs": 220,
+    "captionDelayMs": 380,
+    "revealMs": 240,
+    "holdMs": 880,
+    "dismissMs": 220,
+    "reducedHoldMs": 380,
+    "reducedDismissMs": 150
+  }
+}

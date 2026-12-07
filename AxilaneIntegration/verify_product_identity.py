@@ -1,0 +1,111 @@
+#!/usr/bin/env python3
+"""Check product identity in reviewed first-party surfaces, not upstream identifiers."""
+import json
+import plistlib
+import re
+import subprocess
+from pathlib import Path
+
+root = Path(__file__).resolve().parent.parent
+
+def read(path):
+    return (root / path).read_text(encoding="utf-8")
+
+def require(condition, message):
+    if not condition:
+        raise SystemExit("Axilane identity check failed: " + message)
+
+# Reject tracked accessory identity resources, even when locally ignored.
+tracked = subprocess.check_output(
+    ["git", "-C", str(root), "ls-files", "-z", "--", "JiheDrive/Resources/Identity/"],
+    text=True,
+)
+require(not tracked, "tracked accessory credentials; never publish repository history")
+
+app = plistlib.loads((root / "JiheDrive/Info.plist").read_bytes())
+widget = plistlib.loads((root / "JiheDriveWidget/Info.plist").read_bytes())
+require(app["CFBundleDisplayName"] == widget["CFBundleDisplayName"] == "Axilane", "display names")
+for key in ("CFBundleShortVersionString", "CFBundleVersion"):
+    require(app[key] == widget[key], "app/widget " + key)
+require(re.fullmatch(r"\d+\.\d+\.\d+", app["CFBundleShortVersionString"]) is not None, "three-segment version")
+project = read("project.yml")
+for marker in ("name: Axilane\n", "  Axilane:\n", "  AxilaneWidget:\n", "PRODUCT_NAME: Axilane\n", "PRODUCT_NAME: AxilaneWidget\n", "        Axilane: all", "        AxilaneWidget: all"):
+    require(marker in project, marker)
+require("PRODUCT_NAME: JiheDrive" not in project, "legacy product name")
+full_workflow = read(".github/workflows/axilane-full-runtime-compile.yml")
+require("bash AxilaneIntegration/validate_full_runtime.sh --acknowledge-private-evaluation" in full_workflow, "canonical full runtime validation")
+require("AXILANE_FULL_RUNTIME" in read("AxilaneIntegration/prepare_full_runtime.py"), "integrated build flag")
+require("AXILANE_REGRESSION_BUILD" in read("AxilaneIntegration/prepare_native_preview.py"), "explicit preview regression")
+require("#if !AXILANE_FULL_RUNTIME && !AXILANE_REGRESSION_BUILD" in read("JiheDrive/App/MainTabView.swift"), "reject accidental incomplete product")
+for regression in (".github/workflows/axilane-ios-validation.yml", ".github/workflows/axilane-native-ios-compile.yml"):
+    require("on:\n  workflow_dispatch:\npermissions:" in read(regression), "manual regression only " + regression)
+for path in (".github/workflows/axilane-ios-validation.yml", ".github/workflows/axilane-native-ios-compile.yml"):
+    require("-project Axilane.xcodeproj -scheme Axilane" in read(path), path)
+for path in ("JiheDrive/Features/Login/LoginView.swift", "JiheDriveWidget/JiheDriveWidget.swift",
+             "JiheDrive/Features/Settings/DisclaimerSheet.swift", "DISCLAIMER.md", "branding/README.md"):
+    require(not re.search(r"ride智行|极核智行", read(path), re.I), path)
+updater = read("JiheDrive/Features/Update/AppUpdateService.swift")
+require("jihe-drive" not in updater.lower() and "JiheDrive" not in updater, "legacy update identity")
+require('product == "Axilane"' in updater and 'product: "Axilane"' in updater and "hasDigest else" in updater, "update manifest")
+require("private static let productUpdatesEnabled = false" in updater, "release gate")
+require('private static let githubRepo = ""' in updater, "independent release source not yet set")
+preflight = read(".github/workflows/ios-unsigned.yml")
+require("exit 1" in preflight and "upload-artifact" not in preflight and "zip -q" not in preflight, "unsigned package gate")
+cfg = json.loads(read("Sync/upstreams.json"))
+require(cfg["identity"]["product"] == cfg["product"] == "Axilane", "maintenance identity")
+require(cfg["identity"]["project_repository"] == "oooooohmygad/Axilane", "independent repository identity")
+secrets = cfg["identity"]["build_secrets"]
+require(secrets["repository"] == cfg["identity"]["project_repository"], "secret repository")
+require(secrets["ios_mfi"] == ["AXILANE_MFI_CERTIFICATE_P7B_B64","AXILANE_MFI_LEAF_CER_B64","AXILANE_MFI_PRIVATE_X963_B64"], "MFi secret names")
+require(secrets["android_signing"] == ["AXILANE_ANDROID_KEYSTORE_B64","AXILANE_ANDROID_KEY_PASSWORD","AXILANE_ANDROID_STORE_PASSWORD"], "Android secret names")
+secret_preflight = read(".github/workflows/axilane-mfi-secret-preflight.yml")
+for name in secrets["ios_mfi"]:
+    require("secrets." + name in secret_preflight, "MFi preflight binding " + name)
+for name in secrets["android_signing"]:
+    require("secrets." + name not in secret_preflight, "Android secret isolation " + name)
+
+cloud = read(".github/workflows/axilane-ios-release-candidate.yml")
+for name in secrets["ios_mfi"]:
+    require("secrets." + name in cloud, "cloud MFi binding " + name)
+for name in secrets["android_signing"]:
+    require("secrets." + name not in cloud, "cloud Android isolation " + name)
+require("prepare_full_runtime.py" in cloud and "generic/platform=iOS" in cloud, "full device build")
+require("upload-artifact" not in cloud and "gh release create" not in cloud, "cloud candidate publication remains disabled")
+require(cfg["identity"]["release_repository"] is None and not cfg["identity"]["release_enabled"], "release configuration")
+require(cfg["sources"]["jihe"]["release_repo"] == "SerendipityBro/jihe-drive-releases", "real upstream release provenance")
+require(cfg["sources"]["jihe"]["source_repo"] == "SerendipityBro/jihe-drive-ios", "real upstream source provenance")
+require(cfg["interval_hours"] == 6, "six-hour cadence")
+identity = cfg["identity"]
+bundle = "com.hanlin.axilane"
+group = "group." + bundle
+keychain = "$(AppIdentifierPrefix)" + bundle
+require(identity["bundle_identifier"] == bundle and identity["widget_bundle_identifier"] == bundle + ".widget", "bundle identity config")
+require(identity["app_group"] == group and identity["keychain_access_group"] == keychain, "shared identity config")
+require("bundleIdPrefix: com.hanlin" in project, "bundle prefix")
+require("PRODUCT_BUNDLE_IDENTIFIER: " + bundle + "\n" in project and
+        "PRODUCT_BUNDLE_IDENTIFIER: " + bundle + ".widget\n" in project, "bundle IDs")
+for filename in ("JiheDrive/JiheDrive.entitlements", "JiheDriveWidget/JiheDriveWidget.entitlements"):
+    ent = plistlib.loads((root / filename).read_bytes())
+    require(ent["com.apple.security.application-groups"] == [group], filename + " app group")
+    require(ent["keychain-access-groups"] == [keychain], filename + " keychain")
+for info in (app, widget):
+    require(info["AxilaneKeychainAccessGroup"] == keychain, "keychain group expansion")
+for filename in ("JiheDrive/Core/KeychainStore.swift", "JiheDrive/Core/WidgetSnapshot.swift",
+                 "JiheDrive/Core/CarPlayMirror/CPIdentity.swift", "JiheDrive/Core/ZeehoMirror/ZeehoMirrorIdentity.swift",
+                 "AxilaneIntegration/prepare_native_preview.py"):
+    require(bundle in read(filename), filename + " namespace")
+require('static let kind = "AxilaneWidget"' in read("JiheDrive/Core/WidgetSnapshot.swift"), "widget kind")
+require('let kind = "AxilaneWidget"' in read("JiheDriveWidget/JiheDriveWidget.swift"), "extension widget kind")
+# Scan tracked first-party source/config, not credential files or historical docs.
+# Construct old string so this check cannot match itself.
+legacy = "com.qianxu." + "jihedrive"
+residual_paths = []
+for directory in ("JiheDrive", "JiheDriveWidget"):
+    for file in (root / directory).rglob("*"):
+        if file.suffix in (".swift", ".plist", ".entitlements") and "Identity" not in file.parts:
+            if legacy in file.read_text(encoding="utf-8").lower():
+                residual_paths.append(str(file.relative_to(root)))
+require(not residual_paths, "legacy namespace in: " + ", ".join(sorted(residual_paths)))
+require(legacy not in project.lower(), "legacy project namespace")
+require(cfg["sources"]["jihe"]["sync_enabled"] is False, "private upstream pause")
+print("Axilane product identity, bundle groups, update isolation and upstream provenance verified.")

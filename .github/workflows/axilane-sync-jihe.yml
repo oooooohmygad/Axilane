@@ -1,0 +1,31 @@
+name: Axilane upstream jihe (paused)
+on:
+  # Intentionally no schedule until authorized source access is confirmed.
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'Sync/**'
+      - '.github/workflows/axilane-sync-jihe.yml'
+permissions:
+  contents: read
+concurrency:
+  group: axilane-sync-jihe-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 -m unittest discover -s Sync -p 'test_*.py'
+      - name: Confirm paused policy (no network, no secrets)
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          source = json.loads(Path("Sync/upstreams.json").read_text())["sources"]["jihe"]
+          assert source["sync_enabled"] is False, "Review and restore workflow explicitly before resuming"
+          print("jihe-drive-ios synchronization paused: awaiting authorized source access")
+          PY

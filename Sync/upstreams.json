@@ -1,0 +1,283 @@
+{
+  "schema": 1,
+  "product": "Axilane",
+  "visibility": "private",
+  "interval_hours": 6,
+  "auto_merge": false,
+  "auto_release": false,
+  "base": {
+    "repo": "oooooohmygad/jihe-drive-ios",
+    "commit": "5b882896156e21ae61b8ac403faae420bd3bf78d",
+    "role": "frozen private source baseline, not an upstream"
+  },
+  "sources": {
+    "jihe": {
+      "release_repo": "SerendipityBro/jihe-drive-releases",
+      "release_baseline_id": 470854551,
+      "source_repo": "SerendipityBro/jihe-drive-ios",
+      "source_baseline": null,
+      "sync_enabled": false,
+      "pause_reason": "awaiting_authorized_private_source_access",
+      "resume_requirements": [
+        "user confirms authorized access",
+        "read-only source token provisioned through trusted host or GitHub Secrets",
+        "verify source access and approve exact source baseline",
+        "explicitly enable source and restore scheduled workflow"
+      ],
+      "resume_cron": "15 4,10,16,22 * * *",
+      "resume_workflow_template": "Sync/templates/jihe-sync-resume.yml"
+    },
+    "ninebot": {
+      "source_repo": "zyfzsi/NinebotDash",
+      "source_branch": "main",
+      "source_baseline": "b0044cc011259a944f7d490f93c77542aedfb5b4",
+      "release_repo": "zyfzsi/NinebotDash",
+      "release_baseline_id": 471015289,
+      "sync_enabled": true
+    }
+  },
+  "ownership": {
+    "vehicle": "jihe",
+    "devices": "jihe",
+    "profile": "jihe",
+    "carplay": "jihe",
+    "bms": "jihe",
+    "meter": "jihe",
+    "dashboard": "ninebot",
+    "themes": "ninebot",
+    "zeeho_projection": "ninebot",
+    "ninebot_projection": "ninebot",
+    "navigation": "ninebot",
+    "branding": "local",
+    "design": "local",
+    "release": "local"
+  },
+  "protected_paths": [
+    ".github/",
+    "Sync/",
+    "AxilaneIntegration/",
+    "JiheDrive/Core/Design/",
+    "JiheDrive/App/MainTabView.swift",
+    "project.yml",
+    "JiheDrive/Info.plist",
+    "JiheDrive/JiheDrive.entitlements",
+    "JiheDriveWidget/",
+    "JiheDrive/Core/Theme.swift",
+    "JiheDrive/Branding/",
+    "JiheDrive/Features/Dashboard/",
+    "AGENTS.md",
+    "JiheDrive/App/JiheDriveApp.swift",
+    "JiheDrive/Assets.xcassets/AppIcon.appiconset/",
+    "JiheDrive/Assets.xcassets/BrandMark.imageset/",
+    "JiheDrive/Assets.xcassets/LaunchBackground.colorset/",
+    "JiheDrive/Features/Update/",
+    "JiheDrive/Core/CarPlayMirror/CPMirrorController.swift",
+    "JiheDrive/Core/CarPlayMirror/CPSession.swift",
+    "JiheDrive/Features/Vehicle/VehicleView.swift",
+    "JiheDrive/Features/Vehicle/VehicleSettingsView.swift",
+    "JiheDrive/Features/Device/Views/DeviceTabView.swift",
+    "JiheDrive/Features/Settings/SettingsView.swift",
+    "JiheDrive/Features/Mirror/MirrorView.swift",
+    "README.md",
+    "DISCLAIMER.md",
+    "branding/",
+    "JiheDrive/Features/Login/LoginView.swift",
+    "JiheDrive/Features/Settings/DisclaimerSheet.swift",
+    "JiheDrive/Core/KeychainStore.swift",
+    "JiheDrive/Core/WidgetSnapshot.swift",
+    "JiheDrive/Core/CarPlayMirror/CPIdentity.swift",
+    "JiheDrive/Core/ZeehoMirror/ZeehoMirrorIdentity.swift",
+    "JiheDrive/Features/Update/AppUpdateDownloader.swift",
+    "JiheDrive/Core/CarPlayMirror/MirrorLogStore.swift",
+    "JiheDrive/Core/CarPlayMirror/CPKeepAlive.swift",
+    "JiheDrive/Core/CarPlayMirror/ZeehoMirrorLink.swift",
+    "JiheDrive/Core/CarPlayMirror/CPPairing.swift",
+    "JiheDrive/Features/Mirror/MirrorStore.swift",
+    "AxilaneIntegration/verify_product_identity.py",
+    "JiheDrive/Core/NavigationLauncher.swift",
+    "JiheDrive/Features/Device/Stores/BMSStore.swift",
+    "JiheDrive/Features/Device/Stores/MeterStores.swift",
+    "JiheDrive/Features/Device/Stores/DLMeterStore.swift",
+    "JiheDrive/Features/Device/BLE/DeviceBLEManager.swift",
+    "JiheDrive/App/RootView.swift",
+    "JiheDrive/App/OpenAxilaneIntent.swift",
+    "JiheDrive/Core/CarPlayMirror/MirrorCrashCatcher.swift",
+    "AxilaneIntegration/validate_full_runtime.sh",
+    ".gitignore",
+    ".github/workflows/axilane-ios-release-candidate.yml"
+  ],
+  "review_required": [
+    "license",
+    "assets",
+    "protocol",
+    "credentials",
+    "build",
+    "api",
+    "deleted_files"
+  ],
+  "license_gate": "pending; no upstream code or assets imported by automation",
+  "design_policy": {
+    "visual_style": {
+      "source": "Color Bento",
+      "scope": "all phone UI",
+      "allowed": [
+        "palette",
+        "typography",
+        "corner radius",
+        "icons",
+        "card and control styling"
+      ],
+      "native_theme_artwork": "preserve original"
+    },
+    "app_structure": {
+      "source": "jihe-drive-ios user reference screenshots",
+      "scope": [
+        "app shell",
+        "bottom navigation",
+        "vehicle",
+        "device",
+        "profile",
+        "original settings",
+        "original CarPlay flow"
+      ],
+      "tabs": [
+        "车辆",
+        "设备",
+        "仪表",
+        "我的"
+      ],
+      "preserve_original_business_logic": true
+    },
+    "dashboard_structure": {
+      "source": "NinebotDash user reference screenshots",
+      "scope": "third tab 仪表 only",
+      "segments": [
+        "仪表",
+        "主题"
+      ],
+      "settings_entry": "top-right gear",
+      "dashboard_order": [
+        "仪表/主题及设置",
+        "原生主题画面及投屏状态",
+        "车辆与导航",
+        "工具",
+        "底部开始/停止投屏"
+      ],
+      "vehicle_navigation_order": [
+        "高德骑行导航",
+        "CarPlay",
+        "外接控制器",
+        "电量与电压"
+      ],
+      "conditional_upstream_rows": "preserve in original section when applicable",
+      "theme_order": [
+        "主题原生预览及画面内左右切换/避让框/全屏",
+        "主题名称/使用状态/收藏/信息/作者/模拟骑行",
+        "实车功率/手机测速/高德导航及仪表型号",
+        "全部/收藏/官方/社区与数量",
+        "风格筛选",
+        "双列原生缩略图",
+        "当前应用状态"
+      ],
+      "settings_order": [
+        "功能",
+        "仪表与投屏",
+        "测速与表盘",
+        "网页预览服务",
+        "关于"
+      ],
+      "carplay": "existing jihe-drive-ios MirrorView under 车辆与导航",
+      "simulation": "toggle in 工具; separate preview toggle in 主题; default off",
+      "prohibited": [
+        "standalone telemetry metric grid",
+        "top-level simulated/live telemetry selector",
+        "standalone bench projection card",
+        "generic gauge replacing native artwork",
+        "unapproved structural redesign"
+      ]
+    },
+    "review": {
+      "reference_precedence": "User's latest 13 reference screenshots in upload order; explicit corrections override earlier interpretations",
+      "screenshot_review_required": true,
+      "compile_is_not_visual_acceptance": true,
+      "reference_map": {
+        "1": "车辆主页",
+        "5": "设备主页",
+        "6": "设备设置",
+        "7": "原有 CarPlay 页面，入口移至图9车辆与导航",
+        "8": "我的",
+        "9": "仪表主页",
+        "10": "主题页面",
+        "2-4": "车辆设置",
+        "11-13": "仪表设置"
+      }
+    }
+  },
+  "identity": {
+    "product": "Axilane",
+    "project": "Axilane",
+    "scheme": "Axilane",
+    "widget_target": "AxilaneWidget",
+    "release_repository": null,
+    "updates_enabled": false,
+    "release_enabled": false,
+    "legacy_identity": "new isolated app namespace; existing legacy UserDefaults keys remain internally for compatibility; no automatic old container or keychain migration; signed profile/MFi verification pending",
+    "repository_rename": "complete: independent private Axilane repository, exact source history migrated; original repository untouched",
+    "source_provenance": "actual upstream names and existing source paths retained",
+    "bundle_identifier": "com.hanlin.axilane",
+    "widget_bundle_identifier": "com.hanlin.axilane.widget",
+    "app_group": "group.com.hanlin.axilane",
+    "keychain_access_group": "$(AppIdentifierPrefix)com.hanlin.axilane",
+    "project_repository": "oooooohmygad/Axilane",
+    "migration": {
+      "source_repository": "oooooohmygad/jihe-drive-ios",
+      "baseline_branch": "jihe-baseline",
+      "baseline_commit": "5b882896156e21ae61b8ac403faae420bd3bf78d",
+      "imported_development_commit": "77e53fc84b15b4178ff545cadffb3ebb3cfa127b",
+      "initial_target_main": "12dfba50026760d5778f15453524f23af359a036",
+      "release_gate": "independent signed distribution and MFi validation pending; keep disabled"
+    },
+    "build_secrets": {
+      "repository": "oooooohmygad/Axilane",
+      "presence": "owner confirms all six exist; no independent secret API or runner validation",
+      "ios_mfi": [
+        "AXILANE_MFI_CERTIFICATE_P7B_B64",
+        "AXILANE_MFI_LEAF_CER_B64",
+        "AXILANE_MFI_PRIVATE_X963_B64"
+      ],
+      "android_signing": [
+        "AXILANE_ANDROID_KEYSTORE_B64",
+        "AXILANE_ANDROID_KEY_PASSWORD",
+        "AXILANE_ANDROID_STORE_PASSWORD"
+      ],
+      "policy": "use existing repository secret names; no creation, overwrite, display, export or copy; missing required values fail closed; presence alone is not MFi or app signing validation",
+      "validation": {
+        "workflow": ".github/workflows/axilane-mfi-secret-preflight.yml",
+        "scope": "manual macOS runner, exact MFi bindings, strict Base64 decoding, original CPAccessoryIdentity initializer including leaf/key challenge sign and verify",
+        "exclusions": "not full certificate-chain trust, physical accessory negotiation, Apple application signing, packaging or publication",
+        "state": "implemented; not executed"
+      }
+    },
+    "visibility_transition": {
+      "requested": "public",
+      "current": "public",
+      "state": "owner_changed_visibility_before_historical_remediation",
+      "credential_paths_removed_from_development_tip": [
+        "JiheDrive/Resources/Identity/certificate.p7b",
+        "JiheDrive/Resources/Identity/leaf.cer",
+        "JiheDrive/Resources/Identity/private.x963"
+      ],
+      "history_cleanup": "not performed; treat historical accessory private key as exposed; revoke/rotate through authorized issuer and remediate historical refs",
+      "rights_review": "pending source and assets redistribution permission",
+      "release_enabled": false
+    },
+    "cloud_build": {
+      "workflow": ".github/workflows/axilane-ios-release-candidate.yml",
+      "trigger": "trusted Axilane development branch push; public credential-free compile supported",
+      "scope": "pinned full runtime, Release configuration device compile and resource checks; MFi self-test restricted to remediated private evaluation only",
+      "publication": "disabled; not a signed IPA; no embedded credentials or downloadable artifacts",
+      "state": "public compatible compile wiring, execution pending; publication remains disabled"
+    }
+  },
+  "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"
+}
