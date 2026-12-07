@@ -89,8 +89,11 @@ require(cloud.count("steps.mfi_pairing.outputs.validated == 'true'") == 2, "gate
 require("Enforce publication prerequisites before artifact transfer" in cloud
         and "${{ needs.device-build.outputs.mfi_validated }}" in cloud, "publication fail-closed preflight")
 publisher = read("AxilaneIntegration/publish_unsigned_release.py")
-for key in ("AXILANE_MFI_VALIDATED", "AXILANE_REPOSITORY_PRIVATE", "AXILANE_MFI_REMEDIATED", "AXILANE_DISTRIBUTION_AUTHORIZED"):
+for key in ("AXILANE_MFI_VALIDATED", "AXILANE_MFI_REMEDIATED", "AXILANE_DISTRIBUTION_AUTHORIZED"):
     require(key in cloud and key in publisher, "required publication condition " + key)
+require("AXILANE_REPOSITORY_PRIVATE" not in cloud and "AXILANE_REPOSITORY_PRIVATE" not in publisher,
+        "publication must run on a public repository without a private-context gate")
+require("--allow-mfi" in cloud and "--expected-mfi" in cloud, "bundled identity gating in layout validation")
 require("validate_ipa_layout.py" in cloud and "TemporaryDirectory" in read("AxilaneIntegration/validate_ipa_layout.py"), "transient IPA layout validation")
 candidate = cfg["identity"]["release_candidate"]
 version = app["CFBundleShortVersionString"]
