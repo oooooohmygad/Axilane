@@ -36,18 +36,21 @@ def verify(ipa, expected):
                     "unexpected IPA root")
             require(not forbidden(path), "unexpected sensitive identity resource")
             require(not stat.S_ISLNK(entry.external_attr >> 16), "unexpected symlink in IPA")
-        for prefix, bundle_id in (
-            (PREFIX, "com.hanlin.axilane"),
-            (PREFIX + "PlugIns/AxilaneWidget.appex/", "com.hanlin.axilane.widget"),
+        for prefix, bundle_id, package_type in (
+            (PREFIX, "com.hanlin.axilane", "APPL"),
+            (PREFIX + "PlugIns/AxilaneWidget.appex/", "com.hanlin.axilane.widget", "XPC!"),
         ):
             info = plistlib.loads(archive.read(prefix + "Info.plist"))
             require(info["CFBundleIdentifier"] == bundle_id, bundle_id + " identifier")
             require(info["CFBundleShortVersionString"] == expected["version"], bundle_id + " version")
             require(str(info["CFBundleVersion"]) == str(expected["build"]), bundle_id + " build")
-            executable = info["CFBundleExecutable"]
-            require(executable and PurePosixPath(executable).name == executable, "invalid executable name")
+            require(info.get("CFBundlePackageType") == package_type, bundle_id + " package type")
+            executable = info.get("CFBundleExecutable")
+            require(isinstance(executable, str) and executable and PurePosixPath(executable).name == executable and "$(" not in executable, bundle_id + " missing or invalid CFBundleExecutable")
+            require(prefix + executable in names, bundle_id + " executable missing from archive")
             item = archive.getinfo(prefix + executable)
             require(item.file_size > 0 and item.external_attr >> 16 & 0o111, bundle_id + " executable")
+            print(f"{bundle_id}: {executable}, {package_type}, {expected['version']} ({expected['build']}) verified in IPA")
         lock = json.loads((ROOT / "AxilaneIntegration/FullRuntimeLock.json").read_text())
         resource = lock["core_resources"]
         # The locked Git blob digest covers the actual packaged bytes.

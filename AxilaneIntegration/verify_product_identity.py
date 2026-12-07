@@ -25,6 +25,10 @@ require(not tracked, "tracked accessory credentials; never publish repository hi
 app = plistlib.loads((root / "JiheDrive/Info.plist").read_bytes())
 widget = plistlib.loads((root / "JiheDriveWidget/Info.plist").read_bytes())
 require(app["CFBundleDisplayName"] == widget["CFBundleDisplayName"] == "Axilane", "display names")
+for info, package_type in ((app, "APPL"), (widget, "XPC!")):
+    require(info.get("CFBundleExecutable") == "$(EXECUTABLE_NAME)", package_type + " executable binding")
+    require(info.get("CFBundlePackageType") == package_type, package_type + " bundle package type")
+    require(info.get("CFBundleInfoDictionaryVersion") == "6.0", package_type + " bundle info dictionary version")
 for key in ("CFBundleShortVersionString", "CFBundleVersion"):
     require(app[key] == widget[key], "app/widget " + key)
 require(re.fullmatch(r"\d+\.\d+\.\d+", app["CFBundleShortVersionString"]) is not None, "three-segment version")
