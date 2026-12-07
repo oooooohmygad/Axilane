@@ -57,7 +57,11 @@
 	<key>UIUserInterfaceStyle</key>
 	<string>Automatic</string>
 	<key>NSLocationWhenInUseUsageDescription</key>
-	<string>读取 GPS 用于核对车速与显示车辆位置，数据不会上传。</string>
+	<string>用于车辆位置、仪表 GPS 车速、里程与航向；主动使用高德导航时向高德提供所需位置。</string>
+	<key>NSLocationAlwaysAndWhenInUseUsageDescription</key>
+	<string>开启仪表后台投屏或导航时，持续获取 GPS 车速、里程与航向。</string>
+	<key>NSMotionUsageDescription</key>
+	<string>用于原生仪表的 GPS/IMU 测速融合及骑行姿态显示。</string>
 	<key>NSCameraUsageDescription</key>
 	<string>扫描仪表屏幕上的二维码，读取 Wi-Fi 名称与密码自动回填，画面不会保存或上传。</string>
 	<key>LSApplicationQueriesSchemes</key>
@@ -95,6 +99,7 @@
     <key>UIBackgroundModes</key>
     <array>
         <string>audio</string>
+        <string>location</string>
         <!-- 锁屏/后台期间继续轮询 BMS 与灯具状态：没有它，叠画数据在锁屏后冻结 -->
         <string>bluetooth-central</string>
     </array>

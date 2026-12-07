@@ -26,12 +26,13 @@ def replace_once(text, before, after):
 def adapt_content(text):
     text = replace_once(text, "struct ContentView: View {", """struct ContentView: View {
     let onCarPlay: () -> Void
-    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks) {
+    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks) {
         self.onCarPlay = onCarPlay
-        _controller = StateObject(wrappedValue: DashboardController(hostBattery: hostBattery, hostProjection: hostProjection))
+        _controller = StateObject(wrappedValue: DashboardController(hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE))
     }
 """)
     text = replace_once(text, "    @StateObject private var controller = DashboardController()", "    @StateObject private var controller: DashboardController")
+    text = replace_once(text, "        .animation(.easeInOut(duration: 0.2), value: controller.showWelcomeNotice)", "        .onDisappear { controller.shutdownHostRuntime() }\n        .animation(.easeInOut(duration: 0.2), value: controller.showWelcomeNotice)")
     text = replace_once(text, "                liveTelemetrySection\n", "                // No standalone telemetry panel in Axilane reference layout.\n")
     text = replace_once(text, "                    navigationRow\n", """                    navigationRow
                     RowDivider()
@@ -71,7 +72,7 @@ def adapt_controller(text):
     # Module-boundary fix: initialize from the very same upstream streamer.
     text = replace_once(text, "    @Published var streamStats = NinebotStreamStats()", "    @Published var streamStats: NinebotStreamStats")
     text = replace_once(text, "    private let streamer = NinebotStreamer()", "    private let streamer: NinebotStreamer\n    private let hostBattery: AxilaneHostBatteryFeed\n    private let hostProjection: AxilaneProjectionHooks\n    private var releaseHostProjection: (() -> Void)?\n    @Published private(set) var hostProjectionDraining = false")
-    text = replace_once(text, "    init() {\n        UIDevice.current.isBatteryMonitoringEnabled = true", """    init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks) {
+    text = replace_once(text, "    init() {\n        UIDevice.current.isBatteryMonitoringEnabled = true", """    init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks) {
         let streamer = NinebotStreamer()
         self.streamer = streamer
         self.streamStats = streamer.stats
@@ -103,9 +104,39 @@ def adapt_controller(text):
     if text.count(before) != 2:
         raise ValueError("Original battery source label changed")
     text = text.replace(before, "                if let hostSample { return hostSample.source }\n" + before)
+    text = replace_once(text, "    private let bleTransport = CoreBluetoothTransport()", "    private let bleTransport: CoreBluetoothTransport\n    private var hostRuntimeClosed = false")
+    text = replace_once(text, "        self.hostProjection = hostProjection\n        UIDevice", "        self.hostProjection = hostProjection\n        self.bleTransport = CoreBluetoothTransport(hostBLE: hostBLE)\n        UIDevice")
+    text = replace_once(text, "    func evaluateDashboardWiFiAutoTrigger(reason: String) {", "    func evaluateDashboardWiFiAutoTrigger(reason: String) {\n        guard !hostRuntimeClosed else { return }")
+    text = replace_once(text, "    private func syncBackgroundPowerState() {", "    private func syncBackgroundPowerState() {\n        guard !hostRuntimeClosed else { return }")
+    text = replace_once(text, "    func startNinebotStreaming() {\n        refreshLocalIP()", """    func shutdownHostRuntime() {
+        guard !hostRuntimeClosed else { return }
+        hostRuntimeClosed = true
+        wifiMonitor.cancel()
+        wifiPollTimer?.invalidate()
+        wifiPollTimer = nil
+        for token in lifecycleObservers { NotificationCenter.default.removeObserver(token) }
+        lifecycleObservers.removeAll()
+        stopNinebotStreaming(recordManualStop: false)
+        stopNavigation()
+        blePairingClient.cancelPairing()
+        bleClient.disconnect()
+        externalControllerClient.disconnect()
+        smartBMSClient.disconnect()
+        bleTransport.stopScan()
+        bleTransport.controllerChannel.stopScan()
+        bleTransport.bmsChannel.stopScan()
+        bleTransport.configureXiaohaScan(enabled: false, intervalSec: 20, boundPrefix: nil, boundDeviceID: nil)
+        previewServer.stop()
+        sensorProvider.stop()
+        pipeline.setPaused(true)
+        hostBattery.clear()
+    }
+
+    func startNinebotStreaming() {
+        refreshLocalIP()""")
     # Guard all original manual and automatic starts at the common entry point.
     text = replace_once(text, "    func startNinebotStreaming() {\n        refreshLocalIP()", """    func startNinebotStreaming() {
-        guard !isStreamingToNinebot, !hostProjectionDraining, releaseHostProjection == nil else { return }
+        guard !hostRuntimeClosed, !isStreamingToNinebot, !hostProjectionDraining, releaseHostProjection == nil else { return }
         refreshLocalIP()""")
     text = replace_once(text, "        userManuallyStoppedForWiFiKey = nil\n        stoppedByDashboardExitForWiFiKey = nil\n        confirmedPowerOffSinceDashboardExit = false", """        guard let release = hostProjection.acquire() else {
             appendLog("其他投屏会话尚未释放，请先停止 CarPlay 或诊断连接", category: "NINEBOT")
@@ -140,6 +171,41 @@ def adapt_controller(text):
 
 """ + text[b:]
 
+def adapt_ble(text):
+    text = replace_once(text, "    override init() {\n        super.init()", """    private let hostBLE: AxilaneBLEHooks
+    private let hostBLEOwner = UUID()
+
+    init(hostBLE: AxilaneBLEHooks) {
+        self.hostBLE = hostBLE
+        super.init()""")
+    text = replace_once(text, "        cancelSavedUUIDFallbackOnQueue()\n        fallbackScanWhileConnecting = false\n        stopConnectedReprobeTimerOnQueue()\n        activePeripheral = peripheral", """        guard hostBLE.acquire(peripheral.identifier, hostBLEOwner) else {
+            onDisconnected?("设备已有 Axilane 蓝牙会话，请先断开")
+            return
+        }
+        cancelSavedUUIDFallbackOnQueue()
+        fallbackScanWhileConnecting = false
+        stopConnectedReprobeTimerOnQueue()
+        activePeripheral = peripheral""")
+    text = replace_once(text, "    private func beginImmediateControllerConnectOnQueue(_ peripheral: CBPeripheral, isSavedUUIDAttempt: Bool) {", """    private func beginImmediateControllerConnectOnQueue(_ peripheral: CBPeripheral, isSavedUUIDAttempt: Bool) {
+        guard hostBLE.acquire(peripheral.identifier, hostBLEOwner) else {
+            controllerAdapter?.onDisconnected?(controllerClientAttemptToken, "设备已有 Axilane 蓝牙会话，请先断开")
+            return
+        }""")
+    text = replace_once(text, "    private func initiateBMSPeripheralConnection(_ peripheral: CBPeripheral, isSavedUUIDAttempt: Bool) {", """    private func initiateBMSPeripheralConnection(_ peripheral: CBPeripheral, isSavedUUIDAttempt: Bool) {
+        guard hostBLE.acquire(peripheral.identifier, hostBLEOwner) else {
+            bmsAdapter?.onDisconnected?("设备已有 Axilane 蓝牙会话，请先断开")
+            return
+        }""")
+    for event in ("didFailToConnect", "didDisconnectPeripheral"):
+        anchor = "    func centralManager(_ central: CBCentralManager, " + event + " peripheral: CBPeripheral, error: Error?) {"
+        text = replace_once(text, anchor, anchor + "\n        hostBLE.release(peripheral.identifier, hostBLEOwner)")
+    text = replace_once(text, "        let mapped = mapState(central.state)\n", """        if central.state == .poweredOff || central.state == .unauthorized || central.state == .unsupported {
+            hostBLE.releaseAll(hostBLEOwner)
+        }
+        let mapped = mapState(central.state)
+""")
+    return text
+
 def stage_runtime(upstream, destination):
     upstream = Path(upstream).resolve()
     destination = Path(destination).resolve()
@@ -161,9 +227,10 @@ def stage_runtime(upstream, destination):
         shutil.copyfile(upstream / name, destination / name)
     for name in LOCK["files"]:
         data = (upstream / "iOSApp" / name).read_bytes()
-        if name in ("ContentView.swift", "DashboardController.swift"):
+        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift"):
             body = data.decode("utf-8")
-            body = adapt_content(body) if name == "ContentView.swift" else adapt_controller(body)
+            body = {"ContentView.swift": adapt_content, "DashboardController.swift": adapt_controller,
+                    "CoreBluetoothTransport.swift": adapt_ble}[name](body)
             data = ("// Modified 2026-12-07 for unofficial Axilane integration.\n" + body).encode("utf-8")
         (sources / name).write_bytes(data)
     (sources / "AxilaneInstrumentRoot.swift").write_text("""// Axilane integration adapter, 2026-12-07.
@@ -173,17 +240,20 @@ public struct AxilaneInstrumentRoot: View {
     private let onCarPlay: () -> Void
     private let hostBattery: AxilaneHostBatteryFeed
     private let hostProjection: AxilaneProjectionHooks
-    public init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, onCarPlay: @escaping () -> Void) {
+    private let hostBLE: AxilaneBLEHooks
+    public init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, onCarPlay: @escaping () -> Void) {
         self.hostBattery = hostBattery
         self.hostProjection = hostProjection
+        self.hostBLE = hostBLE
         self.onCarPlay = onCarPlay
     }
-    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery, hostProjection: hostProjection) }
+    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE) }
 }
 #endif
 """, encoding="utf-8")
     shutil.copyfile(HERE / "AxilaneHostBatteryFeed.swift", sources / "AxilaneHostBatteryFeed.swift")
     shutil.copyfile(HERE / "AxilaneProjectionHooks.swift", sources / "AxilaneProjectionHooks.swift")
+    shutil.copyfile(HERE / "AxilaneBLEHooks.swift", sources / "AxilaneBLEHooks.swift")
     (destination / "Package.swift").write_text("""// swift-tools-version: 6.0
 import PackageDescription
 let package = Package(
@@ -248,7 +318,7 @@ def generate(upstream, acknowledged):
         f.write(spec)
         f.flush()
         subprocess.run(["xcodegen", "generate", "--spec", f.name], cwd=ROOT, check=True)
-    print("Full runtime linked for private compilation only; no runtime activation, signing or distribution.")
+    print("Full runtime mounted in the generated private-evaluation build; no signing or distribution.")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

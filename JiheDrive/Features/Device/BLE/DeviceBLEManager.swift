@@ -629,6 +629,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
            existing.connectionState == .connected {
             return
         }
+        #if AXILANE_FULL_RUNTIME
+        guard InstrumentPeripheralOwnership.shared.acquire(device.id, owner: InstrumentPeripheralOwnership.hostOwner) else {
+            throw DeviceBLEError.cancelled
+        }
+        #endif
         // 同类已连另一台 → 先断旧的（不同类互不影响）
         if let existing = sessionByKind[device.kind], existing.device.id != device.id {
             disconnectSession(existing, keepArchive: false, announce: true)
@@ -651,7 +656,12 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
         let cb = cbPeripherals[device.id]
             ?? central.retrievePeripherals(withIdentifiers: [device.id]).first
-        guard let cb else { throw DeviceBLEError.notConnected }
+        guard let cb else {
+            #if AXILANE_FULL_RUNTIME
+            InstrumentPeripheralOwnership.shared.release(device.id, owner: InstrumentPeripheralOwnership.hostOwner)
+            #endif
+            throw DeviceBLEError.notConnected
+        }
 
         cb.delegate = self
         cbPeripherals[device.id] = cb
@@ -1110,6 +1120,11 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 extension DeviceBLEManager: CBCentralManagerDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         powerState = central.state
+        #if AXILANE_FULL_RUNTIME
+        if central.state == .poweredOff || central.state == .unauthorized || central.state == .unsupported {
+            InstrumentPeripheralOwnership.shared.releaseAll(owner: InstrumentPeripheralOwnership.hostOwner)
+        }
+        #endif
         if central.state != .poweredOn {
             #if canImport(NinebotDashCore)
             stopSuniuScan()
@@ -1197,7 +1212,7 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
             return
         }
         #endif
-        guard let session = session(for: peripheral) else { return }
+        guard let session = session(for: peripheral) else { central.cancelPeripheralConnection(peripheral); return }
         session.connectionState = .discovering
         session.characteristics = [:]
         publishState()
@@ -1210,6 +1225,9 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         didFailToConnect peripheral: CBPeripheral,
         error: Error?
     ) {
+        #if AXILANE_FULL_RUNTIME
+        InstrumentPeripheralOwnership.shared.release(peripheral.identifier, owner: InstrumentPeripheralOwnership.hostOwner)
+        #endif
         #if canImport(NinebotDashCore)
         if ownsSuniu(peripheral) { finishSuniu("连接失败"); return }
         #endif
@@ -1222,6 +1240,9 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         didDisconnectPeripheral peripheral: CBPeripheral,
         error: Error?
     ) {
+        #if AXILANE_FULL_RUNTIME
+        InstrumentPeripheralOwnership.shared.release(peripheral.identifier, owner: InstrumentPeripheralOwnership.hostOwner)
+        #endif
         #if canImport(NinebotDashCore)
         if ownsSuniu(peripheral) { finishSuniu(suniuStopping ? suniuStatus : "控制器已断开"); return }
         #endif

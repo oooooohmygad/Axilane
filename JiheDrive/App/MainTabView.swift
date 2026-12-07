@@ -32,6 +32,9 @@ enum MainTab: String, CaseIterable, Identifiable {
 
 struct MainTabView: View {
     @State private var tab: MainTab = .vehicle
+    #if AXILANE_FULL_RUNTIME
+    @State private var instrumentMounted = false
+    #endif
     /// 设备详情页已推入：隐藏 Tab 栏，把边缘手势还给系统返回
     @State private var detailActive = false
     /// 「我的」页挂载开关：车辆/设备/CarPlay 三页由 TabView 缓存（首次进入构建、之后不卸不重载），
@@ -47,6 +50,9 @@ struct MainTabView: View {
             .onAppear(perform: applyStatusBar)
             .onChange(of: tab) { _, newTab in
                 applyStatusBar()
+                #if AXILANE_FULL_RUNTIME
+                if newTab == .mirror { instrumentMounted = true }
+                #endif
                 if newTab == .settings {
                     settingsUnloadTask?.cancel()
                     settingsUnloadTask = nil
@@ -93,7 +99,13 @@ struct MainTabView: View {
             switch item {
             case .vehicle: VehicleView()
             case .device: DeviceTabView()
-            case .mirror: DashboardEntryView()
+            case .mirror:
+                #if AXILANE_FULL_RUNTIME
+                if instrumentMounted || tab == .mirror { FullInstrumentTabHost() }
+                else { Color.clear }
+                #else
+                DashboardEntryView()
+                #endif
             case .settings:
                 // 「我的」切走才卸掉（卸载时机见 onChange(of: tab)），其余三页 TabView 缓存常驻
                 if settingsMounted {

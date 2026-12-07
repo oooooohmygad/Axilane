@@ -2,7 +2,7 @@
 import SwiftUI
 import AxilaneInstrumentRuntime
 
-/// Compiled host boundary, not mounted until BLE/projection ownership is reconciled.
+/// Full native runtime host. Retained by the cached instrument tab after first entry.
 @MainActor
 struct FullInstrumentRuntimeLink: View {
     let onCarPlay: () -> Void
@@ -12,7 +12,13 @@ struct FullInstrumentRuntimeLink: View {
         AxilaneInstrumentRoot(hostBattery: hostBattery, hostProjection: AxilaneProjectionHooks {
             guard let lease = ProjectionSessionGate.shared.acquire(.nativeDashboard) else { return nil }
             return { ProjectionSessionGate.shared.release(lease) }
-        }, onCarPlay: onCarPlay)
+        }, hostBLE: AxilaneBLEHooks(acquire: { id, owner in
+            InstrumentPeripheralOwnership.shared.acquire(id, owner: owner)
+        }, release: { id, owner in
+            InstrumentPeripheralOwnership.shared.release(id, owner: owner)
+        }, releaseAll: { owner in
+            InstrumentPeripheralOwnership.shared.releaseAll(owner: owner)
+        }), onCarPlay: onCarPlay)
             .task { @MainActor in
                 defer { hostBattery.clear() }
                 while !Task.isCancelled {

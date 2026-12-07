@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "full_runtime_compiled_host_projection_boundary_written",
+  "status": "full_runtime_private_evaluation_tab_mounted_pending_compile",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -438,7 +438,7 @@
     "lock": "AxilaneIntegration/FullRuntimeLock.json",
     "file_count": 13,
     "entry": "AxilaneInstrumentRoot",
-    "mode": "compile/link only; not mounted",
+    "mode": "actual third tab in generated AXILANE_FULL_RUNTIME private evaluation build; default and old regression lanes unchanged",
     "strategy": "full upstream runtime preservation rather than per-feature reimplementation",
     "adaptations": [
       "exclude original app entry and icon",
@@ -448,18 +448,16 @@
       "independent product update gate"
     ],
     "blocked": [
-      "single-owner BLE boundary",
-      "projection lease and drain",
-      "BMS/meter bridge",
-      "resource and permission review",
-      "runtime activation and parity acceptance",
+      "latest compile and runtime activation verification",
+      "physical BLE/projection coexistence",
+      "theme asset rights and visual acceptance",
       "signed distribution"
     ],
     "publication": false,
     "compile_attempt": {
-      "commit": "6341c7d70b8942847cdb5be9f154df931aa63813",
-      "run_id": 47693086116,
-      "result": "success; all seven checks passed"
+      "commit": "991e09e22beee29f9db9d5ce88b53cd6dea3a77b",
+      "run_id": 47693454675,
+      "result": "all seven checks passed before tab activation"
     },
     "host_battery": {
       "status": "joint compilation passed; not mounted or runtime tested",
@@ -474,6 +472,10 @@
       "scope": "manual and automatic native streaming starts; model restarts retain lease",
       "release": "original stop plus UDP/KCP queue and PXC worker drain; exact lease, no restart while draining",
       "limitations": "local transport cleanup only, not remote or BLE exit acknowledgment; host lifecycle and BLE ownership remain pending"
+    },
+    "ble_ownership": {
+      "strategy": "retain both original central implementations and reserve UUID before connection; no same-peripheral duplicate ownership; release on terminal callback or terminal adapter state",
+      "limitations": "distinct peripherals may use different centrals; scan coexistence and missing callbacks need physical validation"
     }
   }
 }
