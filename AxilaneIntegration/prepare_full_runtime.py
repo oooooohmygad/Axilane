@@ -25,12 +25,15 @@ def replace_once(text, before, after):
     return text.replace(before, after, 1)
 
 def adapt_content(text):
+    text = replace_once(text, "isActiveTab: primaryTab == .themes", "isActiveTab: primaryTab == .themes && hostVisible")
     text = replace_once(text, "struct ContentView: View {", """struct ContentView: View {
     let onCarPlay: () -> Void
     let hostSessionActive: () -> Bool
-    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, hostSessionActive: @escaping () -> Bool) {
+    let hostVisible: Bool
+    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, hostSessionActive: @escaping () -> Bool, hostVisible: Bool) {
         self.onCarPlay = onCarPlay
         self.hostSessionActive = hostSessionActive
+        self.hostVisible = hostVisible
         _controller = StateObject(wrappedValue: DashboardController(hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE))
     }
 """)
@@ -230,6 +233,13 @@ def adapt_ble(text):
 """)
     return text
 
+def adapt_gallery(text):
+    # Keep the original rendered image, swipe, step and dismiss gestures.
+    # Present above the host's entire tab shell, not inside its clipped content.
+    text = replace_once(text, "        .overlay {\n            if isZoomed {\n                zoomOverlay\n                    .transition(.opacity)\n            }\n        }\n        .animation(.easeInOut(duration: 0.18), value: isZoomed)", "        .fullScreenCover(isPresented: $isZoomed) {\n            zoomOverlay\n                .frame(maxWidth: .infinity, maxHeight: .infinity)\n                .background(Color.black.ignoresSafeArea())\n        }")
+    text = replace_once(text, "            } else {\n                previewEngine.pauseSimulation()\n            }\n        }\n        .onChange(of: scenePhase)", "            } else {\n                isZoomed = false\n                previewEngine.pauseSimulation()\n            }\n        }\n        .onChange(of: scenePhase)")
+    return text
+
 def adapt_credentials(text):
     # Preserve the original credential format and storage implementation.
     # Only change its service namespace; never import old app credentials.
@@ -315,11 +325,11 @@ def stage_runtime(upstream, destination):
         shutil.copyfile(upstream / name, destination / name)
     for name in LOCK["files"]:
         data = (upstream / "iOSApp" / name).read_bytes()
-        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift", "KeychainCredentialStore.swift"):
+        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift", "KeychainCredentialStore.swift", "ThemeGalleryView.swift"):
             body = data.decode("utf-8")
             body = {"ContentView.swift": adapt_content, "DashboardController.swift": adapt_controller,
                     "CoreBluetoothTransport.swift": adapt_ble,
-                    "KeychainCredentialStore.swift": adapt_credentials}[name](body)
+                    "KeychainCredentialStore.swift": adapt_credentials, "ThemeGalleryView.swift": adapt_gallery}[name](body)
             data = ("// Modified 2026-12-07 for unofficial Axilane integration.\n" + body).encode("utf-8")
         (sources / name).write_bytes(data)
     (sources / "AxilaneInstrumentRoot.swift").write_text("""// Axilane integration adapter, 2026-12-07.
@@ -331,14 +341,16 @@ public struct AxilaneInstrumentRoot: View {
     private let hostProjection: AxilaneProjectionHooks
     private let hostBLE: AxilaneBLEHooks
     private let hostSessionActive: () -> Bool
-    public init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, hostSessionActive: @escaping () -> Bool, onCarPlay: @escaping () -> Void) {
+    private let hostVisible: Bool
+    public init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, hostSessionActive: @escaping () -> Bool, hostVisible: Bool, onCarPlay: @escaping () -> Void) {
         self.hostBattery = hostBattery
         self.hostProjection = hostProjection
         self.hostBLE = hostBLE
         self.hostSessionActive = hostSessionActive
+        self.hostVisible = hostVisible
         self.onCarPlay = onCarPlay
     }
-    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE, hostSessionActive: hostSessionActive) }
+    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE, hostSessionActive: hostSessionActive, hostVisible: hostVisible) }
 }
 #endif
 """, encoding="utf-8")

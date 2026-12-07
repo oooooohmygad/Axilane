@@ -5,10 +5,11 @@ import SwiftUI
 /// CarPlay is the original host view, not a duplicate instrument implementation.
 @MainActor
 struct FullInstrumentTabHost: View {
+    @Environment(\.activeMainTab) private var activeMainTab
     @State private var showingCarPlay = false
     @State private var projectionConflict = false
     var body: some View {
-        FullInstrumentRuntimeLink {
+        FullInstrumentRuntimeLink(hostVisible: activeMainTab == .mirror && !showingCarPlay) {
             guard ProjectionSessionGate.shared.owner == nil ||
                   ProjectionSessionGate.shared.owner == .carPlay else {
                 projectionConflict = true

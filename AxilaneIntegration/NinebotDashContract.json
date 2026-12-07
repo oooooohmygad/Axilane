@@ -511,6 +511,13 @@
       "shortcut": "dedicated OpenAxilaneIntent adapted from pinned upstream; system Open App → Axilane fallback retained; foreground only, host login and original configured auto-cast gates unchanged",
       "socket": "SIGPIPE ignored in full-runtime host startup as in original app",
       "limitations": "no actual iOS shortcut, BLE, projection, or socket regression verified"
+    },
+    "gallery_presentation": {
+      "status": "host full-screen cover and visibility wiring committed; iOS validation pending",
+      "preview": "original ThemeGalleryView zoomOverlay, renderer, selection and gestures retained",
+      "visibility": "original theme preview pauses when host instrument tab is inactive or CarPlay is presented; close zoom when inactive",
+      "orientation": "host portrait policy and existing CarPlay manual rotation unchanged; no new native landscape policy",
+      "projection": "no changes to real casting or controller lifecycle"
     }
   }
 }

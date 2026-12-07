@@ -5,6 +5,7 @@ import AxilaneInstrumentRuntime
 /// Full native runtime host. Retained by the cached instrument tab after first entry.
 @MainActor
 struct FullInstrumentRuntimeLink: View {
+    let hostVisible: Bool
     let onCarPlay: () -> Void
     @EnvironmentObject private var model: AppModel
     @State private var hostBattery = AxilaneHostBatteryFeed()
@@ -19,7 +20,7 @@ struct FullInstrumentRuntimeLink: View {
             InstrumentPeripheralOwnership.shared.release(id, owner: owner)
         }, releaseAll: { owner in
             InstrumentPeripheralOwnership.shared.releaseAll(owner: owner)
-        }), hostSessionActive: { [weak model] in model?.isLoggedIn == true }, onCarPlay: onCarPlay)
+        }), hostSessionActive: { [weak model] in model?.isLoggedIn == true }, hostVisible: hostVisible, onCarPlay: onCarPlay)
             .task { @MainActor in
                 defer { hostBattery.clear() }
                 while !Task.isCancelled {
