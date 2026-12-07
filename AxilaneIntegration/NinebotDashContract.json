@@ -6,7 +6,7 @@
     "package": "NinebotDashCore",
     "license": "GPL-3.0-only plus NOTICE section 7 terms"
   },
-  "status": "full_runtime_tab_integration_ci_blocked_portable_contracts_passed",
+  "status": "full_runtime_host_identity_lifecycle_and_source_preflight_written_ci_blocked",
   "release_gate": {
     "base_permission": "unverified",
     "combined_distribution": "blocked_pending_review",
@@ -497,6 +497,13 @@
       "attempt": 2,
       "result": "both failed within seconds, no recorded steps; logs unavailable, annotations access blocked",
       "cause": "unconfirmed; inspect GitHub Actions UI and account billing/runner availability before further build claims"
-    }
+    },
+    "lifecycle": "Preserve cached runtime on temporary view disappearance, stop original controller on authenticated host logout; cancel pending navigation candidate/search/key tasks",
+    "source_preflight": {
+      "command": "python3 AxilaneIntegration/prepare_full_runtime.py --upstream /path/to/pristine/NinebotDash --acknowledge-private-evaluation --verify-source-only",
+      "scope": "all pinned iOS file hashes, deterministic host patches, generated Swift closure, LICENSE/NOTICE; no core overlay or Swift compilation",
+      "validation": "preflight implementation committed, full invocation pending; 27 direct literal anchors in previous generator independently matched against pinned source"
+    },
+    "product_identity": "Welcome and shortcut instructions use Axilane; upstream attribution and notices retained; instrument BLE credential service com.hanlin.axilane.instrument.ble"
   }
 }

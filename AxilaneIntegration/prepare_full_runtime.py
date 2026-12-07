@@ -26,13 +26,21 @@ def replace_once(text, before, after):
 def adapt_content(text):
     text = replace_once(text, "struct ContentView: View {", """struct ContentView: View {
     let onCarPlay: () -> Void
-    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks) {
+    let hostSessionActive: () -> Bool
+    init(onCarPlay: @escaping () -> Void, hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, hostSessionActive: @escaping () -> Bool) {
         self.onCarPlay = onCarPlay
+        self.hostSessionActive = hostSessionActive
         _controller = StateObject(wrappedValue: DashboardController(hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE))
     }
 """)
     text = replace_once(text, "    @StateObject private var controller = DashboardController()", "    @StateObject private var controller: DashboardController")
-    text = replace_once(text, "        .animation(.easeInOut(duration: 0.2), value: controller.showWelcomeNotice)", "        .onDisappear { controller.shutdownHostRuntime() }\n        .animation(.easeInOut(duration: 0.2), value: controller.showWelcomeNotice)")
+    text = replace_once(text, "        .animation(.easeInOut(duration: 0.2), value: controller.showWelcomeNotice)", """        .onDisappear {
+            if !hostSessionActive() { controller.shutdownHostRuntime() }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: Notification.Name("Axilane.host.didLogout"))) { _ in
+            if !hostSessionActive() { controller.shutdownHostRuntime() }
+        }
+        .animation(.easeInOut(duration: 0.2), value: controller.showWelcomeNotice)""")
     text = replace_once(text, "                liveTelemetrySection\n", "                // No standalone telemetry panel in Axilane reference layout.\n")
     text = replace_once(text, "                    navigationRow\n", """                    navigationRow
                     RowDivider()
@@ -48,6 +56,12 @@ def adapt_content(text):
     b = text.index("                    SettingsNavRow(\n", a)
     text = text[:a] + '                    LabeledContent("GitHub 发布页", value: "独立发布源待配置")\n' + text[b:]
     text = replace_once(text, 'Text("NinebotDash v', 'Text("Axilane v')
+    text = replace_once(text, 'Text("欢迎使用 NinebotDash")', 'Text("欢迎使用 Axilane")')
+    text = replace_once(text, "添加「打开 NinebotDash」操作并保存", "添加系统「打开 App」操作并选择 Axilane 后保存")
+    text = replace_once(text, "打开 App → NinebotDash", "打开 App → Axilane")
+    text = replace_once(text, "开源免费，谨防倒卖", "仪表功能源自 NinebotDash，谨防倒卖")
+    text = replace_once(text, "本软件完全免费开源，不收取任何费用！", "NinebotDash 原项目免费开源，不收取任何费用！")
+    text = replace_once(text, "社区致谢与新功能", "NinebotDash 上游致谢与新功能")
     colors = {
         "0xF3F5FA, dark: 0x0B0E14": "0xE8E8E6, dark: 0x121214",
         "0xFFFFFF, dark: 0x151A23": "0xFFFFFF, dark: 0x242426",
@@ -118,6 +132,15 @@ def adapt_controller(text):
         lifecycleObservers.removeAll()
         stopNinebotStreaming(recordManualStop: false)
         stopNavigation()
+        navCandidateRequestID &+= 1
+        navSearchRequestID &+= 1
+        amapKeyMutationID &+= 1
+        activeCandidateTask?.cancel()
+        activeCandidateTask = nil
+        activeSearchTask?.cancel()
+        activeSearchTask = nil
+        activeKeyValidationTask?.cancel()
+        activeKeyValidationTask = nil
         blePairingClient.cancelPairing()
         bleClient.disconnect()
         externalControllerClient.disconnect()
@@ -206,6 +229,11 @@ def adapt_ble(text):
 """)
     return text
 
+def adapt_credentials(text):
+    # Preserve the original credential format and storage implementation.
+    # Only change its service namespace; never import old app credentials.
+    return replace_once(text, '"com.zyfzsi.ninebotdash.ble"', '"com.hanlin.axilane.instrument.ble"')
+
 def stage_runtime(upstream, destination):
     upstream = Path(upstream).resolve()
     destination = Path(destination).resolve()
@@ -227,10 +255,11 @@ def stage_runtime(upstream, destination):
         shutil.copyfile(upstream / name, destination / name)
     for name in LOCK["files"]:
         data = (upstream / "iOSApp" / name).read_bytes()
-        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift"):
+        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift", "KeychainCredentialStore.swift"):
             body = data.decode("utf-8")
             body = {"ContentView.swift": adapt_content, "DashboardController.swift": adapt_controller,
-                    "CoreBluetoothTransport.swift": adapt_ble}[name](body)
+                    "CoreBluetoothTransport.swift": adapt_ble,
+                    "KeychainCredentialStore.swift": adapt_credentials}[name](body)
             data = ("// Modified 2026-12-07 for unofficial Axilane integration.\n" + body).encode("utf-8")
         (sources / name).write_bytes(data)
     (sources / "AxilaneInstrumentRoot.swift").write_text("""// Axilane integration adapter, 2026-12-07.
@@ -241,13 +270,15 @@ public struct AxilaneInstrumentRoot: View {
     private let hostBattery: AxilaneHostBatteryFeed
     private let hostProjection: AxilaneProjectionHooks
     private let hostBLE: AxilaneBLEHooks
-    public init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, onCarPlay: @escaping () -> Void) {
+    private let hostSessionActive: () -> Bool
+    public init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks, hostSessionActive: @escaping () -> Bool, onCarPlay: @escaping () -> Void) {
         self.hostBattery = hostBattery
         self.hostProjection = hostProjection
         self.hostBLE = hostBLE
+        self.hostSessionActive = hostSessionActive
         self.onCarPlay = onCarPlay
     }
-    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE) }
+    public var body: some View { ContentView(onCarPlay: onCarPlay, hostBattery: hostBattery, hostProjection: hostProjection, hostBLE: hostBLE, hostSessionActive: hostSessionActive) }
 }
 #endif
 """, encoding="utf-8")
@@ -268,6 +299,29 @@ let package = Package(
 """, encoding="utf-8")
     print("Staged all", len(LOCK["files"]), "original runtime files, with host/UI and update adaptations only.")
     return destination
+
+def verify_source_only(upstream, acknowledged):
+    """Validate pinned source closure and all iOS host patches without Xcode.
+    Never mutate the supplied checkout. This is not a Swift compile or a
+    transport-overlay/core build check.
+    """
+    if not acknowledged:
+        raise ValueError("Explicit private evaluation acknowledgment required")
+    upstream = Path(upstream).resolve()
+    if upstream == ROOT or ROOT in upstream.parents:
+        raise ValueError("Separate upstream checkout required")
+    with tempfile.TemporaryDirectory(prefix="axilane-source-preflight-") as directory:
+        stage = stage_runtime(upstream, Path(directory) / "Runtime")
+        sources = stage / "Sources" / "AxilaneInstrumentRuntime"
+        generated = {p.name for p in sources.glob("*.swift")}
+        expected = set(LOCK["files"]) | {"AxilaneInstrumentRoot.swift",
+            "AxilaneHostBatteryFeed.swift", "AxilaneProjectionHooks.swift", "AxilaneBLEHooks.swift"}
+        if generated != expected:
+            raise ValueError("Generated runtime source closure mismatch")
+        for name in LOCK["license_files"]:
+            if not (stage / name).is_file():
+                raise ValueError("Missing upstream notice: " + name)
+    print("Pinned runtime source generation and closure verified; no Xcode, core overlay or iOS compilation performed.")
 
 def generate(upstream, acknowledged):
     if not acknowledged:
@@ -324,5 +378,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--upstream", required=True, type=Path)
     parser.add_argument("--acknowledge-private-evaluation", action="store_true")
+    parser.add_argument("--verify-source-only", action="store_true", help="Check pinned source generation without Xcode or checkout mutation")
     args = parser.parse_args()
-    generate(args.upstream, args.acknowledge_private_evaluation)
+    if args.verify_source_only:
+        verify_source_only(args.upstream, args.acknowledge_private_evaluation)
+    else:
+        generate(args.upstream, args.acknowledge_private_evaluation)

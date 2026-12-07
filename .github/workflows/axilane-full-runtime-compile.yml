@@ -37,6 +37,7 @@ jobs:
       - name: Generate full upstream runtime and host project
         run: |
           python3 -m py_compile AxilaneIntegration/prepare_full_runtime.py
+          python3 AxilaneIntegration/prepare_full_runtime.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-private-evaluation --verify-source-only
           python3 AxilaneIntegration/prepare_full_runtime.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-private-evaluation
       - name: Compile linked upstream runtime (no signing or artifacts)
         run: |

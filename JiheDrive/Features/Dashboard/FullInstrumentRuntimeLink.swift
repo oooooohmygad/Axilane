@@ -6,6 +6,7 @@ import AxilaneInstrumentRuntime
 @MainActor
 struct FullInstrumentRuntimeLink: View {
     let onCarPlay: () -> Void
+    @EnvironmentObject private var model: AppModel
     @State private var hostBattery = AxilaneHostBatteryFeed()
 
     var body: some View {
@@ -18,7 +19,7 @@ struct FullInstrumentRuntimeLink: View {
             InstrumentPeripheralOwnership.shared.release(id, owner: owner)
         }, releaseAll: { owner in
             InstrumentPeripheralOwnership.shared.releaseAll(owner: owner)
-        }), onCarPlay: onCarPlay)
+        }), hostSessionActive: { [weak model] in model?.isLoggedIn == true }, onCarPlay: onCarPlay)
             .task { @MainActor in
                 defer { hostBattery.clear() }
                 while !Task.isCancelled {

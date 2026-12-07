@@ -56,6 +56,11 @@ struct RootView: View {
         }
         .onChange(of: model.isLoggedIn) { _, loggedIn in
             KeyboardAvoidance.setKeyboardRegion(!loggedIn)
+            #if AXILANE_FULL_RUNTIME
+            if !loggedIn {
+                NotificationCenter.default.post(name: Notification.Name("Axilane.host.didLogout"), object: nil)
+            }
+            #endif
         }
         .task(id: model.isLoggedIn) {
             guard model.isLoggedIn else { return }
