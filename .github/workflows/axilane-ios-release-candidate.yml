@@ -2,7 +2,7 @@ name: Axilane cloud iOS release candidate
 
 on:
   push:
-    branches: [axilane/independent-history, axilane/release-prep, axilane/ipa-validation, main]
+    branches: [axilane/release-pipeline, main]
     paths:
       - 'JiheDrive/**'
       - 'JiheDriveWidget/**'
@@ -11,17 +11,18 @@ on:
       - 'Sync/upstreams.json'
       - '.github/workflows/axilane-ios-release-candidate.yml'
   workflow_dispatch:
+  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
   group: axilane-cloud-release-candidate-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   device-build:
-    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/independent-history' || github.ref == 'refs/heads/axilane/release-prep' || github.ref == 'refs/heads/axilane/ipa-validation' || github.ref == 'refs/heads/main')
+    if: github.repository == 'oooooohmygad/Axilane' && (github.ref == 'refs/heads/axilane/release-pipeline' || github.ref == 'refs/heads/main')
     runs-on: macos-15
     timeout-minutes: 60
     steps:
@@ -60,7 +61,7 @@ jobs:
           set -eu
           "$RUNNER_TEMP/axilane-mfi-preflight"
       - name: Report compile-only scope
-        run: echo 'Credential-free cloud validation; no MFi certification, signing or public artifact.'
+        run: echo 'Unsigned IPA for user self-signing; MFi identity is separate and not bundled.'
       - name: Fetch pinned upstream and generate the complete runtime
         shell: bash
         run: |
@@ -113,8 +114,49 @@ jobs:
           set -euo pipefail
           APP="$RUNNER_TEMP/axilane-device-build/Build/Products/Release-iphoneos/Axilane.app"
           python3 AxilaneIntegration/validate_ipa_layout.py --app "$APP"
+      - name: Retain verified unsigned IPA for Main release
+        if: github.ref == 'refs/heads/main'
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP="$RUNNER_TEMP/axilane-device-build/Build/Products/Release-iphoneos/Axilane.app"
+          OUT="$RUNNER_TEMP/axilane-release"
+          python3 AxilaneIntegration/validate_ipa_layout.py --app "$APP" --output-dir "$OUT"
+          cp "$RUNNER_TEMP/NinebotDash/LICENSE" "$OUT/NinebotDash-LICENSE.txt"
+          cp "$RUNNER_TEMP/NinebotDash/NOTICE" "$OUT/NinebotDash-NOTICE.txt"
+      - name: Transfer verified unsigned release files
+        if: github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@v4
+        with:
+          name: axilane-unsigned-${{ github.sha }}
+          path: ${{ runner.temp }}/axilane-release/
+          if-no-files-found: error
+          retention-days: 1
       - name: Remove temporary self-test executable and device output
         if: always()
         run: |
           rm -f "$RUNNER_TEMP/axilane-mfi-preflight"
           rm -rf "$RUNNER_TEMP/axilane-device-build"
+
+  publish:
+    needs: device-build
+    if: github.repository == 'oooooohmygad/Axilane' && github.ref == 'refs/heads/main'
+    permissions:
+      contents: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: axilane-unsigned-${{ github.sha }}
+          path: release-files
+      - name: Publish verified unsigned IPA without overwriting versions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 AxilaneIntegration/publish_unsigned_release.py release-files
