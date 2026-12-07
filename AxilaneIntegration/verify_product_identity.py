@@ -34,6 +34,9 @@ for marker in ("name: Axilane\n", "  Axilane:\n", "  AxilaneWidget:\n", "PRODUCT
 require("PRODUCT_NAME: JiheDrive" not in project, "legacy product name")
 require("INFOPLIST_FILE: JiheDriveWidget/Info.plist" in project and not re.search(r"(?m)^\s*info:\s*$", project), "tracked plists must not be overwritten by XcodeGen")
 require(widget["NSExtension"]["NSExtensionPointIdentifier"] == "com.apple.widgetkit-extension", "widget extension point")
+require(not re.search(r"(?m)^\s*entitlements:\s*$", project), "tracked entitlements must not be overwritten by XcodeGen")
+for ent_path in ("JiheDrive/JiheDrive.entitlements", "JiheDriveWidget/JiheDriveWidget.entitlements"):
+    require("CODE_SIGN_ENTITLEMENTS: " + ent_path in project, ent_path + " signing binding")
 full_workflow = read(".github/workflows/axilane-full-runtime-compile.yml")
 require("bash AxilaneIntegration/validate_full_runtime.sh --acknowledge-private-evaluation" in full_workflow, "canonical full runtime validation")
 require("AXILANE_FULL_RUNTIME" in read("AxilaneIntegration/prepare_full_runtime.py"), "integrated build flag")
