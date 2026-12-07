@@ -235,6 +235,46 @@ def adapt_credentials(text):
     # Only change its service namespace; never import old app credentials.
     return replace_once(text, '"com.zyfzsi.ninebotdash.ble"', '"com.hanlin.axilane.instrument.ble"')
 
+def verify_resource_files(directory, expected):
+    """Require the pinned byte-for-byte resource closure, not a recreated theme."""
+    if not directory.is_dir():
+        raise ValueError("Missing original resource directory: " + str(directory))
+    actual = {p.relative_to(directory).as_posix(): p
+              for p in directory.rglob("*") if p.is_file()}
+    if set(actual) != set(expected):
+        missing = sorted(set(expected) - set(actual))
+        extra = sorted(set(actual) - set(expected))
+        raise ValueError(f"Original resource closure mismatch: missing={missing}, extra={extra}")
+    for name, digest in expected.items():
+        if actual[name].is_symlink() or git_blob(actual[name].read_bytes()) != digest:
+            raise ValueError("Original resource blob mismatch: " + name)
+
+def verify_upstream_resources(upstream):
+    resource = LOCK["core_resources"]
+    if git_blob((upstream / "Package.swift").read_bytes()) != resource["package_blob"]:
+        raise ValueError("Original resource package declaration changed")
+    tree = subprocess.check_output(
+        ["git", "-C", str(upstream), "rev-parse", "HEAD:" + resource["path"]],
+        text=True).strip()
+    if tree != resource["tree"]:
+        raise ValueError("Original resource tree changed")
+    verify_resource_files(upstream / resource["path"], resource["files"])
+    print("Verified", len(resource["files"]), "original core resource blobs.")
+
+def verify_built_resources(app, acknowledged):
+    """Check the actual simulator application contains the original SwiftPM resources."""
+    if not acknowledged:
+        raise ValueError("Explicit private evaluation acknowledgment required")
+    app = Path(app).resolve()
+    if app.suffix != ".app" or not app.is_dir():
+        raise ValueError("Expected a built Axilane application directory")
+    resource = LOCK["core_resources"]
+    bundles = [p for p in app.rglob(resource["bundle"]) if p.is_dir()]
+    if len(bundles) != 1:
+        raise ValueError("Expected exactly one original SwiftPM resource bundle in the app")
+    verify_resource_files(bundles[0] / "Resources", resource["files"])
+    print("Built application contains all", len(resource["files"]), "original core resource blobs.")
+
 def verify_host_capabilities(upstream):
     """Check the original runtime's OS declarations survive host integration."""
     with (upstream / "iOSApp" / "Info.plist").open("rb") as f:
@@ -262,6 +302,7 @@ def stage_runtime(upstream, destination):
     if git("rev-parse", "HEAD") != LOCK["commit"] or git("status", "--porcelain", "--untracked-files=all"):
         raise ValueError("Full runtime requires a pristine pinned checkout")
     verify_host_capabilities(upstream)
+    verify_upstream_resources(upstream)
     actual = {p.name for p in (upstream / "iOSApp").glob("*.swift")}
     if actual != set(LOCK["files"]) | {LOCK["excluded_entry"]}:
         raise ValueError("Runtime file closure changed")
@@ -395,11 +436,17 @@ def generate(upstream, acknowledged):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--upstream", required=True, type=Path)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--upstream", type=Path)
+    source.add_argument("--verify-built-app", type=Path, help="Check original resources inside the built simulator app")
     parser.add_argument("--acknowledge-private-evaluation", action="store_true")
     parser.add_argument("--verify-source-only", action="store_true", help="Check pinned source generation without Xcode or checkout mutation")
     args = parser.parse_args()
-    if args.verify_source_only:
+    if args.verify_built_app:
+        if args.verify_source_only:
+            parser.error("--verify-source-only requires --upstream")
+        verify_built_resources(args.verify_built_app, args.acknowledge_private_evaluation)
+    elif args.verify_source_only:
         verify_source_only(args.upstream, args.acknowledge_private_evaluation)
     else:
         generate(args.upstream, args.acknowledge_private_evaluation)
