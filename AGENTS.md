@@ -35,3 +35,6 @@ Owner confirms all six existing Axilane Secrets are retained: AXILANE_ANDROID_KE
 
 ## Public visibility safety gate
 The owner requested public visibility. Do not change visibility until historical credential objects, refs and PR references have been remediated and source/asset redistribution rights verified. The three previously tracked accessory identity files are removed from the development tip and ignored; this does not erase them from imported history or the frozen baseline. Preserve the original source repository. Never copy, disclose or print secret values. The six existing repository Secrets remain unchanged; authorized credential rotation may be required after exposure assessment. Do not package credentials or publish while distribution is unapproved.
+
+## Independent history candidate
+The independent-history branch descends from the original target main and imports the reviewed integration snapshot without importing upstream commit ancestry. Preserve attribution and notices; never claim upstream authorship. Run independent branch CI before promotion. Historical branches and PR references are not yet remediated. No release, credential exposure remediation claim, or source rights approval implied by the snapshot.
