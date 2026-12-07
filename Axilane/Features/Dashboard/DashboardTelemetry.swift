@@ -4,7 +4,7 @@ import Foundation
 /// Current/power retain upstream sign convention until hardware normalization is validated.
 struct DashboardBatterySample: Equatable {
     enum Source: String, Equatable {
-        case bms, blueBabe, zx, dl
+        case bms, blueBabe, zx, dl, nativeBMS
     }
     enum Flow: String, Equatable { case unknown, idle, charging, discharging }
     let source: Source
@@ -69,4 +69,12 @@ extension DashboardBatterySample {
         case .discharging: return abs(i) > 0.1 && abs(p) > 0 ? abs(p) : nil
         }
     }
+}
+
+
+/// Controller readings are distinct from battery terminal power.
+struct DashboardControllerProjectionSample: Equatable {
+    let speedKmh: Double?
+    let powerW: Double?
+    var hasAnyValue: Bool { speedKmh != nil || powerW != nil }
 }

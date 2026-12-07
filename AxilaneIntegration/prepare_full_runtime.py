@@ -63,7 +63,7 @@ def adapt_content(text):
             }
 """, "")
     a = text.index("    private var externalControllerRow: some View {")
-    b = text.index("\n    private ", text.index("    private var batteryRow: some View {", a) + 1)
+    b = text.index("\n    // MARK: Tools", text.index("    private var batteryRow: some View {", a) + 1)
     text = text[:a] + text[b:]
     for name in ("battery", "externalController"):
         text = replace_once(text, "        case " + name + "\n", "")
@@ -386,9 +386,10 @@ public final class AxilaneInstrumentSession: ObservableObject {
         let t = controller.controllerTelemetry
         let speed = t.freshSpeedKmh(at: ProcessInfo.processInfo.systemUptime, now: now)
         guard let observed = t.lastUpdatedAt, (0...3).contains(now.timeIntervalSince(observed)) else {
-            return (speed, nil, nil, nil)
+            return (speed.flatMap { $0.isFinite ? $0 : nil }, nil, nil, nil)
         }
-        return (speed, t.powerWatts, t.packVoltageVolts, t.lineCurrentAmps)
+        func finite(_ v: Double?) -> Double? { v.flatMap { $0.isFinite ? $0 : nil } }
+        return (finite(speed), finite(t.powerWatts), finite(t.packVoltageVolts), finite(t.lineCurrentAmps))
     }
     public func nativeBatteryReadings(now: Date = Date()) -> (observedAt: Date, soc: Int?, voltage: Double?, current: Double?, power: Double?)? {
         guard controller.bmsState.isConnected else { return nil }
