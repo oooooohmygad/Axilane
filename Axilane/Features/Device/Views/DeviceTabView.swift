@@ -744,13 +744,15 @@ struct DeviceTabView: View {
     private func deviceSummary(_ kind: DeviceKind) -> some View {
         switch kind {
         case .bms:
-            let rt = bmsStore.realtime
+            let isHuangjin = ble.connectedDevice(for: .bms)?.bmsBrand == .huangjin
+            let rt = isHuangjin ? bmsStore.freshHuangjinRealtime : bmsStore.realtime
+            let missing = isHuangjin && rt == nil
             let soc = rt?.soc ?? 0
             return AnyView(HStack(spacing: 8) {
-                summaryTile(value: "\(soc)", unit: "%", label: "电量", color: Theme.green)
-                summaryTile(value: String(format: "%.1f", rt?.totalVoltage ?? 0), unit: "V", label: "电压", color: Theme.brand)
-                summaryTile(value: String(format: "%.1f", abs(rt?.current ?? 0)), unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
-                summaryTile(value: "\(rt.map { abs($0.power) } ?? 0)", unit: "W", label: "功率", color: Theme.orange)
+                summaryTile(value: missing ? "--" : "\(soc)", unit: "%", label: "电量", color: Theme.green)
+                summaryTile(value: missing ? "--" : String(format: "%.1f", rt?.totalVoltage ?? 0), unit: "V", label: "电压", color: Theme.brand)
+                summaryTile(value: missing ? "--" : String(format: "%.1f", abs(rt?.current ?? 0)), unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
+                summaryTile(value: missing ? "--" : "\(rt.map { abs($0.power) } ?? 0)", unit: "W", label: "功率", color: Theme.orange)
             })
         case .shilanLight:
             // 已存记忆：显示记忆预设，点击直接下发移动（不进详情页）；未存：显示当前角度

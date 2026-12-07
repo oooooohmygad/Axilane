@@ -138,6 +138,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         var characteristics: [String: CBCharacteristic] = [:]
         var activeNotify: CBCharacteristic?
         var connectionState: ConnectionState = .idle
+        var connectionToken = UUID()
         var pendingServices = 0
         var connectContinuation: CheckedContinuation<Void, Error>?
         var notifyContinuation: CheckedContinuation<Void, Error>?
@@ -233,6 +234,12 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     func isConnected(_ kind: DeviceKind) -> Bool {
         connectionStates[kind] == .connected
+    }
+
+    /// Identity of the actual connected BMS session, including reconnects to the same UUID.
+    var bmsConnectionToken: UUID? {
+        guard let session = sessionByKind[.bms], session.connectionState == .connected else { return nil }
+        return session.connectionToken
     }
 
     func connectedDevice(for kind: DeviceKind) -> BLEDevice? {
@@ -1245,6 +1252,7 @@ extension DeviceBLEManager: CBCentralManagerDelegate {
         }
         #endif
         guard let session = session(for: peripheral) else { central.cancelPeripheralConnection(peripheral); return }
+        session.connectionToken = UUID()
         session.connectionState = .discovering
         session.characteristics = [:]
         publishState()

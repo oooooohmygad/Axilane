@@ -180,7 +180,8 @@ struct BMSOverlayCard: View {
         }
         if fields.contains(.diff) {
             let mv = Int((realtime?.voltageDiff ?? 0) * 1000)
-            parts.append(connected && realtime != nil ? "Δ\(mv)mV" : "--mV")
+            let hasDiff = realtime != nil && (realtime?.brand != .huangjin || !(realtime?.cellVoltages.isEmpty ?? true))
+            parts.append(connected && hasDiff ? "Δ\(mv)mV" : "--mV")
         }
         return parts.joined(separator: " · ")
     }

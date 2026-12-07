@@ -65,6 +65,16 @@ final class BMSStore: ObservableObject {
     /// Timestamp of a published sample; invalidated on device lifecycle transitions.
     private(set) var dashboardRealtimeObservedAt: Date?
     private var dashboardConnection = UUID()
+    private var attachedBMSConnection: UUID?
+
+    /// Do not treat a missing or old Huangjin sample as a real zero reading.
+    var freshHuangjinRealtime: BMSRealtime? {
+        guard brand == .huangjin, let attachedBMSConnection,
+              attachedBMSConnection == ble?.bmsConnectionToken,
+              let time = dashboardRealtimeObservedAt,
+              (0...8).contains(Date().timeIntervalSince(time)) else { return nil }
+        return realtime
+    }
     /// 蚂蚁通道自动诊断任务：轮询启动后短时间内无 0x11 实时帧 → 自动轮换 GATT 通道
     private var autoDiagTask: Task<Void, Never>?
     private var lastAutoDiagAt = Date.distantPast
@@ -74,6 +84,9 @@ final class BMSStore: ObservableObject {
     private static let antComAddressRegister: UInt16 = 0x02C2
 
     func attach(_ ble: DeviceBLEManager) {
+        let token = ble.bmsConnectionToken
+        if brand == .huangjin, let token, attachedBMSConnection == token, self.ble === ble { return }
+        attachedBMSConnection = token
         dashboardConnection = UUID()
         let connection = dashboardConnection
         dashboardRealtimeObservedAt = nil
@@ -101,6 +114,9 @@ final class BMSStore: ObservableObject {
         ble.registerDataHandler("bms") { [weak self] data in
             Task { @MainActor in
                 guard let self, self.dashboardConnection == connection else { return }
+                if self.brand == .huangjin {
+                    guard let token, token == self.ble?.bmsConnectionToken else { return }
+                }
                 self.feed(data)
             }
         }
@@ -108,7 +124,9 @@ final class BMSStore: ObservableObject {
 
     func deactivate() {
         dashboardConnection = UUID()
+        attachedBMSConnection = nil
         dashboardRealtimeObservedAt = nil
+        if brand == .huangjin { realtime = nil }
         ble?.unregisterDataHandler("bms")
         pollLoop.stop()
         autoDiagTask?.cancel()
@@ -117,6 +135,9 @@ final class BMSStore: ObservableObject {
     }
 
     func startPolling() {
+        if brand == .huangjin {
+            guard !huangjin.halted, !pollLoop.isRunning else { return }
+        }
         isPolling = true
         pollLoop.start(
             interval: { [weak self] in self?.pollInterval ?? 1.0 },
@@ -208,8 +229,15 @@ final class BMSStore: ObservableObject {
                 appendLog("嘉佰达轮询失败：\(error.localizedDescription)")
             }
         case .huangjin:
+            guard let attachedBMSConnection, attachedBMSConnection == ble.bmsConnectionToken else { return }
             guard let request = huangjin.nextRequest(now: ProcessInfo.processInfo.systemUptime) else {
-                if huangjin.halted { channelStatus = "黄金锂电读取超时，请重新连接" }
+                if huangjin.halted {
+                    dashboardRealtimeObservedAt = nil
+                    realtime = nil
+                    channelStatus = "黄金锂电读取超时，请重新连接"
+                    pollLoop.stop()
+                    isPolling = false
+                }
                 return
             }
             do { try await ble.write(request, kind: .bms) }
