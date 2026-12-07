@@ -99,7 +99,9 @@
     "JiheDrive/Features/Device/Stores/MeterStores.swift",
     "JiheDrive/Features/Device/Stores/DLMeterStore.swift",
     "JiheDrive/Features/Device/BLE/DeviceBLEManager.swift",
-    "JiheDrive/App/RootView.swift"
+    "JiheDrive/App/RootView.swift",
+    "JiheDrive/App/OpenAxilaneIntent.swift",
+    "JiheDrive/Core/CarPlayMirror/MirrorCrashCatcher.swift"
   ],
   "review_required": [
     "license",

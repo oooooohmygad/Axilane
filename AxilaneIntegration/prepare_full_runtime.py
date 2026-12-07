@@ -58,7 +58,7 @@ def adapt_content(text):
     text = text[:a] + '                    LabeledContent("GitHub 发布页", value: "独立发布源待配置")\n' + text[b:]
     text = replace_once(text, 'Text("NinebotDash v', 'Text("Axilane v')
     text = replace_once(text, 'Text("欢迎使用 NinebotDash")', 'Text("欢迎使用 Axilane")')
-    text = replace_once(text, "添加「打开 NinebotDash」操作并保存", "添加系统「打开 App」操作并选择 Axilane 后保存")
+    text = replace_once(text, "添加「打开 NinebotDash」操作并保存", "添加「打开 Axilane」操作并保存")
     text = replace_once(text, "打开 App → NinebotDash", "打开 App → Axilane")
     text = replace_once(text, "开源免费，谨防倒卖", "仪表功能源自 NinebotDash，谨防倒卖")
     text = replace_once(text, "本软件完全免费开源，不收取任何费用！", "NinebotDash 原项目免费开源，不收取任何费用！")

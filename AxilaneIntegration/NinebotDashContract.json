@@ -506,9 +506,9 @@
     },
     "product_identity": "Welcome and shortcut instructions use Axilane; upstream attribution and notices retained; instrument BLE credential service com.hanlin.axilane.instrument.ble",
     "launch_parity": {
-      "status": "host startup wiring committed; runtime validation pending",
+      "status": "host startup and dedicated shortcut wiring committed; iOS metadata and runtime validation pending",
       "auto_mount": "authenticated cold launch only if original nd_has_ever_connected_ble and nd_auto_cast_on_dash_wifi preferences are both true; normal first manual entry retained",
-      "shortcut": "system Open App → Axilane; original dedicated AppIntent not imported",
+      "shortcut": "dedicated OpenAxilaneIntent adapted from pinned upstream; system Open App → Axilane fallback retained; foreground only, host login and original configured auto-cast gates unchanged",
       "socket": "SIGPIPE ignored in full-runtime host startup as in original app",
       "limitations": "no actual iOS shortcut, BLE, projection, or socket regression verified"
     }

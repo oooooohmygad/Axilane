@@ -36,6 +36,7 @@ targets:
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
       - target: AxilaneWidget
+      - sdk: AppIntents.framework
       - sdk: MapKit.framework
       - sdk: CoreLocation.framework
       - sdk: Security.framework
