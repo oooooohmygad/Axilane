@@ -516,8 +516,18 @@
       "status": "host full-screen cover and visibility wiring committed; iOS validation pending",
       "preview": "original ThemeGalleryView zoomOverlay, renderer, selection and gestures retained",
       "visibility": "original theme preview pauses when host instrument tab is inactive or CarPlay is presented; close zoom when inactive",
-      "orientation": "host portrait policy and existing CarPlay manual rotation unchanged; no new native landscape policy",
+      "orientation": "instrument tab permits original portrait and both landscape orientations, suspended during CarPlay; host portrait restoration on tab exit/logout; existing CarPlay explicit mask retained; iOS rotation validation pending",
       "projection": "no changes to real casting or controller lifecycle"
+    },
+    "background_parity": {
+      "status": "original controller lifecycle observers and background power policy retained by source inspection",
+      "notifications": [
+        "UIApplication.willEnterForegroundNotification",
+        "UIApplication.didBecomeActiveNotification",
+        "UIApplication.didEnterBackgroundNotification"
+      ],
+      "behavior": "original pipeline, GPS/IMU resume, BLE standby, Wi-Fi polling, keep-alive and streaming handling unchanged; no duplicate host observer",
+      "validation": "physical lock/unlock and background execution not yet verified"
     }
   }
 }

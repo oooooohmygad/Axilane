@@ -58,6 +58,7 @@ struct RootView: View {
             KeyboardAvoidance.setKeyboardRegion(!loggedIn)
             #if AXILANE_FULL_RUNTIME
             if !loggedIn {
+                AppDelegate.setInstrumentRotationAllowed(false)
                 NotificationCenter.default.post(name: Notification.Name("Axilane.host.didLogout"), object: nil)
             }
             #endif

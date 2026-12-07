@@ -8,8 +8,10 @@ struct FullInstrumentTabHost: View {
     @Environment(\.activeMainTab) private var activeMainTab
     @State private var showingCarPlay = false
     @State private var projectionConflict = false
+    private var instrumentVisible: Bool { activeMainTab == .mirror && !showingCarPlay }
+
     var body: some View {
-        FullInstrumentRuntimeLink(hostVisible: activeMainTab == .mirror && !showingCarPlay) {
+        FullInstrumentRuntimeLink(hostVisible: instrumentVisible) {
             guard ProjectionSessionGate.shared.owner == nil ||
                   ProjectionSessionGate.shared.owner == .carPlay else {
                 projectionConflict = true
@@ -18,6 +20,9 @@ struct FullInstrumentTabHost: View {
             showingCarPlay = true
         }
         .padding(.bottom, 76)
+        .onChange(of: instrumentVisible, initial: true) { _, visible in
+            AppDelegate.setInstrumentRotationAllowed(visible)
+        }
         .sheet(isPresented: $showingCarPlay) {
             VStack(spacing: 0) {
                 HStack {

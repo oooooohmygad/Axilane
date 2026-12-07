@@ -28,15 +28,48 @@ struct AxilaneApp: App {
     }
 }
 
-/// 方向门控：全 App 默认竖屏；CarPlay 全屏呈现期间放行横屏（由 fullscreen 开关切换）
+/// 方向门控：普通页面默认竖屏；CarPlay 保留原有手动方向，原生仪表可随设备旋转。
 final class AppDelegate: NSObject, UIApplicationDelegate {
     static var orientationMask: UIInterfaceOrientationMask = .portrait
+
+    #if AXILANE_FULL_RUNTIME
+    // Independent of CarPlay's existing explicit fullscreen direction mask.
+    private static var instrumentRotationAllowed = false
+
+    @MainActor
+    static func setInstrumentRotationAllowed(_ allowed: Bool) {
+        guard instrumentRotationAllowed != allowed else { return }
+        instrumentRotationAllowed = allowed
+        // Don't override the existing CarPlay explicit landscape selection.
+        guard orientationMask == .portrait else { return }
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        guard let scene = scenes.first(where: { $0.activationState == .foregroundActive })
+                ?? scenes.first(where: { $0.activationState == .foregroundInactive }) else { return }
+        if let root = scene.windows.first(where: { $0.isKeyWindow })?.rootViewController {
+            var current: UIViewController? = root
+            while let controller = current {
+                controller.setNeedsUpdateOfSupportedInterfaceOrientations()
+                current = controller.presentedViewController
+            }
+        }
+        // Opening the instrument permits normal system rotation, without
+        // forcing landscape. Returning to the portrait-only host restores it.
+        if !allowed && scene.interfaceOrientation.isLandscape {
+            scene.requestGeometryUpdate(.iOS(interfaceOrientations: .portrait)) { _ in }
+        }
+    }
+    #endif
 
     func application(
         _ application: UIApplication,
         supportedInterfaceOrientationsFor window: UIWindow?
     ) -> UIInterfaceOrientationMask {
-        Self.orientationMask
+        #if AXILANE_FULL_RUNTIME
+        if Self.instrumentRotationAllowed && Self.orientationMask == .portrait {
+            return .allButUpsideDown
+        }
+        #endif
+        return Self.orientationMask
     }
 
     /// 后台下载把 App 唤醒来送事件：接住系统给的 completionHandler，
