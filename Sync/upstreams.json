@@ -292,12 +292,12 @@
       "tag": "v1.0.2",
       "name": "Axilane v1.0.2",
       "ipa": "Axilane-1.0.2.ipa",
-      "state": "CarPlay local identity import reliability patch; v1.0.1 published",
+      "state": "minimal CarPlay local identity import repair; existing v1.0.1 remains published",
       "build_metadata": "<!-- Axilane build metadata\nbuild: 372\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "修复 CarPlay 身份导入先删除文件、保存失败无提示的问题。",
-        "身份配对验证与 Keychain 回读成功后才清除暂存文件；兼容旧身份记录，完整新文件可替换无效记录。",
-        "显示具体缺失文件、证书配对或 Keychain 错误及导入目录状态；从文件 App 返回时重新检查身份。"
+        "保留原项目 CarPlay 认证、投屏协议及三项 Keychain 身份存储格式，兼容既有身份记录。",
+        "修复本机身份导入时提前删除文件及保存失败不报错的问题；配对和回读成功后才清除暂存文件。",
+        "显示实际缺失文件、证书配对及 Keychain 错误，返回应用时重新检查身份。"
       ]
     }
   },

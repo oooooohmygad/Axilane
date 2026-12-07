@@ -6,9 +6,8 @@ import Security
 /// 同机 CarPlay 的配件认证（iAP2 0xAA00-0xAA05 与 RTSP /auth-setup）都依赖这份身份。
 ///
 /// 来源优先级：
-/// 1. Keychain（首次导入后持久化）
-/// 2. App 内置资源 Certificate.p7b / Leaf.cer / Private.x963
-/// 3. 「文件」App → Axilane → IdentityImport/ 目录下的三件套（导入后删除私钥暂存）
+/// 完整的本机导入优先（用于显式替换失效身份）；其他情况下先读取原有 Keychain，
+/// 再使用原有 Bundle 资源来源。公开 IPA 不包含配件认证私钥。
 struct CPAccessoryIdentity {
 
     let certificateChain: Data
@@ -88,8 +87,7 @@ struct CPAccessoryIdentity {
     private static let chainAccount = "certificate-chain"
     private static let leafAccount = "leaf-certificate"
     private static let keyAccount = "private-key-x963"
-    // One record prevents a partial update from mixing different certificate/key sets.
-    private static let identityAccount = "identity-record-v2"
+    // Preserve the original three-account identity storage layout.
     private static let loadLock = NSRecursiveLock()
 
     static let importInstructions = "请将 certificate.p7b、leaf.cer、private.x963 放入「文件」App → 我的 iPhone → Axilane → IdentityImport/。"
@@ -132,7 +130,7 @@ struct CPAccessoryIdentity {
     static func deleteStoredIdentity() {
         loadLock.lock()
         defer { loadLock.unlock() }
-        for account in [identityAccount, chainAccount, leafAccount, keyAccount] {
+        for account in [chainAccount, leafAccount, keyAccount] {
             SecItemDelete(query(account: account, returnData: false) as CFDictionary)
         }
     }
@@ -189,44 +187,42 @@ struct CPAccessoryIdentity {
     }
 
     private static func readKeychain() throws -> (Data, Data, Data)? {
-        if let record = try readAccount(identityAccount) {
-            guard let values = try? PropertyListDecoder().decode([String: Data].self, from: record),
-                  let chain = values[chainAccount], let leaf = values[leafAccount], let key = values[keyAccount] else {
-                throw IdentityError.invalid("Keychain 身份记录不完整；请重新导入")
-            }
-            return (chain, leaf, key)
-        }
-        // Read-only compatibility with the previous three-account layout.
+        // Keep the original service and account names, including identities
+        // already persisted by the 1.0.0/1.0.1 implementation.
         let chain = try readAccount(chainAccount)
         let leaf = try readAccount(leafAccount)
         let key = try readAccount(keyAccount)
         if let chain, let leaf, let key { return (chain, leaf, key) }
         if chain != nil || leaf != nil || key != nil {
-            throw IdentityError.invalid("旧 Keychain 身份记录不完整；请重新导入")
+            throw IdentityError.invalid("Keychain 身份记录不完整；请重新导入")
         }
         return nil
     }
 
     private static func persist(chain: Data, leaf: Data, key: Data) throws {
-        let record = try PropertyListEncoder().encode([chainAccount: chain, leafAccount: leaf, keyAccount: key])
-        let selector = query(account: identityAccount, returnData: false)
-        var add = selector
-        add[kSecValueData as String] = record
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        // CarPlay identity is app-local; do not depend on a Widget shared group
-        // that may be missing after independent signing.
-        var status = SecItemAdd(add as CFDictionary, nil)
-        if status == errSecDuplicateItem {
-            status = SecItemUpdate(selector as CFDictionary, [kSecValueData as String: record] as CFDictionary)
+        func write(_ account: String, _ value: Data) throws {
+            let selector = query(account: account, returnData: false)
+            var add = selector
+            add[kSecValueData as String] = value
+            add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+            var status = SecItemAdd(add as CFDictionary, nil)
+            if status == errSecDuplicateItem {
+                status = SecItemUpdate(selector as CFDictionary, [kSecValueData as String: value] as CFDictionary)
+            }
+            // Do not delete an existing identity on an entitlement or write error.
+            guard status == errSecSuccess else {
+                throw IdentityError.security("配件身份 Keychain 保存", status)
+            }
         }
-        guard status == errSecSuccess else {
-            throw IdentityError.security("配件身份 Keychain 保存", status)
-        }
+        // Same three entries as the original project. Staged input is retained
+        // if any write fails, so an interrupted import can be retried.
+        try write(chainAccount, chain)
+        try write(leafAccount, leaf)
+        try write(keyAccount, key)
         guard let (savedChain, savedLeaf, savedKey) = try readKeychain(),
               savedChain == chain, savedLeaf == leaf, savedKey == key else {
             throw IdentityError.invalid("Keychain 回读校验失败；导入文件已保留")
         }
-        // The original cryptographic pairing check still applies to the stored bytes.
         _ = try CPAccessoryIdentity(certificateChain: savedChain, leafCertificate: savedLeaf, privateKeyX963: savedKey)
     }
 
