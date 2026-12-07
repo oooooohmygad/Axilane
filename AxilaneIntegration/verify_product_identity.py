@@ -3,6 +3,7 @@
 import json
 import plistlib
 import re
+import subprocess
 from pathlib import Path
 
 root = Path(__file__).resolve().parent.parent
@@ -13,6 +14,13 @@ def read(path):
 def require(condition, message):
     if not condition:
         raise SystemExit("Axilane identity check failed: " + message)
+
+# Reject tracked accessory identity resources, even when locally ignored.
+tracked = subprocess.check_output(
+    ["git", "-C", str(root), "ls-files", "-z", "--", "JiheDrive/Resources/Identity/"],
+    text=True,
+)
+require(not tracked, "tracked accessory credentials; never publish repository history")
 
 app = plistlib.loads((root / "JiheDrive/Info.plist").read_bytes())
 widget = plistlib.loads((root / "JiheDriveWidget/Info.plist").read_bytes())

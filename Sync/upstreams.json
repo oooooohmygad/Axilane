@@ -102,7 +102,8 @@
     "JiheDrive/App/RootView.swift",
     "JiheDrive/App/OpenAxilaneIntent.swift",
     "JiheDrive/Core/CarPlayMirror/MirrorCrashCatcher.swift",
-    "AxilaneIntegration/validate_full_runtime.sh"
+    "AxilaneIntegration/validate_full_runtime.sh",
+    ".gitignore"
   ],
   "review_required": [
     "license",
@@ -255,6 +256,19 @@
         "exclusions": "not full certificate-chain trust, physical accessory negotiation, Apple application signing, packaging or publication",
         "state": "implemented; not executed"
       }
+    },
+    "visibility_transition": {
+      "requested": "public",
+      "current": "private",
+      "state": "blocked_pending_history_and_distribution_review",
+      "credential_paths_removed_from_development_tip": [
+        "JiheDrive/Resources/Identity/certificate.p7b",
+        "JiheDrive/Resources/Identity/leaf.cer",
+        "JiheDrive/Resources/Identity/private.x963"
+      ],
+      "history_cleanup": "not performed; imported history and baseline still contain credential objects",
+      "rights_review": "pending source and assets redistribution permission",
+      "release_enabled": false
     }
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"

@@ -29,3 +29,6 @@ ZLink*/
 /Payload/
 /Axilane-unsigned.ipa
 /Axilane.xcodeproj/
+
+# Private accessory credentials: never commit, including in public history.
+/JiheDrive/Resources/Identity/
