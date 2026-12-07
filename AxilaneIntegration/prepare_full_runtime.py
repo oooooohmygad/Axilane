@@ -174,6 +174,13 @@ def adapt_external_controller_view(text):
                 }
             }
         }""")
+    # Keep the four live controller readings in its dedicated settings only.
+    text = replace_once(text, '                        Text("控制器 \\(spd) | 功率 \\(pwr) | 电压 \\(volt)")',
+                        '''                        Text("控制器 \\(spd) | 功率 \\(pwr) | 电压 \\(volt)")
+                        let age = t.lastUpdatedAt.map { context.date.timeIntervalSince($0) }
+                        let amps = age.map { (0...3).contains($0) } == true
+                            ? t.lineCurrentAmps.flatMap { $0.isFinite ? $0 : nil } : nil
+                        Text("电流 " + (amps.map { String(format: "%.1f A", $0) } ?? "-- A"))''')
     return text
 
 def adapt_controller(text):
@@ -570,6 +577,21 @@ public struct AxilaneControllerScanPanel: View {
             }
             .padding(14)
             .background(surface, in: RoundedRectangle(cornerRadius: 14))
+            if !controller.isControllerActive {
+                Button {
+                    controller.stopExternalControllerScan()
+                    onSelected()
+                } label: {
+                    HStack {
+                        Label("控制器设置", systemImage: "gearshape")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .foregroundStyle(ink).padding(14)
+                    .background(surface, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            }
             if controller.isControllerActive {
                 Button {
                     controller.stopExternalControllerScan()

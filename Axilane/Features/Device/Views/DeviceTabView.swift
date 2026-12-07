@@ -34,6 +34,7 @@ struct DeviceTabView: View {
     @State private var scanAutoConnectName: String?
     /// 从单条「计量模块」入口进扫描页：只显示两类计量设备
     @State private var scanMeterGroupOnly = false
+    @State private var scanControllerOnly = false
     @State private var path = NavigationPath()
     #if AXILANE_FULL_RUNTIME
     @EnvironmentObject private var instrumentRuntime: SharedInstrumentDeviceRuntime
@@ -104,6 +105,7 @@ struct DeviceTabView: View {
             scanFilter: scanFilter,
             scanAutoConnectName: scanAutoConnectName,
             scanMeterGroupOnly: scanMeterGroupOnly,
+            scanControllerOnly: scanControllerOnly,
             onOpenCompatibleBattery: compatibleBatteryScanAction,
             onOpenController: controllerScanAction,
             onConnectedKind: { kind in path.append(kind) },
@@ -181,6 +183,7 @@ struct DeviceTabView: View {
         let scanFilter: DeviceKind?
         let scanAutoConnectName: String?
         let scanMeterGroupOnly: Bool
+        let scanControllerOnly: Bool
         let onOpenCompatibleBattery: (() -> Void)?
         @State private var openCompatibleBatteryAfterScan = false
         let onOpenController: (() -> Void)?
@@ -220,6 +223,7 @@ struct DeviceTabView: View {
                         },
                         autoConnectName: scanAutoConnectName,
                         meterGroupOnly: scanMeterGroupOnly,
+                        controllerOnly: scanControllerOnly,
                         onOpenCompatibleBattery: onOpenCompatibleBattery == nil ? nil : {
                             openCompatibleBatteryAfterScan = true
                             showScan = false
@@ -483,15 +487,18 @@ struct DeviceTabView: View {
 
     #if AXILANE_FULL_RUNTIME
     private var controllerDeviceCard: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
             let session = instrumentRuntime.session
             let connected = session?.controllerConnected == true
             let active = session?.controllerActive == true
             let remembered = session?.controllerName ?? AxilaneInstrumentSession.savedControllerName
-            let readings = session?.controllerReadings(now: context.date)
             AppleCard(padding: 14, onTap: {
-                instrumentRuntime.ensureSession()
-                path.append(InstrumentDeviceRoute.controller)
+                if active {
+                    instrumentRuntime.ensureSession()
+                    path.append(InstrumentDeviceRoute.controller)
+                } else {
+                    requestScan(filter: nil, controllerOnly: true)
+                }
             }) {
                 VStack(spacing: 12) {
                     HStack(spacing: 12) {
@@ -519,14 +526,6 @@ struct DeviceTabView: View {
                         }
                         Image(systemName: connected ? "chevron.right" : "magnifyingglass")
                             .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.tertiary)
-                    }
-                    if connected {
-                        HStack(spacing: 8) {
-                            summaryTile(value: readings?.speed.map { String(format: "%.1f", $0) } ?? "--", unit: "km/h", label: "车速", color: Theme.brand)
-                            summaryTile(value: readings?.voltage.map { String(format: "%.1f", $0) } ?? "--", unit: "V", label: "电压", color: Theme.brand)
-                            summaryTile(value: readings?.current.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: Theme.teal)
-                            summaryTile(value: readings?.power.map { String(format: "%.0f", $0) } ?? "--", unit: "W", label: "功率", color: Theme.orange)
-                        }
                     }
                 }
             }
@@ -927,10 +926,12 @@ struct DeviceTabView: View {
 
     // MARK: - 交互
 
-    private func requestScan(filter: DeviceKind?, autoConnectName: String? = nil, meterGroupOnly: Bool = false) {
+    private func requestScan(filter: DeviceKind?, autoConnectName: String? = nil,
+                             meterGroupOnly: Bool = false, controllerOnly: Bool = false) {
         scanFilter = filter
         scanAutoConnectName = autoConnectName
         scanMeterGroupOnly = meterGroupOnly
+        scanControllerOnly = controllerOnly
         showScan = true
     }
 

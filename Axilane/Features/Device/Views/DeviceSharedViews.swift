@@ -213,6 +213,7 @@ struct DeviceScanSheet: View {
     var autoConnectName: String? = nil
     /// 只筛计量模块：从设备页单条「计量模块」入口进入时打开
     var meterGroupOnly: Bool = false
+    var controllerOnly: Bool = false
     /// Optional full-runtime handoff; the original scanner remains unchanged for other devices.
     var onOpenCompatibleBattery: (() -> Void)? = nil
     var onOpenController: (() -> Void)? = nil
@@ -358,15 +359,22 @@ struct DeviceScanSheet: View {
                 }
             }
             .task {
-                activeFilter = meterGroupOnly ? .meterGroup : (filter.map(DeviceScanFilter.kind) ?? .all)
-                scanReady = true
-                ble.startScan()
-                tryRememberedConnect()
+                if controllerOnly && onOpenController != nil {
+                    selectFilter(.controller)
+                } else {
+                    activeFilter = meterGroupOnly ? .meterGroup : (filter.map(DeviceScanFilter.kind) ?? .all)
+                    scanReady = true
+                    ble.startScan()
+                    tryRememberedConnect()
+                }
             }
             .onChange(of: discovery.devices) { _, _ in tryRememberedConnect() }
             .onDisappear {
                 scanReady = false
                 ble.stopScan()
+                #if AXILANE_FULL_RUNTIME
+                instrumentRuntime.session?.stopControllerDiscovery()
+                #endif
             }
         }
     }
