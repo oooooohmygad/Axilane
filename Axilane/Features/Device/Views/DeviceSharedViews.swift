@@ -1,4 +1,7 @@
 import SwiftUI
+#if AXILANE_FULL_RUNTIME
+import AxilaneInstrumentRuntime
+#endif
 
 // MARK: - 通用小件
 
@@ -192,10 +195,14 @@ private enum DeviceScanFilter: Hashable {
     case all
     case kind(DeviceKind)
     case meterGroup
+    case controller
 }
 
 struct DeviceScanSheet: View {
     @EnvironmentObject private var ble: DeviceBLEManager
+    #if AXILANE_FULL_RUNTIME
+    @EnvironmentObject private var instrumentRuntime: SharedInstrumentDeviceRuntime
+    #endif
     /// 发现列表走 manager 的独立小对象（BLEDiscoveryStore）：RSSI 风暴只重算本 sheet，
     /// 不再连累常驻的设备页/详情页；ble 仍提供 isScanning/lastError/连接操作
     @ObservedObject private var discovery = DeviceBLEManager.shared.discovery
@@ -245,6 +252,7 @@ struct DeviceScanSheet: View {
         case .all: return nil
         case .kind(let kind): return [kind]
         case .meterGroup: return [.meterZX, .meterBlueBabe, .meterDL]
+        case .controller: return []
         }
     }
 
@@ -294,8 +302,8 @@ struct DeviceScanSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
-                    scanStatusBar
-                    if let error = ble.lastError {
+                    if activeFilter != .controller { scanStatusBar }
+                    if activeFilter != .controller, let error = ble.lastError {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .font(Theme.footnote)
                             .foregroundStyle(Theme.red)
@@ -304,6 +312,9 @@ struct DeviceScanSheet: View {
                             .background(Theme.red.opacity(0.10), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     }
                     filterChips
+                    if activeFilter == .controller {
+                        controllerScanPanel
+                    } else {
                     compatibleBatteryEntry
                     controllerEntry
 
@@ -320,6 +331,7 @@ struct DeviceScanSheet: View {
                     }
 
                     unknownDevicesSection
+                    }
                 }
                 .padding(.horizontal, Theme.page)
                 .padding(.top, 6)
@@ -336,10 +348,12 @@ struct DeviceScanSheet: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button {
-                        ble.startScan()
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
+                    if activeFilter != .controller {
+                        Button {
+                            ble.startScan()
+                        } label: {
+                            Image(systemName: "arrow.clockwise")
+                        }
                     }
                 }
             }
@@ -394,14 +408,45 @@ struct DeviceScanSheet: View {
     private func handoffController() {
         guard let onOpenController, connectingID == nil, !handingOff else { return }
         handingOff = true
+        scanReady = false
         ble.stopScan()
         onOpenController()
+    }
+
+    private func selectFilter(_ item: DeviceScanFilter) {
+        guard connectingID == nil, !handingOff, activeFilter != item else { return }
+        if item == .controller {
+            scanReady = false
+            ble.stopScan()
+        } else if activeFilter == .controller {
+            #if AXILANE_FULL_RUNTIME
+            instrumentRuntime.session?.stopControllerDiscovery()
+            #endif
+            scanReady = true
+            ble.startScan()
+        }
+        withAnimation(.easeOut(duration: 0.18)) { activeFilter = item }
+    }
+
+    @ViewBuilder
+    private var controllerScanPanel: some View {
+        #if AXILANE_FULL_RUNTIME
+        if let session = instrumentRuntime.session {
+            AxilaneControllerScanPanel(session: session, surface: Theme.surface, ink: Theme.label,
+                secondary: Theme.secondary, accent: Theme.brand, icon: DeviceKind.controllerIcon,
+                onSelected: handoffController)
+        } else {
+            ProgressView().task { instrumentRuntime.ensureSession() }
+        }
+        #else
+        EmptyView()
+        #endif
     }
 
     @ViewBuilder
     private var controllerEntry: some View {
         if onOpenController != nil, allowedKinds == nil {
-            Button(action: handoffController) {
+            Button { selectFilter(.controller) } label: {
                 HStack(spacing: 12) {
                     Image(systemName: DeviceKind.controllerIcon)
                         .font(.system(size: 19, weight: .semibold))
@@ -481,17 +526,8 @@ struct DeviceScanSheet: View {
                 }
                 filterChip(.meterGroup, title: "计量模块", icon: "gauge", tint: Color(hex: 0x2BD1A0))
                 if onOpenController != nil {
-                    Button(action: handoffController) {
-                        HStack(spacing: 5) {
-                            Image(systemName: DeviceKind.controllerIcon).font(.system(size: 11, weight: .semibold))
-                            Text("控制器").font(.system(size: 13))
-                        }
-                        .foregroundStyle(Theme.label)
-                        .padding(.horizontal, 13).padding(.vertical, 7)
-                        .background(Theme.surface, in: Capsule())
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.96, brightness: 0))
-                    .disabled(connectingID != nil || handingOff)
+                    filterChip(.controller, title: "控制器", icon: DeviceKind.controllerIcon, tint: .indigo)
+                        .disabled(connectingID != nil || handingOff)
                 }
             }
             .padding(.vertical, 2)
@@ -501,7 +537,7 @@ struct DeviceScanSheet: View {
     private func filterChip(_ item: DeviceScanFilter, title: String, icon: String, tint: Color) -> some View {
         let selected = activeFilter == item
         return Button {
-            withAnimation(.easeOut(duration: 0.18)) { activeFilter = item }
+            selectFilter(item)
         } label: {
             HStack(spacing: 5) {
                 Image(systemName: icon)

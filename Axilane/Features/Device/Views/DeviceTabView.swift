@@ -168,7 +168,7 @@ struct DeviceTabView: View {
         #if AXILANE_FULL_RUNTIME
         return {
             instrumentRuntime.ensureSession()
-            path.append(InstrumentDeviceRoute.controllerScan)
+            path.append(InstrumentDeviceRoute.controller)
         }
         #else
         return nil

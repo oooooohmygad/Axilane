@@ -436,6 +436,7 @@ public final class AxilaneInstrumentSession: ObservableObject {
     }
     public func shutdown() { controller.shutdownHostRuntime() }
     public func disconnectController() { controller.disconnectExternalController() }
+    public func stopControllerDiscovery() { controller.stopExternalControllerScan() }
     public func disconnectBattery() { controller.disconnectBMS() }
     public var controllerConnected: Bool { controller.controllerState.isConnected }
     public var controllerActive: Bool { controller.isControllerActive }
@@ -515,6 +516,116 @@ public struct AxilaneControllerDeviceDetail: View {
     }
     public var body: some View {
         ExternalControllerSettingsView(controller: session.controller, embedsInNavigationStack: false, hostScanOnEntry: scanOnEntry)
+    }
+}
+/// Host scan panel: original scan, registry and selection; no duplicate protocol client.
+@MainActor
+public struct AxilaneControllerScanPanel: View {
+    @ObservedObject private var controller: DashboardController
+    @ObservedObject private var scan: AccessoryDeviceScan
+    private let surface: Color
+    private let ink: Color
+    private let secondary: Color
+    private let accent: Color
+    private let icon: String
+    private let onSelected: () -> Void
+    @State private var includeUnknown = false
+
+    public init(session: AxilaneInstrumentSession, surface: Color, ink: Color,
+                secondary: Color, accent: Color, icon: String, onSelected: @escaping () -> Void) {
+        self.controller = session.controller
+        self.scan = session.controller.controllerDeviceScan
+        self.surface = surface
+        self.ink = ink
+        self.secondary = secondary
+        self.accent = accent
+        self.icon = icon
+        self.onSelected = onSelected
+    }
+
+    private var devices: [BLEDiscoveredDevice] {
+        (includeUnknown ? scan.snapshot.devices : scan.snapshot.matchingDevices)
+            .filter { !$0.isNinebotCandidate }
+    }
+
+    public var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("控制器").font(.headline).foregroundStyle(ink)
+                    Text("按原有品牌协议识别 · 选择后进入设置连接")
+                        .font(.caption).foregroundStyle(secondary)
+                }
+                Spacer()
+                Button {
+                    guard !controller.isControllerActive else { return }
+                    controller.stopExternalControllerScan()
+                    controller.startExternalControllerScan()
+                } label: {
+                    Image(systemName: "arrow.clockwise").font(.body.weight(.semibold))
+                        .foregroundStyle(accent).padding(10)
+                }
+                .disabled(controller.isControllerActive)
+                .accessibilityLabel("重新扫描控制器")
+            }
+            .padding(14)
+            .background(surface, in: RoundedRectangle(cornerRadius: 14))
+            if controller.isControllerActive {
+                Button {
+                    controller.stopExternalControllerScan()
+                    onSelected()
+                } label: {
+                    Label("管理当前控制器连接", systemImage: icon)
+                        .foregroundStyle(ink).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14).background(surface, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            } else {
+                Toggle("显示未识别的设备", isOn: $includeUnknown)
+                    .font(.subheadline).foregroundStyle(ink).tint(accent)
+                    .padding(14).background(surface, in: RoundedRectangle(cornerRadius: 14))
+                if devices.isEmpty {
+                    Text("暂无匹配控制器，请确认车辆已通电并关闭官方控制器 App，或重新扫描。")
+                        .font(.footnote).foregroundStyle(secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14).background(surface, in: RoundedRectangle(cornerRadius: 14))
+                }
+                ForEach(devices) { device in
+                    Button {
+                        guard !controller.isControllerActive, !device.isNinebotCandidate else { return }
+                        controller.stopExternalControllerScan()
+                        controller.selectExternalControllerDevice(device)
+                        var next = controller.externalControllerConfig
+                        next.enabled = true
+                        controller.updateExternalControllerConfig(next)
+                        onSelected()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: icon)
+                                .font(.system(size: 19, weight: .semibold))
+                                .foregroundStyle(ink)
+                                .frame(width: 42, height: 42)
+                                .background(accent.opacity(0.20), in: RoundedRectangle(cornerRadius: 12))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(device.name).font(.headline).foregroundStyle(ink).lineLimit(1)
+                                Text(ExternalControllerRegistry.scannerBadgeText(for: device) ?? "未识别 · 请在设置确认协议")
+                                    .font(.caption).foregroundStyle(secondary)
+                            }
+                            Spacer(minLength: 4)
+                            Text(device.rssi == 0 ? "系统已连" : (device.rssi == 127 ? "—" : (device.rssi >= -65 ? "信号强" : (device.rssi >= -80 ? "信号中" : "信号弱"))))
+                                .font(.caption).foregroundStyle(secondary)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(secondary)
+                        }
+                        .padding(14).background(surface, in: RoundedRectangle(cornerRadius: 18))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .onAppear {
+            if !controller.isControllerActive { controller.startExternalControllerScan() }
+        }
+        .onDisappear { controller.stopExternalControllerScan() }
     }
 }
 @MainActor

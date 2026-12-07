@@ -174,8 +174,18 @@ device_view = read('Axilane/Features/Device/Views/DeviceTabView.swift')
 device_scan = read('Axilane/Features/Device/Views/DeviceSharedViews.swift')
 require('AxilaneControllerDeviceDetail(session: session, scanOnEntry: route == .controllerScan)' in device_view,
         'controller device destination and scanner route')
-require('onOpenController: controllerScanAction' in device_view and 'path.append(InstrumentDeviceRoute.controllerScan)' in device_view
+require('onOpenController: controllerScanAction' in device_view and 'path.append(InstrumentDeviceRoute.controller)' in device_view
         and 'ble.stopScan()\n        onOpenController()' in device_scan, 'controller discovery handoff')
+require('filterChip(.controller, title: "控制器"' in device_scan
+        and 'AxilaneControllerScanPanel(session: session' in device_scan
+        and 'instrumentRuntime.session?.stopControllerDiscovery()' in device_scan
+        and 'scanReady = false\n            ble.stopScan()' in device_scan,
+        'unified controller filter and mutually exclusive scanner lifecycle')
+runtime_adapter = read('AxilaneIntegration/prepare_full_runtime.py')
+require('controller.selectExternalControllerDevice(device)' in runtime_adapter
+        and 'scan.snapshot.matchingDevices' in runtime_adapter
+        and 'filter { !$0.isNinebotCandidate }' in runtime_adapter,
+        'native controller brand matching and selection')
 mine = read('Axilane/Features/Settings/SettingsView.swift')
 require('modelSection\n                HairLine()\n                #if AXILANE_FULL_RUNTIME\n                diagnosticLogsSection' in mine
         and 'AxilaneInstrumentDiagnosticLogs(session: session)' in mine, 'diagnostic log migration below seat linkage')
