@@ -1,4 +1,7 @@
 import SwiftUI
+#if AXILANE_FULL_RUNTIME
+import AxilaneInstrumentRuntime
+#endif
 
 /// 设备 Tab 入口：未连接先展示设备列表与连接弹窗，连接后按设备类型进入各自专属详情页。
 /// 详情推入时上抛 DeviceDetailActiveKey，主界面隐藏悬浮 Tab 栏（二级页面形态）。
@@ -32,6 +35,11 @@ struct DeviceTabView: View {
     /// 从单条「计量模块」入口进扫描页：只显示两类计量设备
     @State private var scanMeterGroupOnly = false
     @State private var path = NavigationPath()
+    #if AXILANE_FULL_RUNTIME
+    @EnvironmentObject private var instrumentRuntime: SharedInstrumentDeviceRuntime
+    @State private var showInstrumentBatterySettings = false
+    private enum InstrumentDeviceRoute: Hashable { case controller }
+    #endif
 
     var body: some View {
         devicePage
@@ -45,6 +53,13 @@ struct DeviceTabView: View {
                 .navigationDestination(for: DeviceKind.self) { kind in
                     detailView(for: kind)
                 }
+                #if AXILANE_FULL_RUNTIME
+                .navigationDestination(for: InstrumentDeviceRoute.self) { _ in
+                    if let session = instrumentRuntime.session {
+                        AxilaneControllerDeviceDetail(session: session)
+                    }
+                }
+                #endif
         }
         .onChange(of: activeMainTab) { _, tab in
             if tab == .device {
@@ -78,6 +93,11 @@ struct DeviceTabView: View {
         }
         .background(Theme.groupedBackground)
         .preference(key: DeviceDetailActiveKey.self, value: !path.isEmpty)
+        #if AXILANE_FULL_RUNTIME
+        .sheet(isPresented: $showInstrumentBatterySettings) {
+            if let session = instrumentRuntime.session { AxilaneBatteryDeviceSettings(session: session) }
+        }
+        #endif
         .animation(nil, value: appearance.resolvedScheme)
         .modifier(DeviceSheets(
             showScan: $showScan,
@@ -106,6 +126,10 @@ struct DeviceTabView: View {
             }
             meterGroupCard
                 .staggerIn(mainKinds.count + 1)
+            #if AXILANE_FULL_RUNTIME
+            controllerDeviceCard
+                .staggerIn(mainKinds.count + 2)
+            #endif
 
             if let error = ble.lastError {
                 Text(error)
@@ -279,6 +303,10 @@ struct DeviceTabView: View {
 
     /// 清除全部蓝牙缓存并断开：BLE 记忆/扫描/日志 + 各设备 Store 缓存
     private func clearAllBleCaches() {
+        #if AXILANE_FULL_RUNTIME
+        instrumentRuntime.session?.forgetController()
+        instrumentRuntime.session?.disconnectBattery()
+        #endif
         ble.disconnectAndClearAll()
         bmsStore.clearCache()
         headlightStore.clearCache()
@@ -340,6 +368,7 @@ struct DeviceTabView: View {
                 requestScan(filter: nil, autoConnectName: remembered, meterGroupOnly: true)
             }
         }) {
+            VStack(spacing: 8) {
             HStack(spacing: 12) {
                 Image(systemName: "gauge")
                     .font(.system(size: 20, weight: .semibold))
@@ -365,9 +394,86 @@ struct DeviceTabView: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(Theme.tertiary)
             }
+            #if AXILANE_FULL_RUNTIME
+            Divider()
+            instrumentBatterySettingsLink
+            #endif
+            }
         }
         .accessibilityLabel("计量模块")
     }
+
+    #if AXILANE_FULL_RUNTIME
+    private var controllerDeviceCard: some View {
+        TimelineView(.periodic(from: .now, by: 1)) { context in
+            let session = instrumentRuntime.session
+            let connected = session?.controllerConnected == true
+            let active = session?.controllerActive == true
+            let remembered = session?.controllerName ?? ""
+            let readings = session?.controllerReadings(now: context.date)
+            AppleCard(padding: 14, onTap: {
+                instrumentRuntime.ensureSession()
+                path.append(InstrumentDeviceRoute.controller)
+            }) {
+                VStack(spacing: 12) {
+                    HStack(spacing: 12) {
+                        Image(systemName: "cpu")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(BentoTokens.coloredInk)
+                            .frame(width: 46, height: 46)
+                            .background(BentoAccent.lavender.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius, style: .continuous))
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("控制器").font(Theme.headline).foregroundStyle(Theme.label)
+                                if connected { StatusPill(text: "已连接", color: Theme.green, pulsing: true) }
+                                else if active { StatusPill(text: "连接中", color: Theme.orange, pulsing: true) }
+                            }
+                            Text(connected ? (remembered.isEmpty ? (session?.controllerProtocol ?? "控制器") : remembered) : (remembered.isEmpty ? "远驱 / 凌博 / 速牛 / SPD / AUSI / APT" : "上次连接：\(remembered)"))
+                                .font(Theme.caption).foregroundStyle(Theme.secondary).lineLimit(1)
+                        }
+                        Spacer(minLength: 4)
+                        if active {
+                            Button { session?.disconnectController() } label: {
+                                Image(systemName: "xmark.circle").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.secondary)
+                            }
+                            .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
+                            .accessibilityLabel("断开控制器")
+                        }
+                        Image(systemName: connected ? "chevron.right" : "magnifyingglass")
+                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.tertiary)
+                    }
+                    if connected {
+                        HStack(spacing: 8) {
+                            summaryTile(value: readings?.speed.map { String(format: "%.1f", $0) } ?? "--", unit: "km/h", label: "车速", color: Theme.brand)
+                            summaryTile(value: readings?.voltage.map { String(format: "%.1f", $0) } ?? "--", unit: "V", label: "电压", color: Theme.brand)
+                            summaryTile(value: readings?.current.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: Theme.teal)
+                            summaryTile(value: readings?.power.map { String(format: "%.0f", $0) } ?? "--", unit: "W", label: "功率", color: Theme.orange)
+                        }
+                    }
+                }
+            }
+            .accessibilityLabel("控制器")
+        }
+    }
+
+    private var instrumentBatterySettingsLink: some View {
+        Button {
+            instrumentRuntime.ensureSession()
+            showInstrumentBatterySettings = true
+        } label: {
+            HStack {
+                Label("电量来源设置", systemImage: "slider.horizontal.3")
+                    .font(Theme.caption.weight(.semibold))
+                Spacer()
+                Text("兼容协议 · 小哈 · 电压估算").font(.caption2)
+                Image(systemName: "chevron.right").font(.caption2)
+            }
+            .foregroundStyle(Theme.secondary)
+        }
+        .buttonStyle(.plain)
+        .padding(.vertical, 6)
+    }
+    #endif
 
     /// 灯具在卡片上显示产品名，蓝牙广播名留给详情页副标题。
     private func deviceFacingName(_ device: BLEDevice?) -> String {
@@ -471,6 +577,12 @@ struct DeviceTabView: View {
                 if connected {
                     deviceSummary(kind)
                 }
+                #if AXILANE_FULL_RUNTIME
+                if kind == .bms {
+                    Divider()
+                    instrumentBatterySettingsLink
+                }
+                #endif
             }
         }
     }

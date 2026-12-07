@@ -233,19 +233,7 @@ struct DashboardEntryView: View {
                 }
             }
             #endif
-            DashboardRowDivider()
-            #if canImport(NinebotDashCore)
-            DashboardSuniuReferenceRow()
-                #if AXILANE_NATIVE_TRANSPORT && DEBUG
-                .disabled(bench.phase != .idle)
-                #endif
-            #else
-            DashboardReferenceRow(title: "外接控制器", subtitle: "原生引擎未启用", symbol: "cpu", accent: .lavender) {
-                Text("不可用").font(.caption2).foregroundStyle(BentoTokens.secondary)
-            }
-            #endif
-            DashboardRowDivider()
-            DashboardBatteryReferenceRow()
+
         }
     }
 
