@@ -1,4 +1,5 @@
 import Foundation
+import CoreFoundation
 
 /// 电池信息。合并 vehicleHomePageV2（充电骨架）+ batteryInfo（实时电压电流）。
 struct BatteryInfo: Identifiable, Hashable {

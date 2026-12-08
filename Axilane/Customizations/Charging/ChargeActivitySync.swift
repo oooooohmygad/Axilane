@@ -7,10 +7,12 @@ enum AxilaneChargeLiveActivityController {
     /// 去重：SOC/功率等关键字段没变就不推 ActivityKit，加快节拍后避免被系统限流
     private static var lastPushKey = ""
     private static var lastPushAt = Date.distantPast
+    private static var lastObservationMarker: String?
 
     static func endAll() {
         lastPushKey = ""
         lastPushAt = .distantPast
+        lastObservationMarker = nil
         for activity in Activity<ChargeActivityAttributes>.activities {
             Task { await activity.end(nil, dismissalPolicy: .immediate) }
         }
@@ -61,14 +63,22 @@ enum AxilaneChargeLiveActivityController {
             let ampsKey = liveBattery?.current.map { String(format: "%.1f", $0) } ?? "--"
             let powerKey = powerWatts.map { String(format: "%.0f", $0) } ?? "--"
             let pushKey = "\(vin)|\(soc)|\(range)|\(eta)|\(ampsKey)|\(powerKey)|\(charging)"
+            // A repeated explicit cloud timestamp is not proof of a new sample.
+            // If no timestamp is supplied, a successful live response may renew freshness.
+            let marker = liveBattery?.refreshTime?.trimmingCharacters(in: .whitespacesAndNewlines)
+            let observationMarker = marker.flatMap { $0.isEmpty ? nil : $0 }
             if let activity = existing.first {
-                guard pushKey != lastPushKey || Date().timeIntervalSince(lastPushAt) >= 45 else { return }
+                let heartbeat = Date().timeIntervalSince(lastPushAt) >= 45
+                    && (observationMarker == nil || observationMarker != lastObservationMarker)
+                guard pushKey != lastPushKey || heartbeat else { return }
                 lastPushKey = pushKey
                 lastPushAt = Date()
+                lastObservationMarker = observationMarker
                 Task { await activity.update(content) }
             } else {
                 lastPushKey = pushKey
                 lastPushAt = Date()
+                lastObservationMarker = observationMarker
                 let attributes = ChargeActivityAttributes(vin: vin)
                 _ = try? Activity.request(attributes: attributes, content: content, pushType: nil)
             }

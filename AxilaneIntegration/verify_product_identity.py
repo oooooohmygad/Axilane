@@ -280,6 +280,10 @@ require('chargeRefresh.refresh(vin: vin)' in charge_model and 'extra.merged(with
         and 'context.isStale' in read('AxilaneWidget/ChargeLiveActivity.swift')
         and 'addingTimeInterval(90)' in read('Axilane/Customizations/Charging/ChargeActivitySync.swift'),
         'root-scoped single-flight charging and stale presentation')
+require('fresh: true' in charge_model and 'AxilaneChargeBatteryFusion.activitySample(observed)' in charge_model
+        and '.reloadIgnoringLocalCacheData' in read('Axilane/Core/ZeehoClient.swift')
+        and 'lastObservationMarker' in read('Axilane/Customizations/Charging/ChargeActivitySync.swift'),
+        'fresh charging requests and source-only activity updates')
 require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
 main_tab = read('Axilane/App/MainTabView.swift')
 tab_bar = read('Axilane/Customizations/Design/BentoMainTabBar.swift')

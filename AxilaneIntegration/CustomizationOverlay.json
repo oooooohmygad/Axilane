@@ -169,6 +169,11 @@
       "path": "Axilane/Customizations/Charging/ChargeActivitySync.swift",
       "owner": "local",
       "role": "ActivityKit synchronization and stale-data policy"
+    },
+    {
+      "path": "Axilane/Customizations/Charging/ChargeBatteryFusion.swift",
+      "owner": "local",
+      "role": "fresh cloud battery source precedence and charging activity eligibility"
     }
   ]
 }

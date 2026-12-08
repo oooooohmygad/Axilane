@@ -37,3 +37,7 @@ swiftc -swift-version 5 Axilane/Customizations/Design/MainTabIconCatalog.swift A
 # Foreground charging request single-flight and vehicle-switch cancellation.
 swiftc -swift-version 5 Axilane/Customizations/Charging/ChargeRefreshCoordinator.swift AxilaneIntegration/Tests/ChargeRefreshTests.swift -o "$WORK/charge_refresh"
 "$WORK/charge_refresh"
+
+# Real battery parser and live-SOC source precedence (no cloud credentials).
+swiftc -swift-version 5 Axilane/Core/BatteryInfo.swift Axilane/Customizations/Charging/ChargeBatteryFusion.swift AxilaneIntegration/Tests/ChargeBatteryFusionTests.swift -o "$WORK/charge_battery"
+"$WORK/charge_battery"

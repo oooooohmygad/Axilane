@@ -395,25 +395,21 @@ final class AppModel: ObservableObject {
 
         do {
             // V2 给充电骨架（功率/充满文案），batteryInfo 覆盖 soc/电压/电流
-            async let v2Task = client.get("/v1.0/app/cfmotoserverapp/vehicleHomePageV2/\(vin)")
-            async let infoTask = client.get("/v1.0/app/cfmotoserverapp/batteryInfo/\(vin)")
-            let v2Res = try? await v2Task
-            let infoRes = try? await infoTask
+            async let v2Task = client.get("/v1.0/app/cfmotoserverapp/vehicleHomePageV2/\(vin)", fresh: true)
+            async let infoTask = client.get("/v1.0/app/cfmotoserverapp/batteryInfo/\(vin)", fresh: true)
+            let v2Res = AxilaneChargeBatteryFusion.acceptedPayload(try? await v2Task)
+            let infoRes = AxilaneChargeBatteryFusion.acceptedPayload(try? await infoTask)
             // 同一份 V2 还带坐垫锁状态，别浪费一次请求
-            let seat = v2Res.flatMap { Vehicle.parseSeat(from: $0) }
+            let seat = Vehicle.parseSeat(from: v2Res)
 
-            var items = BatteryInfo.parse(infoRes ?? [:])
-            let skeleton = BatteryInfo.parse(v2Res ?? [:])
-            if let live = items.first, let frame = skeleton.first {
-                items = [frame.merged(with: live)]
-            } else if items.isEmpty {
-                items = skeleton
-            }
+            let observed = AxilaneChargeBatteryFusion.observed(live: BatteryInfo.parse(infoRes),
+                                                             skeleton: BatteryInfo.parse(v2Res))
+            var items = observed.map { [$0] } ?? []
 
             if let id = items.first?.detailId, !id.isEmpty, !id.hasPrefix("battery-") {
                 let encoded = id.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? id
                 if let detail = try? await client.get("/v1.0/app/cfmotoserverapp/batteryInfo/detail/\(encoded)"),
-                   let extra = BatteryInfo.parse(detail).first,
+                   let extra = BatteryInfo.parse(AxilaneChargeBatteryFusion.acceptedPayload(detail)).first,
                    let base = items.first {
                     // Detail enriches missing fields; it must not overwrite the live endpoint's SOC/status.
                     items = [extra.merged(with: base)]
@@ -454,8 +450,8 @@ final class AppModel: ObservableObject {
                 WidgetSnapshot.publish(from: self)
                 // Only committed, non-held cloud observations can refresh Live Activity freshness.
                 if let freshBattery, freshBattery == battery,
-                   !battery.id.hasPrefix("vehicle-"), !battery.isLiveCharging || battery.levelKnown {
-                    ChargeLiveActivityController.sync(vehicle: patched, battery: battery)
+                   let sample = AxilaneChargeBatteryFusion.activitySample(observed) {
+                    ChargeLiveActivityController.sync(vehicle: patched, battery: sample)
                 }
             }
             if items.isEmpty {
