@@ -122,12 +122,12 @@ struct DashboardEntryView: View {
                     Button { section = item } label: {
                         Label(item.rawValue, systemImage: item == .dashboard ? "gauge.with.dots.needle.50percent" : "paintpalette")
                             .font(.subheadline.weight(.semibold))
-                            .foregroundStyle(section == item ? BentoTokens.coloredInk : Color.white)
+                            .foregroundStyle(section == item ? AppleProColors.selectionInk : Theme.secondary)
                             .frame(maxWidth: .infinity, minHeight: 40)
-                            .background(section == item ? BentoTokens.accentFill : Color.clear, in: Capsule())
+                            .background(section == item ? AppleProColors.selectionFill : Color.clear, in: Capsule())
                     }.buttonStyle(.plain).accessibilityAddTraits(section == item ? .isSelected : [])
                 }
-            }.padding(4).background(Color(hex: BentoTokens.ink), in: Capsule())
+            }.padding(4).background(AppleProColors.surface, in: Capsule())
             #if canImport(NinebotDashCore)
             Button { showingSettings = true } label: {
                 Image(systemName: "gearshape").font(.system(size: 21, weight: .semibold))

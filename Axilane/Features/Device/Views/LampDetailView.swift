@@ -75,26 +75,26 @@ struct LampDetailView: View {
     var body: some View {
         withEchoSync(
             ScrollView(showsIndicators: true) {
-                VStack(spacing: 10) {
+                AppleProDeviceDetailStack(bottom: 48) {
                     if settling {
                         lampSkeleton
                     } else {
                         if store.authStatusText != nil || store.unconfirmedHint != nil {
                             lampHintBanner
                         }
+                        AppleProDeviceSection(title: "设备与群控")
                         groupCard
+                        AppleProDeviceSection(title: "灯光控制")
                         colorCard
                             .disabled(!canControl)
                         levelsCard
                             .disabled(!canControl)
+                        AppleProDeviceSection(title: "灯光模式")
                         modeCard
                             .disabled(!canControl)
                         commandStatusBar
                     }
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 8)
-                .padding(.bottom, 48)
             }
             .background(Theme.groupedBackground)
             .navigationTitle("日行灯")

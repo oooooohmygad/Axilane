@@ -387,3 +387,10 @@ try:
 except ValueError as exc:
     require(False, str(exc))
 print("Axilane physical customization boundaries verified.")
+
+# Apple Pro device detail composition covers every host device route, including
+# the three manufacturer-specific meter pages reached from the shared battery panel.
+for path in ["Axilane/Features/Device/Views/BMSDetailView.swift","Axilane/Features/Device/Views/BlueBabeMeterDetailView.swift","Axilane/Features/Device/Views/ChargerDetailView.swift","Axilane/Features/Device/Views/DLMeterDetailView.swift","Axilane/Features/Device/Views/DianjingDetailView.swift","Axilane/Features/Device/Views/HeadlightDetailView.swift","Axilane/Features/Device/Views/LampDetailView.swift","Axilane/Features/Device/Views/ZxMeterDetailView.swift","Axilane/Customizations/Device/ControllerDeviceDetail.swift","Axilane/Features/Device/Dashcam/DashcamDetailView.swift"]:
+    require("AppleProDeviceDetailStack" in read(path), "shared device detail layout: " + path)
+    require("AppleProDeviceSection(" in read(path), "device detail hierarchy: " + path)
+require("AppleProColors.selectionInk" in read("Axilane/Features/Dashboard/DashboardEntryView.swift"), "fallback dashboard chrome")

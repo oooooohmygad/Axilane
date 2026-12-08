@@ -15,7 +15,7 @@ struct DashcamDetailView: View {
     @State private var showSettings = false
     @State private var showLogs = false
 
-    private let accent = Color(hex: 0x8B5CF6)
+    private let accent = AppleProColors.action
     private var connected: Bool { store.isConnected }
 
     var body: some View {
@@ -24,7 +24,7 @@ struct DashcamDetailView: View {
                 mainContent
             } else {
                 ScrollView(showsIndicators: false) {
-                    VStack(spacing: 8) {
+                    AppleProDeviceDetailStack(bottom: 48) {
                         headerRow
                         if case .failed(let reason) = store.phase {
                             Text(reason)
@@ -32,12 +32,10 @@ struct DashcamDetailView: View {
                                 .foregroundStyle(Theme.red)
                                 .frame(maxWidth: .infinity, alignment: .leading)
                         }
+                        AppleProDeviceSection(title: "连接配置")
                         wifiCard
                         logCard
                     }
-                    .padding(.horizontal, 14)
-                    .padding(.top, 8)
-                    .padding(.bottom, 48)
                 }
             }
         }
@@ -102,9 +100,11 @@ struct DashcamDetailView: View {
 
     private var mainContent: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
+            AppleProDeviceDetailStack(bottom: 48) {
+                AppleProDeviceSection(title: "实时画面")
                 liveArea
                 recordButton
+                AppleProDeviceSection(title: "文件与拍照")
                 quickEntries
                 if !saveResult.isEmpty {
                     Text(saveResult)
@@ -113,9 +113,6 @@ struct DashcamDetailView: View {
                 }
                 statusLine
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 48)
         }
         // 连接成功即自动开播（离开页面 onDisappear 已停流，回来直接拉）
         .onAppear {

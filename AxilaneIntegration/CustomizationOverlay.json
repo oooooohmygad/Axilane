@@ -199,6 +199,11 @@
       "path": "Axilane/Customizations/Settings/AppleProSettingsRows.swift",
       "owner": "local",
       "role": "shared Apple Pro settings rows and presentation-only link controls"
+    },
+    {
+      "path": "Axilane/Customizations/Device/AppleProDeviceDetailLayout.swift",
+      "owner": "local",
+      "role": "shared device detail spacing and section hierarchy; no protocol, store or action ownership"
     }
   ]
 }

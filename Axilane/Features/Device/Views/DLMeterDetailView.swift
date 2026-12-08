@@ -6,7 +6,8 @@ struct DLMeterDetailView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(alignment: .leading, spacing: 14) {
+            AppleProDeviceDetailStack(bottom: 48) {
+                AppleProDeviceSection(title: "连接配置")
                 DLMeterTokenEditor(store: store)
                 AppleCard(padding: 14) {
                     VStack(alignment: .leading, spacing: 8) {
@@ -45,8 +46,6 @@ struct DLMeterDetailView: View {
                     }
                 }
             }
-            .padding(.horizontal, 20)
-            .padding(.vertical, 12)
         }
         .background(Theme.groupedBackground)
         .navigationTitle("达锂计量")

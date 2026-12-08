@@ -54,16 +54,14 @@ struct HeadlightDetailView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
+            AppleProDeviceDetailStack(bottom: 40) {
                 stage
+                AppleProDeviceSection(title: "灯光控制")
                 mainControlCard
                 if !store.paramsLoaded {
                     loadHintCard
                 }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 40)
         }
         .background(Theme.groupedBackground)
         .navigationTitle("LED大灯")

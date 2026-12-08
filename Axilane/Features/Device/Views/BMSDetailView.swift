@@ -43,19 +43,19 @@ struct BMSDetailView: View {
 
     private var detailScroll: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 8) {
+            AppleProDeviceDetailStack(bottom: 48) {
                 // 蓝牙标题栏（设备名+已连接胶囊）已去掉（2026-12-04 用户指令）：
                 // 导航栏标题 + 状态栏内的连接状态足够定位
+                AppleProDeviceSection(title: "电池概览")
                 heroCard
                 if dataReady { statusBar }
                 if dataReady { chargeCard }
+                AppleProDeviceSection(title: "实时指标")
                 metricsGrid
                 diffPeakCard
+                AppleProDeviceSection(title: "电芯数据")
                 cellsSection
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 48)
         }
     }
 

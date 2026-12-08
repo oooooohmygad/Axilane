@@ -22,20 +22,21 @@ struct ChargerDetailView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 8) {
+            AppleProDeviceDetailStack(bottom: 48) {
                 headerRow
+                AppleProDeviceSection(title: "充电概览")
                 heroCard
+                AppleProDeviceSection(title: "充电控制")
                 controlCard
                 powerModeCard
+                AppleProDeviceSection(title: "运行数据")
                 inputCard
                 temperatureCard
                 statsCard
                 statusCard
+                AppleProDeviceSection(title: "历史记录")
                 historyCard
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 48)
         }
         .background(Theme.groupedBackground)
         .navigationTitle("充电机")

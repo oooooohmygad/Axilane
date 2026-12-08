@@ -121,7 +121,13 @@
     "Axilane/Core/AppModel.swift",
     "Axilane/Core/ChargeLiveActivityController.swift",
     "Axilane/Core/ZeehoClient.swift",
-    "Axilane/Core/BatteryInfo.swift"
+    "Axilane/Core/BatteryInfo.swift",
+    "Axilane/Features/Device/Views/BlueBabeMeterDetailView.swift",
+    "Axilane/Features/Device/Views/ChargerDetailView.swift",
+    "Axilane/Features/Device/Views/DLMeterDetailView.swift",
+    "Axilane/Features/Device/Views/DianjingDetailView.swift",
+    "Axilane/Features/Device/Views/ZxMeterDetailView.swift",
+    "Axilane/Features/Device/Dashcam/DashcamDetailView.swift"
   ],
   "review_required": [
     "license",

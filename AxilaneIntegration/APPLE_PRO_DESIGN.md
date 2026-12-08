@@ -18,3 +18,6 @@ Audit and redesign individual page compositions (vehicle, device and every devic
 
 ## Stage 2 (this change)
 Actual page composition: vehicle control/information grouping and labelled side actions; device list section header and 44pt header actions; Mine native grouped rows with seat binding and diagnostic order; login solid form surface and selected-state semantics; CarPlay header and primary action. All existing routes, scanning, projection and authentication logic retained. Still requires per-page detail and accessibility screenshots; no new release.
+
+## Stage 3 (this change)
+Common device detail stack and section hierarchy in protection-board/shared meter, individual ZX/BlueBabe/DL meter screens, charger, Dianjing instrument, headlight, daytime lamp, controller and dashcam. Existing store bindings, commands, polling lifecycle, previews and diagnostic/settings routes are unchanged. Fallback dashboard selector uses Apple Pro colours. Native instrument page chrome was already adapted in Stage 1; native theme gallery layouts and real-device verification remain pending. Host view seams added to upstream protection policy. Main's reviewed functional fix is integrated by ancestry with no content changes from Main beyond the UI branch.
