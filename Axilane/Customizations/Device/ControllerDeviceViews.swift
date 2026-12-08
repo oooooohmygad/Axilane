@@ -59,16 +59,19 @@ struct AxilaneControllerDeviceCard: View {
 
 /// Native scanner presentation only. The host sheet owns scan exclusivity and handoff.
 @MainActor
-struct AxilaneControllerDiscoveryPanel: View {
+struct AxilaneControllerDiscoveryPanel<EmptyContent: View>: View {
     @EnvironmentObject private var instrumentRuntime: SharedInstrumentDeviceRuntime
+    @Binding var scanning: Bool
+    let refreshID: UUID
     let onSelected: () -> Void
+    @ViewBuilder let emptyContent: () -> EmptyContent
 
     @ViewBuilder
     var body: some View {
         if let session = instrumentRuntime.session {
             AxilaneControllerScanPanel(session: session, surface: Theme.surface, ink: Theme.label,
                 secondary: Theme.secondary, accent: Theme.brand, icon: DeviceKind.controllerIcon,
-                onSelected: onSelected)
+                scanning: $scanning, refreshID: refreshID, onSelected: onSelected, emptyContent: emptyContent)
         } else {
             ProgressView().task { instrumentRuntime.ensureSession() }
         }
@@ -106,5 +109,41 @@ struct AxilaneControllerScanEntry: View {
             .buttonStyle(.plain)
             .disabled(disabled)
         }
+    }
+}
+
+/// The single protocol/settings entry uses the same card geometry as compatible battery protocols.
+struct AxilaneControllerProtocolEntry: View {
+    let disabled: Bool
+    let onSelect: () -> Void
+
+    var body: some View {
+        Button(action: onSelect) {
+            HStack(spacing: 12) {
+                Image(systemName: DeviceKind.controllerIcon)
+                    .font(.system(size: 19, weight: .semibold))
+                    .frame(width: 42, height: 42)
+                    .background(BentoAccent.sage.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius))
+                    .foregroundStyle(BentoTokens.coloredInk)
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 6) {
+                        Text("控制器").font(Theme.headline).foregroundStyle(Theme.label)
+                        Text("品牌协议").font(.caption2.weight(.medium))
+                            .foregroundStyle(AppleProColors.selectionInk)
+                            .padding(.horizontal, 7).padding(.vertical, 3)
+                            .background(AppleProColors.selectionFill, in: Capsule())
+                    }
+                    Text("品牌选择 · 连接设置 · 实时数据与测速校准")
+                        .font(Theme.caption).foregroundStyle(Theme.secondary)
+                }
+                Spacer(minLength: 4)
+                Image(systemName: "chevron.right").foregroundStyle(Theme.tertiary)
+            }
+            .padding(14)
+            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
+        }
+        .buttonStyle(.plain)
+        .disabled(disabled)
+        .accessibilityLabel("控制器品牌协议与设置")
     }
 }
