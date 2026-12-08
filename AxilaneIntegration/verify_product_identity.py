@@ -196,12 +196,12 @@ require('modelSection\n                HairLine()\n                #if AXILANE_F
         and 'AxilaneInstrumentDiagnosticLogs(session: session)' in mine, 'diagnostic log migration below seat linkage')
 require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
 require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
-require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Customizations/Projection/BMSOverlayCard.swift')
+require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Customizations/Projection/BMSOverlayBurnIn.swift')
         and 'controller: projectionController(now: now)' in read('Axilane/Features/Dashboard/DashboardTelemetryAdapter.swift'),
         'CarPlay reads shared controller and battery snapshot')
 
 # Overlay refresh must not keep a timer running when disabled, or resurrect an old HUD.
-overlay = read("Axilane/Customizations/Projection/BMSOverlayCard.swift")
+overlay = read("Axilane/Customizations/Projection/BMSOverlayBurnIn.swift")
 mirror = read("Axilane/Customizations/Projection/MirrorView.swift")
 require("refreshTimer?.invalidate()" in overlay and "refreshTimer = nil" in overlay
         and "guard BMSOverlayConfig.enabled else {\n            stopAutoRefresh()" in overlay
@@ -215,7 +215,8 @@ require("static let compositor = CIContext(" in render_resources
         and "AxilaneProjectionRenderResources.compositor" in transcoder
         and "private lazy var compositor" not in transcoder
         and transcoder.count("colorSpace: AxilaneProjectionRenderResources.colorSpace") == 2
-        and "placements.count == 2" in overlay
+        and "placements.count == 2" in read("Axilane/Customizations/Projection/OverlayPlacementCache.swift")
+        and "AxilaneOverlayPlacementCache" in overlay
         and "placedOverlay(canvasWidth: canvasWidth, canvasHeight: canvasHeight).composited(over: base)" in overlay,
         "bounded immutable CarPlay overlay placement cache")
 

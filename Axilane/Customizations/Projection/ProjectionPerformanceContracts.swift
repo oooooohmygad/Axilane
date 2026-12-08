@@ -73,3 +73,47 @@ struct DashboardDecodeBacklog {
         needsKeyframe = false
     }
 }
+
+/// Transport-independent HUD geometry, in Core Image's bottom-left coordinates.
+/// Preserve the existing corner margins and manual-position clamp.
+enum AxilaneOverlayCorner: CaseIterable {
+    case topLeading, topTrailing, bottomLeading, bottomTrailing
+}
+
+struct AxilaneOverlayPlacement: Equatable {
+    let scale: CGFloat
+    let origin: CGPoint
+
+    static func resolve(imageSize: CGSize, canvasSize: CGSize, corner: AxilaneOverlayCorner,
+                        widthRatio: CGFloat, marginRatio: CGFloat, point: CGPoint?) -> Self {
+        let targetW = canvasSize.width * widthRatio
+        let scale = targetW / max(imageSize.width, 1)
+        let targetH = imageSize.height * scale
+        if let center = point {
+            let halfW = targetW / 2
+            let halfH = targetH / 2
+            let cx = min(max(center.x * canvasSize.width, halfW + 4), canvasSize.width - halfW - 4)
+            let cy = min(max(center.y * canvasSize.height, halfH + 4), canvasSize.height - halfH - 4)
+            return Self(scale: scale, origin: CGPoint(x: cx - halfW, y: cy - halfH))
+        }
+        let marginX = canvasSize.width * marginRatio
+        let marginY = canvasSize.height * marginRatio
+        let x: CGFloat
+        let y: CGFloat
+        switch corner {
+        case .topLeading:
+            x = marginX
+            y = canvasSize.height - marginY - targetH
+        case .topTrailing:
+            x = canvasSize.width - marginX - targetW
+            y = canvasSize.height - marginY - targetH
+        case .bottomLeading:
+            x = marginX
+            y = marginY
+        case .bottomTrailing:
+            x = canvasSize.width - marginX - targetW
+            y = marginY
+        }
+        return Self(scale: scale, origin: CGPoint(x: x, y: y))
+    }
+}

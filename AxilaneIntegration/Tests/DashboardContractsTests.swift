@@ -123,6 +123,21 @@ struct DashboardContractsTests {
         precondition(current != retired && decodeBacklog.accepts(current))
         decodeBacklog.finish()
         precondition(decodeBacklog.pending == 0)
+        let canvas = CGSize(width: 1000, height: 500)
+        let imageSize = CGSize(width: 400, height: 200)
+        func position(_ corner: AxilaneOverlayCorner, _ point: CGPoint? = nil) -> AxilaneOverlayPlacement {
+            AxilaneOverlayPlacement.resolve(imageSize: imageSize, canvasSize: canvas,
+                corner: corner, widthRatio: 0.2, marginRatio: 0.05, point: point)
+        }
+        precondition(position(.topLeading).scale == 0.5)
+        precondition(position(.topLeading).origin == CGPoint(x: 50, y: 375))
+        precondition(position(.topTrailing).origin == CGPoint(x: 750, y: 375))
+        precondition(position(.bottomLeading).origin == CGPoint(x: 50, y: 25))
+        precondition(position(.bottomTrailing).origin == CGPoint(x: 750, y: 25))
+        precondition(position(.topLeading, CGPoint(x: 0.5, y: 0.5)).origin == CGPoint(x: 400, y: 200))
+        precondition(position(.topLeading, .zero).origin == CGPoint(x: 4, y: 4))
+        precondition(position(.bottomTrailing, CGPoint(x: 1, y: 1)).origin == CGPoint(x: 796, y: 396))
+        precondition(position(.topLeading, .zero) == position(.bottomTrailing, .zero))
         let gate = ProjectionSessionGate()
         guard let first = gate.acquire(.carPlay) else { fatalError("first lease denied") }
         precondition(gate.acquire(.nativeDashboard) == nil)

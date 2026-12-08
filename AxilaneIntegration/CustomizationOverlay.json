@@ -57,6 +57,16 @@
       "path": "Axilane/Customizations/Projection/ProjectionRenderResources.swift",
       "owner": "local",
       "role": "transport-independent Core Image resources and bounded Core Video buffer pools"
+    },
+    {
+      "path": "Axilane/Customizations/Projection/BMSOverlayBurnIn.swift",
+      "owner": "local",
+      "role": "HUD refresh, bitmap identity and host telemetry adapter"
+    },
+    {
+      "path": "Axilane/Customizations/Projection/OverlayPlacementCache.swift",
+      "owner": "local",
+      "role": "transport-independent immutable overlay placement cache"
     }
   ]
 }

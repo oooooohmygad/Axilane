@@ -56,3 +56,5 @@ The independent-history branch descends from the original target main and import
 - Keep new optimization algorithms in registered local-only source files (Projection/ProjectionPerformanceContracts.swift, Dashboard/BatteryRelay.swift). The portable suite and source ownership gate must exercise them. Every new Swift file under the customization root must be registered; no duplicate or unmapped XcodeGen replacement. Do not claim complete historic separation while the clean Jihe baseline is unavailable.
 
 - ProjectionRenderResources.swift owns the reusable GPU context, color space, background and bounded Core Video pools without depending on the upstream codec error type. Both full-runtime and native-preview generators must validate customization ownership and base drift before modifying disposable upstream checkout or generating a project.
+
+- Keep the HUD view, refresh lifecycle, and immutable placement/cache implementation separate. `OverlayPlacementCache.swift` depends on the local pure geometry contract, not the upstream configuration or transport types. Preserve positioning semantics with portable regression tests.
