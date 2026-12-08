@@ -222,7 +222,8 @@ require('filterChip(.controller, title: "控制器"' in device_scan
         and 'AxilaneControllerDeviceCard(onOpenSettings:' in device_view
         and 'AxilaneControllerScanEntry(visible:' in device_scan
         and 'instrumentRuntime.session?.stopControllerDiscovery()' in device_scan
-        and 'scanReady = false\n            ble.stopScan()' in device_scan,
+        and 'scanReady = false\n            controllerScanActive = false\n            ble.stopScan()' in device_scan
+        and 'instrumentRuntime.session?.stopControllerDiscovery()\n            #endif\n            scanReady = true\n            ble.startScan()' in device_scan,
         'unified controller filter and mutually exclusive scanner lifecycle')
 require('requestScan(filter: nil, controllerOnly: true)' in device_view
         and 'if controllerOnly && onOpenController != nil:' not in device_scan
