@@ -139,6 +139,16 @@
       "path": "Axilane/Customizations/Settings/AuthorRewardContent.swift",
       "owner": "local",
       "role": "owner-supplied WeChat-only voluntary support UI and missing-resource state"
+    },
+    {
+      "path": "Axilane/Customizations/Vehicle/VehicleActionControls.swift",
+      "owner": "local",
+      "role": "vehicle action control presentation while the host retains all vehicle command execution"
+    },
+    {
+      "path": "Axilane/Customizations/Vehicle/VehicleSettingsSectionHeader.swift",
+      "owner": "local",
+      "role": "vehicle settings group header presentation and semantic icon selection"
     }
   ]
 }

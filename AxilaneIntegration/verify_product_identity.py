@@ -251,6 +251,23 @@ require('AxilaneInstrumentDiagnosticLogs(session: session)' in settings_entries
         and mine.count('.sheet(item: $pageSheet)') == 1
         and 'disclaimerSection\n                HairLine()\n                authorRewardSection' in mine,
         'isolated settings entries, single sheet router and reviewed row order')
+vehicle_view = read('Axilane/Features/Vehicle/VehicleView.swift')
+vehicle_settings = read('Axilane/Features/Vehicle/VehicleSettingsView.swift')
+vehicle_controls = read('Axilane/Customizations/Vehicle/VehicleActionControls.swift')
+vehicle_section_header = read('Axilane/Customizations/Vehicle/VehicleSettingsSectionHeader.swift')
+require('AxilaneVehicleSideActionCard(' in vehicle_view
+        and 'AxilaneVehiclePowerButton(' in vehicle_view
+        and 'try await model.toggleLock(vehicle)' in vehicle_view
+        and 'try await model.findVehicle(vehicle)' in vehicle_view
+        and 'try await model.loudFindVehicle(vehicle)' in vehicle_view
+        and 'if vehicle.isCarMaster {' in vehicle_view
+        and 'disabled: busy != nil' in vehicle_view
+        and vehicle_controls.count('.disabled(disabled)') == 2
+        and 'model.toggleLock' not in vehicle_controls and 'model.findVehicle' not in vehicle_controls
+        and 'AxilaneVehicleSettingsSectionHeader(title: title)' in vehicle_settings
+        and 'private func sectionIcon' not in vehicle_settings
+        and 'private func sectionIcon' in vehicle_section_header,
+        'vehicle presentation isolated without moving vehicle commands or permission checks')
 require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
 main_tab = read('Axilane/App/MainTabView.swift')
 tab_bar = read('Axilane/Customizations/Design/BentoMainTabBar.swift')
