@@ -117,7 +117,11 @@
     "AxilaneIntegration/validate_full_runtime.sh",
     ".gitignore",
     ".github/workflows/axilane-ios-release-candidate.yml",
-    "Axilane/Core/CarPlayMirror/CPVideoTranscoder.swift"
+    "Axilane/Core/CarPlayMirror/CPVideoTranscoder.swift",
+    "Axilane/Core/AppModel.swift",
+    "Axilane/Core/ChargeLiveActivityController.swift",
+    "Axilane/Core/ZeehoClient.swift",
+    "Axilane/Core/BatteryInfo.swift"
   ],
   "review_required": [
     "license",

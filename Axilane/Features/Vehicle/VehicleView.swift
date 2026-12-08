@@ -221,34 +221,20 @@ struct VehicleView: View {
             async let inbox: Void = messages.refresh()
             _ = await (modelTask, photo, ride, battery, detail, tire, sign, addr, inbox)
             await signin.syncWidget(model: model, ride: rideExtra)
-            syncChargeIsland()
             model.markUpdated()
 
-            // 统一节拍：车辆 Tab 前台跑全量（电池+坐垫+详情+胎压+消息+骑行汇总+小组件）。
-            // 充电期间放宽：App 前台即刷（10 秒一拍），哪怕停在别的 Tab 也保电池与灵动岛新鲜；
-            // 离开车辆 Tab 且未充电时不刷（省流量与电量）。
+            // Vehicle-only refresh; charging refresh is owned by the root modifier.
             while !Task.isCancelled {
-                let charging = model.liveBatteryOfSelected?.isLiveCharging == true
-                try? await Task.sleep(nanoseconds: charging ? 10_000_000_000 : 60_000_000_000)
+                try? await Task.sleep(nanoseconds: 60_000_000_000)
                 guard !Task.isCancelled else { break }
-                guard scenePhase == .active else { continue }
-                guard activeMainTab == .vehicle || charging else { continue }
-                if activeMainTab == .vehicle {
-                    if let vin = model.selectedVehicle?.vinNo {
-                        await model.refreshSeat(vin: vin)
-                    }
-                    await model.refreshQuiet()
-                    await messages.refresh()
-                    syncChargeIsland()
-                    if let current = model.selectedVehicle?.vinNo {
-                        await loadRideSummary(vin: current)
-                        await model.loadTire(vin: current)
-                        await signin.syncWidget(model: model, ride: rideExtra)
-                    }
-                } else if let vin = model.selectedVehicle?.vinNo {
-                    // 充电中的其他 Tab：只刷电池 + 灵动岛
-                    await model.loadBattery(vin: vin, quiet: true)
-                    syncChargeIsland()
+                guard scenePhase == .active, activeMainTab == .vehicle else { continue }
+                if let vin = model.selectedVehicle?.vinNo { await model.refreshSeat(vin: vin) }
+                await model.refreshQuiet()
+                await messages.refresh()
+                if let current = model.selectedVehicle?.vinNo {
+                    await loadRideSummary(vin: current)
+                    await model.loadTire(vin: current)
+                    await signin.syncWidget(model: model, ride: rideExtra)
                 }
             }
         }
@@ -265,7 +251,6 @@ struct VehicleView: View {
                 if let vin = model.selectedVehicle?.vinNo {
                     await model.loadBattery(vin: vin, quiet: true)
                 }
-                syncChargeIsland()
             }
         }
         // 3D 模型地址只有详情接口带，详情回来晚了要补一次加载
@@ -275,10 +260,6 @@ struct VehicleView: View {
         }
         .onChange(of: model.selectedVehicle?.soc) { _, _ in
             WidgetSnapshot.publish(from: model, signin: signin, ride: rideExtra)
-            syncChargeIsland()
-        }
-        .onChange(of: model.selectedVehicle?.isCharging) { _, _ in
-            syncChargeIsland()
         }
         .onChange(of: model.selectedVehicle?.seat) { _, _ in
             // 云端坐垫状态变化：主页 3D 模型跟着开/合（该车型关闭联动时不跟随）；
@@ -312,7 +293,6 @@ struct VehicleView: View {
                 await model.refreshQuiet()
                 await model.refreshSeat(vin: model.selectedVehicle?.vinNo ?? "")
                 await messages.refresh()
-                syncChargeIsland()
                 if let vin = model.selectedVehicle?.vinNo {
                     await loadRideSummary(vin: vin)
                     await signin.syncWidget(model: model, ride: rideExtra)
@@ -529,16 +509,8 @@ struct VehicleView: View {
         await resolveAddressIfNeeded()
         await signin.syncWidget(model: model, ride: rideExtra)
         await messages.refresh()
-        syncChargeIsland()
         cameraReset += 1
         model.markUpdated()
-    }
-
-    private func syncChargeIsland() {
-        guard let vehicle = model.selectedVehicle else { return }
-        let live = model.liveBatteryOfSelected
-        // 进程级入口：充电节拍由 AppModel 托管（TabView 切 tab 杀不死），这里只负责喂最新帧
-        model.chargeIslandHeartbeat(vehicle: vehicle, battery: live)
     }
 
     private func loadRideSummary(vin: String) async {

@@ -187,8 +187,8 @@ final class ZeehoClient {
 
     // MARK: - Verbs
 
-    func get(_ path: String, query: [String: String] = [:]) async throws -> [String: Any] {
-        try await send("GET", path, query: query, body: nil, isLogin: false)
+    func get(_ path: String, query: [String: String] = [:], fresh: Bool = false) async throws -> [String: Any] {
+        try await send("GET", path, query: query, body: nil, isLogin: false, fresh: fresh)
     }
 
     func post(_ path: String, body: [String: Any]? = nil, query: [String: String] = [:]) async throws -> [String: Any] {
@@ -333,7 +333,8 @@ final class ZeehoClient {
         query: [String: String],
         body: [String: Any]?,
         isLogin: Bool,
-        allowAuthRetry: Bool = true
+        allowAuthRetry: Bool = true,
+        fresh: Bool = false
     ) async throws -> [String: Any] {
         let (url, queryString) = Self.makeURL(path: path, query: query)
 
@@ -349,6 +350,11 @@ final class ZeehoClient {
         var request = URLRequest(url: url)
         request.httpMethod = method
         request.timeoutInterval = 15
+        // Only opt-in live telemetry reads bypass URLSession's local response cache.
+        if fresh && method == "GET" {
+            request.cachePolicy = .reloadIgnoringLocalCacheData
+            request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+        }
         request.setValue("*/*", forHTTPHeaderField: "Accept")
         request.setValue("zh-CN", forHTTPHeaderField: "Accept-Language")
         request.setValue("application/json;charset=UTF-8", forHTTPHeaderField: "Content-Type")
@@ -402,7 +408,7 @@ final class ZeehoClient {
         if code == "401" {
             // access_token 服务端过期（约 10 天）：先续期再重试一次，续不回来才清会话
             if !isLogin, allowAuthRetry, await refreshAccessToken() {
-                return try await send(method, path, query: query, body: body, isLogin: isLogin, allowAuthRetry: false)
+                return try await send(method, path, query: query, body: body, isLogin: isLogin, allowAuthRetry: false, fresh: fresh)
             }
             clearSession()
             throw ZeehoError.unauthorized

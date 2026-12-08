@@ -69,11 +69,13 @@ struct AxilaneDiagnosticLogsSheet: View {
         NavigationStack {
             if let session = instrumentRuntime.session {
                 AxilaneInstrumentDiagnosticLogs(session: session)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                     .toolbar { ToolbarItem(placement: .cancellationAction) {
                         Button("关闭") { onClose() }
                     } }
             }
         }
+        .presentationDetents([.large])
     }
 }
 #endif
