@@ -391,7 +391,7 @@ extension MirrorView {
 
                     Text(overlaySource.previewConnected
                          ? "位置也可以直接在预览画面上拖。"
-                         : "还没连上保护板，叠画先用占位数据。")
+                         : "尚无有效电池数据（保护板或计量模块），电池字段显示 --。")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.tertiary)
                     }

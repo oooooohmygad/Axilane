@@ -89,11 +89,56 @@ def adapt_content(text):
     text = text[:a] + text[b:]
     if 'Section("关于")' in text:
         raise ValueError("Instrument About section still present")
-    text = replace_once(text, 'Text("NinebotDash v', 'Text("Axilane v')
+    # Move the original diagnostic UI, not the log controller, into the host Mine page.
+    text = replace_once(text, "                    RowDivider()\n                    logsRows\n", "")
+    text = replace_once(text, '''                Text("NinebotDash v\\(controller.currentAppShortVersion)　开源免费，谨防倒卖")
+                    .font(.caption)
+                    .foregroundStyle(DS.textTertiary)
+                    .frame(maxWidth: .infinity)
+                    .padding(.top, 8)
+                    .padding(.bottom, 4)
+''', "")
+    for state in ("    @State private var showLogs = false\n",
+                  "    @State private var copiedLogHint = false\n",
+                  "    @State private var exportedShareItem: ShareableURL?\n"):
+        text = replace_once(text, state, "")
+    share_sheet = """            .sheet(item: $exportedShareItem) { item in
+                ActivityShareSheet(items: [item.url]) {
+                    exportedShareItem = nil
+                }
+                .ignoresSafeArea()
+            }
+"""
+    text = replace_once(text, share_sheet, "")
+    a = text.index("    @ViewBuilder\n    private var logsRows: some View {")
+    b = text.index("    // MARK: Bottom primary action", a)
+    logs = text[a:b]
+    text = text[:a] + text[b:]
+    diagnostic_view = """
+/// Original upstream diagnostic controls, hosted by Axilane's Mine tab.
+struct AxilaneNativeDiagnosticLogs: View {
+    @ObservedObject var controller: DashboardController
+    @State private var showLogs = true
+    @State private var copiedLogHint = false
+    @State private var exportedShareItem: ShareableURL?
+    var body: some View {
+        ScrollView {
+            VStack(spacing: 0) { logsRows }
+                .padding(.horizontal, 16)
+        }
+        .background(DS.bg)
+        .navigationTitle("诊断日志")
+        .navigationBarTitleDisplayMode(.inline)
+""" + share_sheet + """
+    }
+
+""" + logs + "}\n"
+    # Keep access to the original private ListRow/SecondaryButton/share helpers.
+    text = replace_once(text, "private struct ShareableURL: Identifiable, Equatable {",
+                        diagnostic_view + "\nprivate struct ShareableURL: Identifiable, Equatable {")
     text = replace_once(text, 'Text("欢迎使用 NinebotDash")', 'Text("欢迎使用 Axilane")')
     text = replace_once(text, "添加「打开 NinebotDash」操作并保存", "添加「打开 Axilane」操作并保存")
     text = replace_once(text, "打开 App → NinebotDash", "打开 App → Axilane")
-    text = replace_once(text, "开源免费，谨防倒卖", "仪表功能源自 NinebotDash，谨防倒卖")
     text = replace_once(text, "本软件完全免费开源，不收取任何费用！", "NinebotDash 原项目免费开源，不收取任何费用！")
     colors = {
         "0xF3F5FA, dark: 0x0B0E14": "0xE8E8E6, dark: 0x121214",
@@ -117,19 +162,25 @@ def adapt_content(text):
 
 def adapt_external_controller_view(text):
     text = replace_once(text, "    var embedsInNavigationStack: Bool = true\n", "    var embedsInNavigationStack: Bool = true\n    var hostScanOnEntry: Bool = false\n    @State private var hostEntryHandled = false\n")
-    text = replace_once(text, '.navigationTitle("外接控制器")', '.navigationTitle("控制器")')
+    text = replace_once(text, '.navigationTitle("外接控制器")', '.navigationTitle("控制器设置")')
     text = replace_once(text, ".onAppear { syncDraftsFromConfig() }", """.onAppear {
             syncDraftsFromConfig()
             if hostScanOnEntry && !hostEntryHandled {
                 hostEntryHandled = true
-                if !controller.isControllerActive && !controller.externalControllerConfig.isDeviceConfigured {
-                    var next = controller.externalControllerConfig
-                    next.enabled = true
-                    controller.updateExternalControllerConfig(next)
+                // Preserve explicit brand selection for a controller not yet configured.
+                // A configured/enabled controller can open its original scanner immediately.
+                if controller.externalControllerConfig.enabled && !controller.isControllerActive {
                     showScannerSheet = true
                 }
             }
         }""")
+    # Keep the four live controller readings in its dedicated settings only.
+    text = replace_once(text, '                        Text("控制器 \\(spd) | 功率 \\(pwr) | 电压 \\(volt)")',
+                        '''                        Text("控制器 \\(spd) | 功率 \\(pwr) | 电压 \\(volt)")
+                        let age = t.lastUpdatedAt.map { context.date.timeIntervalSince($0) }
+                        let amps = age.map { (0...3).contains($0) } == true
+                            ? t.lineCurrentAmps.flatMap { $0.isFinite ? $0 : nil } : nil
+                        Text("电流 " + (amps.map { String(format: "%.1f A", $0) } ?? "-- A"))''')
     return text
 
 def adapt_controller(text):
@@ -392,6 +443,7 @@ public final class AxilaneInstrumentSession: ObservableObject {
     }
     public func shutdown() { controller.shutdownHostRuntime() }
     public func disconnectController() { controller.disconnectExternalController() }
+    public func stopControllerDiscovery() { controller.stopExternalControllerScan() }
     public func disconnectBattery() { controller.disconnectBMS() }
     public var controllerConnected: Bool { controller.controllerState.isConnected }
     public var controllerActive: Bool { controller.isControllerActive }
@@ -464,9 +516,146 @@ public struct AxilaneInstrumentRoot: View {
 @MainActor
 public struct AxilaneControllerDeviceDetail: View {
     private let session: AxilaneInstrumentSession
+    private let scanOnEntry: Bool
+    public init(session: AxilaneInstrumentSession, scanOnEntry: Bool = false) {
+        self.session = session
+        self.scanOnEntry = scanOnEntry
+    }
+    public var body: some View {
+        ExternalControllerSettingsView(controller: session.controller, embedsInNavigationStack: false, hostScanOnEntry: scanOnEntry)
+    }
+}
+/// Host scan panel: original scan, registry and selection; no duplicate protocol client.
+@MainActor
+public struct AxilaneControllerScanPanel: View {
+    @ObservedObject private var controller: DashboardController
+    @ObservedObject private var scan: AccessoryDeviceScan
+    private let surface: Color
+    private let ink: Color
+    private let secondary: Color
+    private let accent: Color
+    private let icon: String
+    private let onSelected: () -> Void
+    @State private var includeUnknown = false
+
+    public init(session: AxilaneInstrumentSession, surface: Color, ink: Color,
+                secondary: Color, accent: Color, icon: String, onSelected: @escaping () -> Void) {
+        self.controller = session.controller
+        self.scan = session.controller.controllerDeviceScan
+        self.surface = surface
+        self.ink = ink
+        self.secondary = secondary
+        self.accent = accent
+        self.icon = icon
+        self.onSelected = onSelected
+    }
+
+    private var devices: [BLEDiscoveredDevice] {
+        (includeUnknown ? scan.snapshot.devices : scan.snapshot.matchingDevices)
+            .filter { !$0.isNinebotCandidate }
+    }
+
+    public var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("控制器").font(.headline).foregroundStyle(ink)
+                    Text("按原有品牌协议识别 · 选择后进入设置连接")
+                        .font(.caption).foregroundStyle(secondary)
+                }
+                Spacer()
+                Button {
+                    guard !controller.isControllerActive else { return }
+                    controller.stopExternalControllerScan()
+                    controller.startExternalControllerScan()
+                } label: {
+                    Image(systemName: "arrow.clockwise").font(.body.weight(.semibold))
+                        .foregroundStyle(accent).padding(10)
+                }
+                .disabled(controller.isControllerActive)
+                .accessibilityLabel("重新扫描控制器")
+            }
+            .padding(14)
+            .background(surface, in: RoundedRectangle(cornerRadius: 14))
+            if !controller.isControllerActive {
+                Button {
+                    controller.stopExternalControllerScan()
+                    onSelected()
+                } label: {
+                    HStack {
+                        Label("控制器设置", systemImage: "gearshape")
+                        Spacer()
+                        Image(systemName: "chevron.right").font(.caption)
+                    }
+                    .foregroundStyle(ink).padding(14)
+                    .background(surface, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            }
+            if controller.isControllerActive {
+                Button {
+                    controller.stopExternalControllerScan()
+                    onSelected()
+                } label: {
+                    Label("管理当前控制器连接", systemImage: icon)
+                        .foregroundStyle(ink).frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14).background(surface, in: RoundedRectangle(cornerRadius: 14))
+                }
+                .buttonStyle(.plain)
+            } else {
+                Toggle("显示未识别的设备", isOn: $includeUnknown)
+                    .font(.subheadline).foregroundStyle(ink).tint(accent)
+                    .padding(14).background(surface, in: RoundedRectangle(cornerRadius: 14))
+                if devices.isEmpty {
+                    Text("暂无匹配控制器，请确认车辆已通电并关闭官方控制器 App，或重新扫描。")
+                        .font(.footnote).foregroundStyle(secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(14).background(surface, in: RoundedRectangle(cornerRadius: 14))
+                }
+                ForEach(devices) { device in
+                    Button {
+                        guard !controller.isControllerActive, !device.isNinebotCandidate else { return }
+                        controller.stopExternalControllerScan()
+                        controller.selectExternalControllerDevice(device)
+                        var next = controller.externalControllerConfig
+                        next.enabled = true
+                        controller.updateExternalControllerConfig(next)
+                        onSelected()
+                    } label: {
+                        HStack(spacing: 12) {
+                            Image(systemName: icon)
+                                .font(.system(size: 19, weight: .semibold))
+                                .foregroundStyle(ink)
+                                .frame(width: 42, height: 42)
+                                .background(accent.opacity(0.20), in: RoundedRectangle(cornerRadius: 12))
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(device.name).font(.headline).foregroundStyle(ink).lineLimit(1)
+                                Text(ExternalControllerRegistry.scannerBadgeText(for: device) ?? "未识别 · 请在设置确认协议")
+                                    .font(.caption).foregroundStyle(secondary)
+                            }
+                            Spacer(minLength: 4)
+                            Text(device.rssi == 0 ? "系统已连" : (device.rssi == 127 ? "—" : (device.rssi >= -65 ? "信号强" : (device.rssi >= -80 ? "信号中" : "信号弱"))))
+                                .font(.caption).foregroundStyle(secondary)
+                            Image(systemName: "chevron.right").font(.caption).foregroundStyle(secondary)
+                        }
+                        .padding(14).background(surface, in: RoundedRectangle(cornerRadius: 18))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+        }
+        .onAppear {
+            if !controller.isControllerActive { controller.startExternalControllerScan() }
+        }
+        .onDisappear { controller.stopExternalControllerScan() }
+    }
+}
+@MainActor
+public struct AxilaneInstrumentDiagnosticLogs: View {
+    private let session: AxilaneInstrumentSession
     public init(session: AxilaneInstrumentSession) { self.session = session }
     public var body: some View {
-        ExternalControllerSettingsView(controller: session.controller, embedsInNavigationStack: false, hostScanOnEntry: true)
+        AxilaneNativeDiagnosticLogs(controller: session.controller)
     }
 }
 @MainActor

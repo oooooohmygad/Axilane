@@ -66,7 +66,7 @@ struct BMSOverlayCard: View {
                         .fill(accent)
                         .frame(width: flowSize * 0.52, height: flowSize * 0.52)
                         .shadow(color: accent.opacity(0.7), radius: flowSize * 0.28)
-                    Text(connected ? flow : "未连接")
+                    Text(connected ? flow : (controllerSample?.hasAnyValue == true ? "控制器在线" : "未连接"))
                         .font(.system(size: flowSize, weight: .semibold, design: .rounded))
                         .foregroundStyle(connected ? Color.white.opacity(0.88) : Color.white.opacity(0.42))
                         .lineLimit(1)
@@ -223,7 +223,6 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     private var previewKey = ""
 
     private var cachedKey = ""
-    private var lastRender: TimeInterval = 0
     private let lock = NSLock()
     private var lockedSnapshot: Snapshot?
     /// App 是否在后台（MirrorView 随 scenePhase 写入）。
@@ -265,12 +264,13 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
 
     @MainActor
     private func autoRefresh() {
-        let battery = DashboardTelemetryAdapter.projectionBattery()
-        let controller = DashboardTelemetryAdapter.projectionController()
-        let realtime = DashboardTelemetryAdapter.projectionBatteryDetails(for: battery)
+        let snapshot = DashboardTelemetryAdapter.projectionSnapshot()
+        let battery = snapshot.battery
+        let controller = snapshot.controller
+        let realtime = snapshot.details
         let connected = battery != nil
         let key = readingsKey(battery, controller)
-            + "|\(realtime?.cellCount ?? 0)|\(realtime?.voltageDiff ?? 0)|\(realtime?.temperatures ?? [])|\(realtime?.flowLabel ?? "-")"
+            + detailsKey(realtime)
         if key != previewKey {
             previewKey = key
             previewRealtime = realtime
@@ -291,6 +291,11 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         return [battery?.source.rawValue ?? "-", display(battery?.socPercent),
                 display(battery?.voltageV), display(battery?.currentA), display(battery?.powerW),
                 display(controller?.speedKmh), display(controller?.powerW)].joined(separator: "|")
+    }
+
+    private func detailsKey(_ realtime: BMSRealtime?) -> String {
+        guard let value = realtime else { return "|no-details" }
+        return "|\(value.cellCount)|\(value.voltageDiff)|\(value.cellVoltages.isEmpty)|\(value.temperatures)|\(value.mosTemperature)|\(value.flowLabel)"
     }
 
     @MainActor
@@ -320,15 +325,13 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         let opacity = BMSOverlayConfig.overlayOpacity
         let point = BMSOverlayConfig.customPoint
         let key = "\(connected)|\(soc)|\(voltage)|\(current)|\(power)|\(flow)|\(size.rawValue)|\(fields.map(\.rawValue).sorted().joined())|\(position.rawValue)|\(opacity)|\(point.map { "\($0.x),\($0.y)" } ?? "-")"
-        let combinedKey = key + "|" + readingsKey(batterySample, controllerSample)
-        let now = ProcessInfo.processInfo.systemUptime
+        let combinedKey = key + "|" + readingsKey(batterySample, controllerSample) + detailsKey(realtime)
         lock.lock()
         let hasCache = lockedSnapshot != nil
         lock.unlock()
-        let throttle = Self.isAppBackground ? 2.5 : 0.4
-        if combinedKey == cachedKey, hasCache, now - lastRender < throttle {
-            return
-        }
+        // A static overlay can reuse the same bitmap indefinitely. Changed readings,
+        // disconnects and configuration changes still render on the next existing tick.
+        if combinedKey == cachedKey, hasCache { return }
 
         let card = BMSOverlayCard(
             realtime: realtime,
@@ -347,7 +350,6 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         renderer.scale = 2
         guard let cg = renderer.cgImage else { return }
         cachedKey = combinedKey
-        lastRender = now
         let snap = Snapshot(
             image: cg,
             position: position,

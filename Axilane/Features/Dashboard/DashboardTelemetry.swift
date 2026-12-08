@@ -49,9 +49,9 @@ enum DashboardBatterySessionFreshness {
 /// BMS first, then newest connected and fresh meter. No cross-device field mixing.
 enum DashboardBatterySelection {
     static func select(bms: DashboardBatterySample?, meters: [DashboardBatterySample],
-                       now: Date = Date()) -> DashboardBatterySample? {
-        if let bms, bms.source == .bms, bms.isFresh(at: now), bms.hasAnyValue { return bms }
-        return meters.filter { $0.source != .bms && $0.isFresh(at: now) && $0.hasAnyValue }
+                       now: Date = Date(), maxAge: TimeInterval = 8) -> DashboardBatterySample? {
+        if let bms, bms.source == .bms, bms.isFresh(at: now, maxAge: maxAge), bms.hasAnyValue { return bms }
+        return meters.filter { $0.source != .bms && $0.isFresh(at: now, maxAge: maxAge) && $0.hasAnyValue }
             .sorted {
                 if $0.observedAt != $1.observedAt { return $0.observedAt > $1.observedAt }
                 return $0.source.rawValue < $1.source.rawValue

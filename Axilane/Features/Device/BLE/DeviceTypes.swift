@@ -30,10 +30,10 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     var title: String {
         switch self {
         case .bms: return "保护板"
-        case .shilanLight: return "石栏"
+        case .shilanLight: return "LED大灯"
         case .charger: return "充电器"
         case .dianjingMeter: return "点睛仪表"
-        case .lamp: return "速牛灯具"
+        case .lamp: return "日行灯"
         case .dashcam: return "记录仪"
         case .meterZX: return "zx计量"
         case .meterBlueBabe: return "蓝宝计量"
@@ -44,10 +44,10 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     var shortTitle: String {
         switch self {
         case .bms: return "保护板"
-        case .shilanLight: return "石栏"
+        case .shilanLight: return "LED大灯"
         case .charger: return "充电器"
         case .dianjingMeter: return "点睛仪表"
-        case .lamp: return "速牛灯具"
+        case .lamp: return "日行灯"
         case .dashcam: return "记录仪"
         case .meterZX: return "zx计量"
         case .meterBlueBabe: return "蓝宝计量"
@@ -61,7 +61,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         case .shilanLight: return "石栏协议"
         case .charger: return "蚂蚁充电机"
         case .dianjingMeter: return "点睛仪表"
-        case .lamp: return "速牛灯具"
+        case .lamp: return "日行灯"
         case .dashcam: return "WiFi 直连"
         case .meterZX: return "XDWL 电量显示"
         case .meterBlueBabe: return "BlueBabe 电量计"
@@ -78,17 +78,18 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Controller is owned by the native instrument runtime, not a host DeviceKind.
+    static let controllerIcon = "memorychip"
+
     var icon: String {
         switch self {
         case .bms: return "battery.100.bolt"
-        case .shilanLight: return "headlight.high.beam"
-        case .charger: return "powerplug.fill"
+        case .shilanLight: return "headlight.low.beam"
+        case .charger: return "powerplug"
         case .dianjingMeter: return "speedometer"
-        case .lamp: return "lightbulb.fill"
-        case .dashcam: return "videocam.fill"
-        case .meterZX: return "gauge"
-        case .meterBlueBabe: return "cpu.fill"
-        case .meterDL: return "dial.medium"
+        case .lamp: return "headlight.daytime"
+        case .dashcam: return "videocam"
+        case .meterZX, .meterBlueBabe, .meterDL: return "gauge.with.dots.needle.50percent"
         }
     }
 

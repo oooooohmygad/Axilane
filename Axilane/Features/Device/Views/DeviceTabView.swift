@@ -34,11 +34,12 @@ struct DeviceTabView: View {
     @State private var scanAutoConnectName: String?
     /// 从单条「计量模块」入口进扫描页：只显示两类计量设备
     @State private var scanMeterGroupOnly = false
+    @State private var scanControllerOnly = false
     @State private var path = NavigationPath()
     #if AXILANE_FULL_RUNTIME
     @EnvironmentObject private var instrumentRuntime: SharedInstrumentDeviceRuntime
     @State private var showInstrumentBatterySettings = false
-    private enum InstrumentDeviceRoute: Hashable { case controller }
+    private enum InstrumentDeviceRoute: Hashable { case controller, controllerScan }
     #endif
 
     var body: some View {
@@ -54,9 +55,9 @@ struct DeviceTabView: View {
                     detailView(for: kind)
                 }
                 #if AXILANE_FULL_RUNTIME
-                .navigationDestination(for: InstrumentDeviceRoute.self) { _ in
+                .navigationDestination(for: InstrumentDeviceRoute.self) { route in
                     if let session = instrumentRuntime.session {
-                        AxilaneControllerDeviceDetail(session: session)
+                        AxilaneControllerDeviceDetail(session: session, scanOnEntry: route == .controllerScan)
                     }
                 }
                 #endif
@@ -104,7 +105,9 @@ struct DeviceTabView: View {
             scanFilter: scanFilter,
             scanAutoConnectName: scanAutoConnectName,
             scanMeterGroupOnly: scanMeterGroupOnly,
+            scanControllerOnly: scanControllerOnly,
             onOpenCompatibleBattery: compatibleBatteryScanAction,
+            onOpenController: controllerScanAction,
             onConnectedKind: { kind in path.append(kind) },
             showBLELogs: $showBLELogs,
             bleLogSheet: { AnyView(bleLogSheet) },
@@ -163,14 +166,28 @@ struct DeviceTabView: View {
         #endif
     }
 
+    private var controllerScanAction: (() -> Void)? {
+        #if AXILANE_FULL_RUNTIME
+        return {
+            instrumentRuntime.ensureSession()
+            path.append(InstrumentDeviceRoute.controller)
+        }
+        #else
+        return nil
+        #endif
+    }
+
     /// 设备页的四个弹层：单独成 Modifier，避免整条 sheet 链一起参与 body 的类型推导
     private struct DeviceSheets: ViewModifier {
         @Binding var showScan: Bool
         let scanFilter: DeviceKind?
         let scanAutoConnectName: String?
         let scanMeterGroupOnly: Bool
+        let scanControllerOnly: Bool
         let onOpenCompatibleBattery: (() -> Void)?
         @State private var openCompatibleBatteryAfterScan = false
+        let onOpenController: (() -> Void)?
+        @State private var openControllerAfterScan = false
         let onConnectedKind: (DeviceKind) -> Void
         @Binding var showBLELogs: Bool
         let bleLogSheet: () -> AnyView
@@ -182,9 +199,13 @@ struct DeviceTabView: View {
         func body(content: Content) -> some View {
             content
                 .sheet(isPresented: $showScan, onDismiss: {
-                    guard openCompatibleBatteryAfterScan else { return }
-                    openCompatibleBatteryAfterScan = false
-                    onOpenCompatibleBattery?()
+                    if openControllerAfterScan {
+                        openControllerAfterScan = false
+                        onOpenController?()
+                    } else if openCompatibleBatteryAfterScan {
+                        openCompatibleBatteryAfterScan = false
+                        onOpenCompatibleBattery?()
+                    }
                 }) {
                     DeviceScanSheet(
                         filter: scanFilter,
@@ -202,8 +223,13 @@ struct DeviceTabView: View {
                         },
                         autoConnectName: scanAutoConnectName,
                         meterGroupOnly: scanMeterGroupOnly,
+                        controllerOnly: scanControllerOnly,
                         onOpenCompatibleBattery: onOpenCompatibleBattery == nil ? nil : {
                             openCompatibleBatteryAfterScan = true
+                            showScan = false
+                        },
+                        onOpenController: onOpenController == nil ? nil : {
+                            openControllerAfterScan = true
                             showScan = false
                         }
                     )
@@ -461,19 +487,22 @@ struct DeviceTabView: View {
 
     #if AXILANE_FULL_RUNTIME
     private var controllerDeviceCard: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { context in
+        TimelineView(.periodic(from: .now, by: 1)) { _ in
             let session = instrumentRuntime.session
             let connected = session?.controllerConnected == true
             let active = session?.controllerActive == true
             let remembered = session?.controllerName ?? AxilaneInstrumentSession.savedControllerName
-            let readings = session?.controllerReadings(now: context.date)
             AppleCard(padding: 14, onTap: {
-                instrumentRuntime.ensureSession()
-                path.append(InstrumentDeviceRoute.controller)
+                if active {
+                    instrumentRuntime.ensureSession()
+                    path.append(InstrumentDeviceRoute.controller)
+                } else {
+                    requestScan(filter: nil, controllerOnly: true)
+                }
             }) {
                 VStack(spacing: 12) {
                     HStack(spacing: 12) {
-                        Image(systemName: "cpu")
+                        Image(systemName: DeviceKind.controllerIcon)
                             .font(.system(size: 20, weight: .semibold))
                             .foregroundStyle(BentoTokens.coloredInk)
                             .frame(width: 46, height: 46)
@@ -497,14 +526,6 @@ struct DeviceTabView: View {
                         }
                         Image(systemName: connected ? "chevron.right" : "magnifyingglass")
                             .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.tertiary)
-                    }
-                    if connected {
-                        HStack(spacing: 8) {
-                            summaryTile(value: readings?.speed.map { String(format: "%.1f", $0) } ?? "--", unit: "km/h", label: "车速", color: Theme.brand)
-                            summaryTile(value: readings?.voltage.map { String(format: "%.1f", $0) } ?? "--", unit: "V", label: "电压", color: Theme.brand)
-                            summaryTile(value: readings?.current.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: Theme.teal)
-                            summaryTile(value: readings?.power.map { String(format: "%.0f", $0) } ?? "--", unit: "W", label: "功率", color: Theme.orange)
-                        }
                     }
                 }
             }
@@ -905,10 +926,12 @@ struct DeviceTabView: View {
 
     // MARK: - 交互
 
-    private func requestScan(filter: DeviceKind?, autoConnectName: String? = nil, meterGroupOnly: Bool = false) {
+    private func requestScan(filter: DeviceKind?, autoConnectName: String? = nil,
+                             meterGroupOnly: Bool = false, controllerOnly: Bool = false) {
         scanFilter = filter
         scanAutoConnectName = autoConnectName
         scanMeterGroupOnly = meterGroupOnly
+        scanControllerOnly = controllerOnly
         showScan = true
     }
 

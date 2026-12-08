@@ -97,7 +97,7 @@ struct LampDetailView: View {
                 .padding(.bottom, 48)
             }
             .background(Theme.groupedBackground)
-            .navigationTitle("速牛灯具")
+            .navigationTitle("日行灯")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItemGroup(placement: .topBarTrailing) {
@@ -217,7 +217,7 @@ struct LampDetailView: View {
         AppleCard(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
-                    Image(systemName: "lightbulb.2.fill")
+                    Image(systemName: DeviceKind.lamp.icon)
                         .font(.system(size: 14, weight: .semibold))
                         .foregroundStyle(Theme.brand)
                     Text("多灯同步")
@@ -246,7 +246,7 @@ struct LampDetailView: View {
                                 Text("添加同款灯具")
                                     .font(.system(size: 13, weight: .semibold))
                                     .foregroundStyle(Theme.brand)
-                                Text("扫描附近的速牛灯具加入群控，颜色/亮度/模式与主灯同步下发")
+                                Text("扫描附近的日行灯加入群控，颜色/亮度/模式与主灯同步下发")
                                     .font(.system(size: 10.5))
                                     .foregroundStyle(Theme.tertiary)
                                     .fixedSize(horizontal: false, vertical: true)
@@ -344,7 +344,7 @@ struct LampDetailView: View {
                         VStack(spacing: 10) {
                             ProgressView()
                                 .controlSize(.regular)
-                            Text("正在扫描附近的速牛灯具…")
+                            Text("正在扫描附近的日行灯…")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(Theme.secondary)
                             Text("只显示速牛产品目录里的灯")

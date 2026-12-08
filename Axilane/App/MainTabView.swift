@@ -30,10 +30,19 @@ enum MainTab: String, CaseIterable, Identifiable {
     /// Keep mirror's raw value for existing lifecycle observers; UI label is 仪表.
     var icon: String {
         switch self {
-        case .vehicle: return "bolt.car"
-        case .device: return "antenna.radiowaves.left.and.right"
+        case .vehicle: return "car.side"
+        case .device: return "square.grid.2x2"
         case .mirror: return "gauge.with.dots.needle.50percent"
-        case .settings: return "person"
+        case .settings: return "person.crop.circle"
+        }
+    }
+
+    var selectedIcon: String {
+        switch self {
+        case .vehicle: return "car.side.fill"
+        case .device: return "square.grid.2x2.fill"
+        case .mirror: return "gauge.with.dots.needle.50percent"
+        case .settings: return "person.crop.circle.fill"
         }
     }
 }
@@ -171,7 +180,7 @@ private struct BentoMainTabBar: View {
 
     private let itemSpacing: CGFloat = 4
     private var selectionAnimation: Animation? {
-        reduceMotion ? nil : .spring(response: 0.42, dampingFraction: 0.80, blendDuration: 0.12)
+        reduceMotion ? nil : .spring(response: 0.38, dampingFraction: 0.86, blendDuration: 0.12)
     }
 
     var body: some View {
@@ -184,9 +193,12 @@ private struct BentoMainTabBar: View {
                     onSelect(item)
                 } label: {
                     VStack(spacing: 4) {
-                        Image(systemName: item.icon)
-                            .font(.system(size: 19, weight: .semibold))
-                            .scaleEffect(selected && !reduceMotion ? 1.06 : 1)
+                        Image(systemName: selected ? item.selectedIcon : item.icon)
+                            .font(.system(size: 20, weight: selected ? .semibold : .regular))
+                            .symbolRenderingMode(.monochrome)
+                            .contentTransition(reduceMotion ? .identity : .symbolEffect(.replace))
+                            .frame(height: 24)
+                            .scaleEffect(selected && !reduceMotion ? 1.045 : 1)
                         Text(item.title)
                             .font(.caption2.weight(selected ? .semibold : .medium))
                             .lineLimit(1)

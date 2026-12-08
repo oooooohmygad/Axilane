@@ -3,6 +3,9 @@ import Foundation
 /// Read existing stores only. Never registers BLE handlers or starts an extra poll loop.
 @MainActor
 enum DashboardTelemetryAdapter {
+    // Match the original instrument host feed's three-second validity window.
+    private static let projectionMaxAge: TimeInterval = 3
+
     static func battery(now: Date = Date()) -> DashboardBatterySample? {
         let ble = DeviceBLEManager.shared
         let store = BMSStore.shared
@@ -39,7 +42,7 @@ enum DashboardTelemetryAdapter {
         } else { zxFlow = .unknown }
         append(ble.isConnected(.meterZX), zx, .zx, flow: zxFlow)
         append(ble.isConnected(.meterDL), DLMeterStore.shared.snapshot, .dl)
-        return DashboardBatterySelection.select(bms: bms, meters: meters, now: now)
+        return DashboardBatterySelection.select(bms: bms, meters: meters, now: now, maxAge: projectionMaxAge)
     }
 
     /// Only CarPlay falls back to the native BMS client. The dashboard's host
@@ -67,16 +70,34 @@ enum DashboardTelemetryAdapter {
         return nil
     }
 
-    /// Details from the same selected source only, no mixing across devices.
-    static func projectionBatteryDetails(for sample: DashboardBatterySample?) -> BMSRealtime? {
-        switch sample?.source {
+    /// Read both independent sources in the same MainActor turn with one clock.
+    static func projectionSnapshot(now: Date = Date()) -> (battery: DashboardBatterySample?, controller: DashboardControllerProjectionSample?, details: BMSRealtime?) {
+        let battery = projectionBattery(now: now)
+        return (battery: battery, controller: projectionController(now: now),
+                details: projectionBatteryDetails(for: battery, now: now))
+    }
+
+    /// Details must come from the same connected device and observation, never a newer or older frame.
+    static func projectionBatteryDetails(for sample: DashboardBatterySample?, now: Date = Date()) -> BMSRealtime? {
+        guard let sample, sample.isFresh(at: now, maxAge: projectionMaxAge) else { return nil }
+        let ble = DeviceBLEManager.shared
+        switch sample.source {
         case .bms:
-            guard let sample, sample.observedAt == BMSStore.shared.dashboardRealtimeObservedAt else { return nil }
-            return currentBMSRealtime(now: Date())
-        case .zx: return ZxMeterStore.shared.meterSnapshot?.asRealtime
-        case .blueBabe: return BlueBabeMeterStore.shared.snapshot?.asRealtime
-        case .dl: return DLMeterStore.shared.snapshot?.asRealtime
-        case .nativeBMS, nil: return nil
+            guard sample.observedAt == BMSStore.shared.dashboardRealtimeObservedAt else { return nil }
+            return currentBMSRealtime(now: now)
+        case .zx:
+            guard ble.isConnected(.meterZX), let value = ZxMeterStore.shared.meterSnapshot,
+                  value.updatedAt == sample.observedAt else { return nil }
+            return value.asRealtime
+        case .blueBabe:
+            guard ble.isConnected(.meterBlueBabe), let value = BlueBabeMeterStore.shared.snapshot,
+                  value.updatedAt == sample.observedAt else { return nil }
+            return value.asRealtime
+        case .dl:
+            guard ble.isConnected(.meterDL), let value = DLMeterStore.shared.snapshot,
+                  value.updatedAt == sample.observedAt else { return nil }
+            return value.asRealtime
+        case .nativeBMS: return nil
         }
     }
 

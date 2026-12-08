@@ -141,7 +141,17 @@ require("CPAccessoryIdentity.importInstructions" in read("Axilane/Core/CarPlayMi
 require("CPAccessoryIdentity.prepareImportDirectory()" in read("Axilane/App/AxilaneApp.swift"), "identity directory on startup")
 require(not (root / "Axilane/Features/Settings/DonateView.swift").exists(), "donation view removed")
 require(not list((root / "Axilane/Assets.xcassets").glob("Donate*QR.imageset")), "donation and partner QR resources removed")
-require("DonateEntryCard" not in read("Axilane/Features/Settings/SettingsView.swift"), "donation entry removed")
+require("DonateEntryCard" not in read("Axilane/Features/Settings/SettingsView.swift"), "legacy donation entry removed")
+reward = read("Axilane/Features/Settings/AuthorRewardSheet.swift")
+require('UIImage(named: "AuthorWeChatReward")' in reward and '微信赞赏码暂不可用' in reward
+        and '支付宝' not in reward and 'Alipay' not in reward, "WeChat-only owner reward with honest missing-image state")
+require('case .authorReward:' in read("Axilane/Features/Settings/SettingsView.swift"), "owner reward entry")
+reward_dir = root / "Axilane/Assets.xcassets/AuthorWeChatReward.imageset"
+if reward_dir.exists():
+    import hashlib
+    image = reward_dir / "AuthorWeChatReward.png"
+    require(image.is_file() and hashlib.sha256(image.read_bytes()).hexdigest() == "ec1ee67fdd71bd102a9131e444f553cf994e2492715273e0c4c5165a1ddba1d0", "exact owner-supplied reward pixels")
+    require(json.loads((reward_dir / "Contents.json").read_text())["images"][0]["filename"] == image.name, "reward asset catalog")
 require(not (root / ("Jihe" + "Drive")).exists() and not (root / ("Jihe" + "DriveWidget")).exists(), "no legacy source directories")
 require('group("关于")' not in read("Axilane/Features/Dashboard/NativeDashboardSettings.swift"), "preview instrument About removed")
 dashboard_contract = json.loads(read("AxilaneIntegration/NinebotDashContract.json"))
@@ -160,7 +170,32 @@ for config in (cfg, dashboard_contract):
     require(orders and all(order == ["功能", "仪表与投屏", "测速与表盘", "网页预览服务"] for order in orders), "instrument settings order")
 print("Axilane product identity, bundle groups, update isolation and upstream provenance verified.")
 
-require('AxilaneControllerDeviceDetail(session: session)' in read('Axilane/Features/Device/Views/DeviceTabView.swift'), 'controller device destination')
+device_view = read('Axilane/Features/Device/Views/DeviceTabView.swift')
+device_scan = read('Axilane/Features/Device/Views/DeviceSharedViews.swift')
+require('AxilaneControllerDeviceDetail(session: session, scanOnEntry: route == .controllerScan)' in device_view,
+        'controller device destination and scanner route')
+require('onOpenController: controllerScanAction' in device_view and 'path.append(InstrumentDeviceRoute.controller)' in device_view
+        and 'ble.stopScan()\n        onOpenController()' in device_scan, 'controller discovery handoff')
+require('filterChip(.controller, title: "控制器"' in device_scan
+        and 'AxilaneControllerScanPanel(session: session' in device_scan
+        and 'instrumentRuntime.session?.stopControllerDiscovery()' in device_scan
+        and 'scanReady = false\n            ble.stopScan()' in device_scan,
+        'unified controller filter and mutually exclusive scanner lifecycle')
+require('requestScan(filter: nil, controllerOnly: true)' in device_view
+        and 'if controllerOnly && onOpenController != nil:' not in device_scan
+        and 'if controllerOnly && onOpenController != nil {' in device_scan
+        and 'var controllerOnly: Bool = false' in device_scan,
+        'disconnected controller enters unified scan directly')
+runtime_adapter = read('AxilaneIntegration/prepare_full_runtime.py')
+require('controller.selectExternalControllerDevice(device)' in runtime_adapter
+        and 'scan.snapshot.matchingDevices' in runtime_adapter
+        and 'filter { !$0.isNinebotCandidate }' in runtime_adapter,
+        'native controller brand matching and selection')
+mine = read('Axilane/Features/Settings/SettingsView.swift')
+require('modelSection\n                HairLine()\n                #if AXILANE_FULL_RUNTIME\n                diagnosticLogsSection' in mine
+        and 'AxilaneInstrumentDiagnosticLogs(session: session)' in mine, 'diagnostic log migration below seat linkage')
 require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
 require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
-require('projectionController()' in read('Axilane/Features/Mirror/BMSOverlayCard.swift'), 'CarPlay reads shared controller data')
+require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Features/Mirror/BMSOverlayCard.swift')
+        and 'controller: projectionController(now: now)' in read('Axilane/Features/Dashboard/DashboardTelemetryAdapter.swift'),
+        'CarPlay reads shared controller and battery snapshot')

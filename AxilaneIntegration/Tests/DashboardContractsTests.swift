@@ -24,6 +24,10 @@ struct DashboardContractsTests {
         let dl = sample(.dl, 0)
         precondition(DashboardBatterySelection.select(bms: fresh, meters: [zx, dl], now: now) == fresh)
         precondition(DashboardBatterySelection.select(bms: old, meters: [zx, dl], now: now) == dl)
+        // Native instrument and CarPlay use the same three-second host projection window.
+        precondition(DashboardBatterySelection.select(bms: sample(.bms, 3), meters: [dl], now: now, maxAge: 3)?.source == .bms)
+        precondition(DashboardBatterySelection.select(bms: sample(.bms, 3.001), meters: [zx, dl], now: now, maxAge: 3) == dl)
+        precondition(DashboardBatterySelection.select(bms: nil, meters: [sample(.zx, 4)], now: now, maxAge: 3) == nil)
         precondition(DashboardBatterySelection.select(bms: old, meters: [sample(.zx, 9)], now: now) == nil)
         precondition(DashboardBatterySelection.select(bms: sample(.bms, -1), meters: [], now: now) == nil)
         let invalid = DashboardBatterySample.validated(source: .zx, observedAt: now, soc: 101,
