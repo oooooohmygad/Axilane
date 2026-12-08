@@ -129,7 +129,12 @@
     "Axilane/Features/Device/Views/ZxMeterDetailView.swift",
     "Axilane/Features/Device/Dashcam/DashcamDetailView.swift",
     "Axilane/Features/Device/Dashcam/DashcamSettingsView.swift",
-    "Axilane/Features/Device/Dashcam/DashcamFilesView.swift"
+    "Axilane/Features/Device/Dashcam/DashcamFilesView.swift",
+    "Axilane/Features/Vehicle/BatterySheet.swift",
+    "Axilane/Features/Vehicle/TireSheet.swift",
+    "Axilane/Features/Vehicle/MessageInboxView.swift",
+    "Axilane/Features/Vehicle/VehiclePickerSheet.swift",
+    "Axilane/Features/Vehicle/SigninPanel.swift"
   ],
   "review_required": [
     "license",

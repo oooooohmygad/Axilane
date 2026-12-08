@@ -27,3 +27,6 @@ Theme filter styling and gallery spacing, native instrument settings cards, CarP
 
 ## Stage 5
 Widget-only shared status colours, adaptive layout of vehicle image columns and more legible control surfaces, Axilane header branding. Charge Live Activity now visibly distinguishes stale data across compact, expanded and lock screens; previous SOC is explicitly labelled, old current/power/range and active progress hidden. Static progress bar replaces decorative periodic pulse; ActivityKit ETA remains system timer driven. Cast activity uses matching graphite/ice blue and stops showing elapsed timer when stale. Global sheet header uses scalable title and larger close target. No provider, AppIntent, ActivityKit sync or protocol change. Existing logo bitmap remains unchanged.
+
+## Stage 6
+Vehicle battery detail uses adaptive solid card and semantic progress color instead of old saturated blue gradient and decorative repeating pulse. Tire history filters, vehicle picker, message inbox, settings and sign-in typography adopt Apple Pro. Device card icons now use the existing SF Symbol catalog uniformly, including the dashcam. No data, permissions, account actions, polling or device commands changed. App icon bitmap remains unchanged pending binary visual verification.

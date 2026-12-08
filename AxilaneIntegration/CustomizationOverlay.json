@@ -209,6 +209,11 @@
       "path": "Axilane/Customizations/Design/AppleProSelectionStyle.swift",
       "owner": "local",
       "role": "Apple Pro reusable selection filters and accessible touch target"
+    },
+    {
+      "path": "Axilane/Customizations/Vehicle/AppleProBatteryStyle.swift",
+      "owner": "local",
+      "role": "battery hero and progress semantic visual style only"
     }
   ]
 }

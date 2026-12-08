@@ -101,11 +101,11 @@ struct VehicleSettingsView: View {
         HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 3) {
                 Text(item.title)
-                    .font(.system(size: 15, weight: .medium))
+                    .font(.body.weight(.medium))
                     .foregroundStyle(Theme.label)
                 if let desc = item.desc {
                     Text(desc)
-                        .font(.system(size: 11.5))
+                        .font(.footnote)
                         .foregroundStyle(BentoTokens.secondary)
                         .fixedSize(horizontal: false, vertical: true)
                 }

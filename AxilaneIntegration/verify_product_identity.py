@@ -187,7 +187,8 @@ require('AxilaneDeviceIconCatalog.symbol(for: self)' in device_types
         and 'AxilaneDeviceIconCatalog.meterGroup' in device_scan
         and 'headlight.low.beam' in device_icons
         and 'headlight.daytime' in device_icons
-        and 'private func dashcamGlyph' in device_icon_views,
+        and 'Image(systemName: kind.icon)' in device_icon_views
+        and '.symbolRenderingMode(.monochrome)' in device_icon_views,
         'isolated device icon catalogue and card artwork')
 require('AxilaneDeviceConnectionLifecycle(' in device_view
         and 'deviceLifecycle.syncListPolling()' in device_view
@@ -411,3 +412,10 @@ require('AppleProWidgetStyle.chargeTint(stale: context.isStale)' in charge_widge
         and 'AppleProWidgetStyle.islandAccent' in read("AxilaneWidget/CastLiveActivity.swift")
         and 'AppleProWidgetStyle.chargeBadgeInk' in read("AxilaneWidget/AxilaneWidget.swift"),
         "Apple Pro widget style and consistent stale charge display")
+
+require("AppleProBatteryStyle.barGradient" in read("Axilane/Features/Vehicle/BatterySheet.swift")
+        and "heroPulse" not in read("Axilane/Features/Vehicle/BatterySheet.swift")
+        and "appleProSelection(on)" in read("Axilane/Features/Vehicle/TireSheet.swift")
+        and "AppleProHeaderControl(symbol: icon" in read("Axilane/Features/Vehicle/MessageInboxView.swift")
+        and "AppleProColors.selectionFill" in read("Axilane/Features/Vehicle/VehiclePickerSheet.swift"),
+        "Apple Pro vehicle auxiliary surfaces and native device symbols")

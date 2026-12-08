@@ -32,8 +32,10 @@ struct TireSheet: View {
                         if let banner = bannerText {
                             SoftBanner(text: banner, icon: "exclamationmark.triangle.fill", tone: Theme.orange)
                         }
+                        AppleProSectionLabel(title: "实时胎压")
                         duoCards
                         gaugeCard
+                        AppleProSectionLabel(title: "历史记录")
                         historyCard
                         tipsCard
                         if let updated = reading?.updatedAt ?? model.tire?.updatedAt {
@@ -516,13 +518,11 @@ struct TireSheet: View {
             Task { await loadHistory() }
         } label: {
             Text(title)
-                .font(.system(size: 11, weight: .semibold))
-                .foregroundStyle(on ? .white : Theme.secondary)
-                .padding(.horizontal, 9)
-                .padding(.vertical, 5)
-                .background(Capsule().fill(on ? Theme.brand : Theme.surfaceAlt))
+                .font(.footnote.weight(.medium))
+                .appleProSelection(on)
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private func reload() async {

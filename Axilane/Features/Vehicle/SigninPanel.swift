@@ -21,14 +21,14 @@ struct SigninPanel: View {
                             .font(.system(size: 15, weight: .semibold))
                             .foregroundStyle(Theme.brand)
                     }
-                    .frame(width: 32, height: 32)
+                    .frame(width: 36, height: 36)
 
                     VStack(alignment: .leading, spacing: 2) {
                         Text("今日签到")
-                            .font(.system(size: 15, weight: .semibold))
+                            .font(.headline)
                             .foregroundStyle(Theme.label)
                         Text(subtitle)
-                            .font(.system(size: 11))
+                            .font(.footnote)
                             .foregroundStyle(Theme.secondary)
                             .lineLimit(1)
                             .minimumScaleFactor(0.85)

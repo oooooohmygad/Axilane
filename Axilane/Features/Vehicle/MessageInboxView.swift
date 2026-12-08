@@ -102,11 +102,7 @@ struct MessageInboxView: View {
         Button {
             action()
         } label: {
-            Image(systemName: icon)
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(disabled ? Theme.tertiary : Theme.secondary)
-                .frame(width: 32, height: 32)
-                .background(Circle().fill(Theme.surfaceAlt))
+            AppleProHeaderControl(symbol: icon, tint: disabled ? Theme.tertiary : Theme.brand)
         }
         .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
         .disabled(disabled)
@@ -137,15 +133,16 @@ struct MessageInboxView: View {
             VStack(spacing: 6) {
                 Text(title)
                     .font(.system(size: 15, weight: on ? .semibold : .medium))
-                    .foregroundStyle(on ? Theme.label : Theme.secondary)
+                    .foregroundStyle(on ? Theme.brand : Theme.secondary)
                 Capsule()
-                    .fill(on ? Theme.label : Color.clear)
+                    .fill(on ? Theme.brand : Color.clear)
                     .frame(width: 18, height: 2.5)
             }
-            .frame(maxWidth: .infinity)
+            .frame(maxWidth: .infinity, minHeight: 44)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
     private var empty: some View {
@@ -334,7 +331,7 @@ private struct MessageCard: View {
                  + Text("。")
                     .foregroundStyle(Theme.label)
                  + Text(action)
-                    .foregroundStyle(Color(hex: 0x3B82F6)))
+                    .foregroundStyle(AppleProColors.action))
                 .font(.system(size: 15, weight: .medium))
                 .fixedSize(horizontal: false, vertical: true)
             }
@@ -362,7 +359,7 @@ private struct MessageCard: View {
             if item.verified {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.system(size: 12))
-                    .foregroundStyle(Color(hex: 0x3B82F6), Theme.surface)
+                    .foregroundStyle(AppleProColors.action, Theme.surface)
                     .offset(x: 2, y: 2)
             }
         }
@@ -518,7 +515,7 @@ struct MessageDetailView: View {
                 if !item.actionText.isEmpty {
                     Text(item.actionText)
                         .font(.system(size: 13, weight: .medium))
-                        .foregroundStyle(Color(hex: 0x3B82F6))
+                        .foregroundStyle(AppleProColors.action)
                 }
             }
             Spacer(minLength: 0)
