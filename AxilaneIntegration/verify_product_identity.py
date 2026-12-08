@@ -190,6 +190,14 @@ require('requestScan(filter: nil, controllerOnly: true)' in device_view
         and 'if controllerOnly && onOpenController != nil {' in device_scan
         and 'var controllerOnly: Bool = false' in device_scan,
         'disconnected controller enters unified scan directly')
+battery_views = read('Axilane/Customizations/Device/BatteryDeviceViews.swift')
+require('AxilaneBatteryDeviceViews.session(instrumentRuntime.session, forMeter: forMeter)' in device_view
+        and 'AxilaneBatterySettingsLink(forMeter: forMeter' in device_view
+        and 'AxilaneCompatibleBatteryScanEntry(disabled:' in device_scan
+        and 'session.nativeBatteryIsMeter == forMeter' in battery_views
+        and 'session.nativeBatteryReadings(now: now)' in battery_views
+        and 'session.disconnectBattery()' in battery_views,
+        'isolated native battery presentation and shared source settings')
 runtime_adapter = read('AxilaneIntegration/prepare_full_runtime.py')
 require('controller.selectExternalControllerDevice(device)' in runtime_adapter
         and 'scan.snapshot.matchingDevices' in runtime_adapter

@@ -64,3 +64,5 @@ The independent-history branch descends from the original target main and import
 - Keep Golden lithium discovery and host telemetry conversion in the registered Device customization files. BMSBrand, DeviceBLEManager and BMSStore are existing host seams; preserve their dispatch and ownership logic and use the local adapters for the extracted policy. Do not infer battery direction from current sign.
 
 - Controller presentation belongs in `Axilane/Customizations/Device/ControllerDeviceViews.swift`. Host device pages supply route callbacks and own mutually exclusive scan handoff; the original native session retains brand matching, protocol selection, connection/disconnection and calibration. Do not create a second BLE client or change the status card appearance in a structural extraction.
+
+- Shared native battery presentation and compatible protocol scan entry belong in `Axilane/Customizations/Device/BatteryDeviceViews.swift`. The host keeps route callbacks, scan handoff and device polling; do not alter protection-board/meter ownership, data freshness or underlying protocols during extraction.

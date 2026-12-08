@@ -454,7 +454,7 @@ struct DeviceTabView: View {
                         }
                         #if AXILANE_FULL_RUNTIME
                         if connectedKind == nil, let native {
-                            nativeBatteryStatusPill(native)
+                            AxilaneBatteryDeviceViews.statusPill(native)
                         }
                         #endif
                     }
@@ -466,7 +466,7 @@ struct DeviceTabView: View {
                 Spacer(minLength: 4)
                 #if AXILANE_FULL_RUNTIME
                 if connectedKind == nil, let native {
-                    nativeBatteryDisconnectButton(native, title: "计量模块")
+                    AxilaneBatteryDeviceViews.disconnectButton(native, title: "计量模块")
                 }
                 #endif
                 Image(systemName: connectedKind == nil && !hasNativeBattery(forMeter: true) ? "magnifyingglass" : "chevron.right")
@@ -475,7 +475,7 @@ struct DeviceTabView: View {
             }
             #if AXILANE_FULL_RUNTIME
             if connectedKind == nil, let native, native.nativeBatteryConnected {
-                nativeBatterySummary(native, now: now)
+                AxilaneBatteryDeviceViews.summary(native, now: now)
             }
             Divider()
             instrumentBatterySettingsLink(forMeter: true)
@@ -496,66 +496,14 @@ struct DeviceTabView: View {
     }
 
     private func nativeBatterySession(forMeter: Bool) -> AxilaneInstrumentSession? {
-        guard let session = instrumentRuntime.session,
-              session.nativeBatteryActive || session.nativeBatteryConnected,
-              session.nativeBatteryIsMeter == forMeter else { return nil }
-        return session
-    }
-
-    private func nativeBatteryStatusPill(_ session: AxilaneInstrumentSession) -> some View {
-        StatusPill(text: session.nativeBatteryConnected ? "已连接" : "连接中",
-                   color: session.nativeBatteryConnected ? Theme.green : Theme.orange, pulsing: true)
-    }
-
-    private func nativeBatteryDisconnectButton(_ session: AxilaneInstrumentSession, title: String) -> some View {
-        Button { session.disconnectBattery() } label: {
-            Image(systemName: "xmark.circle")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(Theme.secondary)
-        }
-        .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
-        .accessibilityLabel("断开\(title)")
-    }
-
-    private func nativeBatterySummary(_ session: AxilaneInstrumentSession, now: Date) -> some View {
-        let readings = session.nativeBatteryReadings(now: now)
-        func format(_ value: Double?, _ pattern: String) -> String {
-            guard let value, value.isFinite else { return "--" }
-            return String(format: pattern, value)
-        }
-        return HStack(spacing: 8) {
-            summaryTile(value: readings?.soc.map { String($0) } ?? "--", unit: "%", label: "电量", color: Theme.green)
-            summaryTile(value: format(readings?.voltage, "%.1f"), unit: "V", label: "电压", color: Theme.brand)
-            summaryTile(value: format(readings?.current.map { abs($0) }, "%.1f"), unit: "A", label: "电流", color: Theme.teal)
-            summaryTile(value: format(readings?.power.map { abs($0) }, "%.0f"), unit: "W", label: "功率", color: Theme.orange)
-        }
+        AxilaneBatteryDeviceViews.session(instrumentRuntime.session, forMeter: forMeter)
     }
 
     private func instrumentBatterySettingsLink(forMeter: Bool) -> some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
-            let session = instrumentRuntime.session
-            let active = session?.nativeBatteryActive == true && session?.nativeBatteryIsMeter == forMeter
-            Button {
-                instrumentRuntime.ensureSession()
-                showInstrumentBatterySettings = true
-            } label: {
-                HStack {
-                    Label("电量来源设置", systemImage: "slider.horizontal.3")
-                        .font(Theme.caption.weight(.semibold))
-                    Spacer()
-                    if active, let session {
-                        Text(session.nativeBatteryProtocol + " · " + session.nativeBatteryStatus)
-                            .font(.caption2).lineLimit(1)
-                    } else {
-                        Text("兼容协议 · 小哈 · 电压估算").font(.caption2)
-                    }
-                    Image(systemName: "chevron.right").font(.caption2)
-                }
-                .foregroundStyle(Theme.secondary)
-            }
-            .buttonStyle(.plain)
-            .padding(.vertical, 6)
-        }
+        AxilaneBatterySettingsLink(forMeter: forMeter, onOpen: {
+            instrumentRuntime.ensureSession()
+            showInstrumentBatterySettings = true
+        })
     }
     #endif
 
@@ -673,7 +621,7 @@ struct DeviceTabView: View {
                             }
                             #if AXILANE_FULL_RUNTIME
                             if !connected, let native {
-                                nativeBatteryStatusPill(native)
+                                AxilaneBatteryDeviceViews.statusPill(native)
                             }
                             #endif
                         }
@@ -698,7 +646,7 @@ struct DeviceTabView: View {
                     }
                     #if AXILANE_FULL_RUNTIME
                     if !connected, let native {
-                        nativeBatteryDisconnectButton(native, title: kind.title)
+                        AxilaneBatteryDeviceViews.disconnectButton(native, title: kind.title)
                     }
                     #endif
                     let hasDetail = connected || kind == .dashcam || (kind == .bms && hasNativeBattery(forMeter: false))
@@ -713,7 +661,7 @@ struct DeviceTabView: View {
                 #if AXILANE_FULL_RUNTIME
                 if kind == .bms {
                     if !connected, let native, native.nativeBatteryConnected {
-                        nativeBatterySummary(native, now: now)
+                        AxilaneBatteryDeviceViews.summary(native, now: now)
                     }
                     Divider()
                     instrumentBatterySettingsLink(forMeter: false)

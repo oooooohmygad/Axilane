@@ -385,31 +385,12 @@ struct DeviceScanSheet: View {
         if let onOpenCompatibleBattery,
            allowedKinds == nil || allowedKinds?.contains(.bms) == true
                || allowedKinds?.contains(where: { DeviceKind.meterKinds.contains($0) }) == true {
-            Button {
+            AxilaneCompatibleBatteryScanEntry(disabled: connectingID != nil || handingOff) {
                 guard connectingID == nil, !handingOff else { return }
                 handingOff = true
                 ble.stopScan()
                 onOpenCompatibleBattery()
-            } label: {
-                HStack(spacing: 12) {
-                    Image(systemName: "battery.100.bolt")
-                        .font(.system(size: 19, weight: .semibold))
-                        .frame(width: 42, height: 42)
-                        .background(BentoAccent.sage.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius))
-                        .foregroundStyle(BentoTokens.coloredInk)
-                    VStack(alignment: .leading, spacing: 4) {
-                        Text("兼容电池协议").font(Theme.headline).foregroundStyle(Theme.label)
-                        Text("保护板 / 计量模块 · 原有兼容协议及电量来源")
-                            .font(Theme.caption).foregroundStyle(Theme.secondary)
-                    }
-                    Spacer(minLength: 4)
-                    Image(systemName: "chevron.right").foregroundStyle(Theme.tertiary)
-                }
-                .padding(14)
-                .background(Theme.surface, in: RoundedRectangle(cornerRadius: 18))
             }
-            .buttonStyle(.plain)
-            .disabled(connectingID != nil || handingOff)
         }
     }
 

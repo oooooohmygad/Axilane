@@ -89,6 +89,11 @@
       "path": "Axilane/Customizations/Device/ControllerDeviceViews.swift",
       "owner": "local",
       "role": "controller card, scanner entry and native scanner presentation adapters"
+    },
+    {
+      "path": "Axilane/Customizations/Device/BatteryDeviceViews.swift",
+      "owner": "local",
+      "role": "shared protection board and meter native battery presentation and compatible scan entry"
     }
   ]
 }
