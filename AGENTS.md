@@ -62,3 +62,5 @@ The independent-history branch descends from the original target main and import
 - Golden lithium captured-frame decoder is now compiled from the local Device customization path; the pre-isolation file is retained for comparison only. Preserve the original protocol bytes and run the captured DD03/DD04 tests against the active local implementation. Do not change request scope or device ownership as part of a path migration.
 
 - Keep Golden lithium discovery and host telemetry conversion in the registered Device customization files. BMSBrand, DeviceBLEManager and BMSStore are existing host seams; preserve their dispatch and ownership logic and use the local adapters for the extracted policy. Do not infer battery direction from current sign.
+
+- Controller presentation belongs in `Axilane/Customizations/Device/ControllerDeviceViews.swift`. Host device pages supply route callbacks and own mutually exclusive scan handoff; the original native session retains brand matching, protocol selection, connection/disconnection and calibration. Do not create a second BLE client or change the status card appearance in a structural extraction.

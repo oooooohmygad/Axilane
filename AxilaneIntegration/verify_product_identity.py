@@ -172,12 +172,16 @@ print("Axilane product identity, bundle groups, update isolation and upstream pr
 
 device_view = read('Axilane/Features/Device/Views/DeviceTabView.swift')
 device_scan = read('Axilane/Features/Device/Views/DeviceSharedViews.swift')
+controller_views = read('Axilane/Customizations/Device/ControllerDeviceViews.swift')
 require('AxilaneControllerDeviceDetail(session: session, scanOnEntry: route == .controllerScan)' in device_view,
         'controller device destination and scanner route')
 require('onOpenController: controllerScanAction' in device_view and 'path.append(InstrumentDeviceRoute.controller)' in device_view
         and 'ble.stopScan()\n        onOpenController()' in device_scan, 'controller discovery handoff')
 require('filterChip(.controller, title: "控制器"' in device_scan
-        and 'AxilaneControllerScanPanel(session: session' in device_scan
+        and 'AxilaneControllerDiscoveryPanel(onSelected: handoffController)' in device_scan
+        and 'AxilaneControllerScanPanel(session: session' in controller_views
+        and 'AxilaneControllerDeviceCard(onOpenSettings:' in device_view
+        and 'AxilaneControllerScanEntry(visible:' in device_scan
         and 'instrumentRuntime.session?.stopControllerDiscovery()' in device_scan
         and 'scanReady = false\n            ble.stopScan()' in device_scan,
         'unified controller filter and mutually exclusive scanner lifecycle')

@@ -84,6 +84,11 @@
       "path": "Axilane/Customizations/Device/HuangjinTelemetryAdapter.swift",
       "owner": "local",
       "role": "Golden lithium reading to host telemetry mapping"
+    },
+    {
+      "path": "Axilane/Customizations/Device/ControllerDeviceViews.swift",
+      "owner": "local",
+      "role": "controller card, scanner entry and native scanner presentation adapters"
     }
   ]
 }

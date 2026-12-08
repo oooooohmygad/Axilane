@@ -487,50 +487,12 @@ struct DeviceTabView: View {
 
     #if AXILANE_FULL_RUNTIME
     private var controllerDeviceCard: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
-            let session = instrumentRuntime.session
-            let connected = session?.controllerConnected == true
-            let active = session?.controllerActive == true
-            let remembered = session?.controllerName ?? AxilaneInstrumentSession.savedControllerName
-            AppleCard(padding: 14, onTap: {
-                if active {
-                    instrumentRuntime.ensureSession()
-                    path.append(InstrumentDeviceRoute.controller)
-                } else {
-                    requestScan(filter: nil, controllerOnly: true)
-                }
-            }) {
-                VStack(spacing: 12) {
-                    HStack(spacing: 12) {
-                        Image(systemName: DeviceKind.controllerIcon)
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(BentoTokens.coloredInk)
-                            .frame(width: 46, height: 46)
-                            .background(BentoAccent.lavender.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius, style: .continuous))
-                        VStack(alignment: .leading, spacing: 4) {
-                            HStack(spacing: 6) {
-                                Text("控制器").font(Theme.headline).foregroundStyle(Theme.label)
-                                if connected { StatusPill(text: "已连接", color: Theme.green, pulsing: true) }
-                                else if active { StatusPill(text: "连接中", color: Theme.orange, pulsing: true) }
-                            }
-                            Text(connected ? (remembered.isEmpty ? (session?.controllerProtocol ?? "控制器") : remembered) : (remembered.isEmpty ? "远驱 / 凌博 / 速牛 / SPD / AUSI / APT" : "上次连接：\(remembered)"))
-                                .font(Theme.caption).foregroundStyle(Theme.secondary).lineLimit(1)
-                        }
-                        Spacer(minLength: 4)
-                        if active {
-                            Button { session?.disconnectController() } label: {
-                                Image(systemName: "xmark.circle").font(.system(size: 20, weight: .semibold)).foregroundStyle(Theme.secondary)
-                            }
-                            .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
-                            .accessibilityLabel("断开控制器")
-                        }
-                        Image(systemName: connected ? "chevron.right" : "magnifyingglass")
-                            .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.tertiary)
-                    }
-                }
-            }
-            .accessibilityLabel("控制器")
-        }
+        AxilaneControllerDeviceCard(onOpenSettings: {
+            instrumentRuntime.ensureSession()
+            path.append(InstrumentDeviceRoute.controller)
+        }, onOpenScan: {
+            requestScan(filter: nil, controllerOnly: true)
+        })
     }
 
     private func nativeBatterySession(forMeter: Bool) -> AxilaneInstrumentSession? {
