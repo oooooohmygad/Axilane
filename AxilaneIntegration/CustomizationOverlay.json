@@ -189,6 +189,16 @@
       "path": "Axilane/Customizations/Design/AppleProSurfaces.swift",
       "owner": "local",
       "role": "shared solid card surface styling"
+    },
+    {
+      "path": "Axilane/Customizations/Design/AppleProPageLayout.swift",
+      "owner": "local",
+      "role": "Apple Pro page hierarchy, accessible header actions and native settings group layout"
+    },
+    {
+      "path": "Axilane/Customizations/Settings/AppleProSettingsRows.swift",
+      "owner": "local",
+      "role": "shared Apple Pro settings rows and presentation-only link controls"
     }
   ]
 }

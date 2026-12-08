@@ -238,7 +238,7 @@ require('controller.selectExternalControllerDevice(device)' in runtime_adapter
         and 'filter { !$0.isNinebotCandidate }' in runtime_adapter,
         'native controller brand matching and selection')
 mine = read('Axilane/Features/Settings/SettingsView.swift')
-require('modelSection\n                HairLine()\n                #if AXILANE_FULL_RUNTIME\n                diagnosticLogsSection' in mine
+require('modelSection\n                #if AXILANE_FULL_RUNTIME\n                HairLine()\n                diagnosticLogsSection' in mine
         and 'AxilaneDiagnosticLogsEntry {' in mine
         and 'instrumentRuntime.ensureSession()' in mine
         and 'AxilaneDiagnosticLogsSheet { pageSheet = nil }' in mine,
@@ -247,7 +247,7 @@ settings_entries = read('Axilane/Customizations/Settings/SettingsCustomEntries.s
 require('AxilaneInstrumentDiagnosticLogs(session: session)' in settings_entries
         and 'Button("关闭") { onClose() }' in settings_entries
         and 'AxilaneAuthorRewardEntry { pageSheet = .authorReward }' in mine
-        and 'Text("自愿支持 · 微信赞赏")' in settings_entries
+        and 'subtitle: "自愿支持 · 微信赞赏"' in settings_entries
         and mine.count('.sheet(item: $pageSheet)') == 1
         and 'disclaimerSection\n                HairLine()\n                authorRewardSection' in mine,
         'isolated settings entries, single sheet router and reviewed row order')
@@ -313,6 +313,14 @@ require('AppleProColors.canvas' in phone_theme and 'AppleProColors.selectionFill
         and 'appleProCardSurface' in read('Axilane/Core/Design/AppleUI.swift')
         and 'appleProCardSurface' in read('Axilane/Features/Device/Views/DeviceSharedViews.swift'),
         'Apple Pro shared phone, widget and native phone chrome design')
+require('AppleProSettingsGroup(title: "车辆与诊断")' in mine
+        and 'AppleProSettingsGroup(title: "应用与支持")' in mine
+        and 'AppleProSettingsRow(title: "坐垫联动"' in mine
+        and 'Toggle("", isOn: seatLinkBinding)' in mine
+        and 'AppleProHeaderButton(symbol: icon, label: label' in device_view
+        and 'AppleProSectionLabel(title: "车辆控制")' in vehicle_view
+        and 'AppleProSettingsLink(title: "诊断日志"' in settings_entries,
+        'Apple Pro page layout preserves settings routing and vehicle bindings')
 require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
 require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Customizations/Projection/BMSOverlayBurnIn.swift')
         and 'controller: projectionController(now: now)' in read('Axilane/Features/Dashboard/DashboardTelemetryAdapter.swift'),

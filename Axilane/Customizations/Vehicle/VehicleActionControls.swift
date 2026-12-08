@@ -11,23 +11,20 @@ struct AxilaneVehicleSideActionCard: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Theme.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Theme.separator.opacity(0.55), lineWidth: 0.5)
-                    )
-                    .shadow(color: Theme.cardShadow, radius: 10, y: 4)
+            VStack(spacing: 6) {
                 if busy {
-                    ProgressView().tint(tint)
+                    ProgressView().tint(tint).frame(height: 24)
                 } else {
                     Image(systemName: icon)
                         .font(.system(size: 22, weight: .medium))
                         .foregroundStyle(tint)
+                        .frame(height: 24)
                 }
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(Theme.label)
+                    .lineLimit(1)
             }
-            .frame(width: 72, height: 72)
+            .frame(width: 66, height: 72)
+            .appleProCardSurface(radius: 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
@@ -73,7 +70,7 @@ struct AxilaneVehiclePowerButton: View {
 
                 VStack(spacing: 2) {
                     Text(loading ? "请求中…" : (locked ? "开机" : "关机"))
-                        .font(.system(size: 16, weight: .heavy))
+                        .font(.headline)
                         .foregroundStyle(foreground)
                         .lineLimit(1)
                     Text(online ? (locked ? "车辆已关机" : "车辆已开机") : "离线 · 指令将排队")

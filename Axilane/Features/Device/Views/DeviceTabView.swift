@@ -118,9 +118,11 @@ struct DeviceTabView: View {
     }
 
     private var deviceList: some View {
-        VStack(spacing: 12) {
+        VStack(spacing: AppleProPageLayout.cardSpacing) {
             deviceHeader
                 .staggerIn(0)
+
+            AppleProSectionLabel(title: "连接设备", subtitle: "查看连接状态与实时数据")
 
             // zx / 蓝宝两个计量模块合并成一张「计量模块」卡
             ForEach(mainKinds.indices, id: \.self) { index in
@@ -150,7 +152,7 @@ struct DeviceTabView: View {
         }
         .padding(.horizontal, Theme.page)
         .padding(.top, 4)
-        .padding(.bottom, 118)
+        .padding(.bottom, AppleProPageLayout.bottomClearance)
     }
 
     // Open the existing native battery settings only after the host scanner sheet closes.
@@ -179,7 +181,7 @@ struct DeviceTabView: View {
     /// 设备页标题行（拆出来降类型检查负担：整块 body 曾把编译器拖到超时）
     private var deviceHeader: some View {
         LargeTitle("设备") {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 circleButton(icon: "magnifyingglass", label: "扫描设备") {
                     requestScan(filter: nil)
                 }
@@ -234,15 +236,7 @@ struct DeviceTabView: View {
 
     /// 标题右侧圆形图标按钮（扫描 / 日志 / 断开）
     private func circleButton(icon: String, label: String, tint: Color = BentoTokens.actionInk, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(tint)
-                .frame(width: 36, height: 36)
-                .background(Theme.surfaceAlt, in: Circle())
-        }
-        .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
-        .accessibilityLabel(label)
+        AppleProHeaderButton(symbol: icon, label: label, tint: tint, action: action)
     }
 
     /// 计量模块单条入口：zx / 蓝宝不分别列出，连接成功后按广播名自动识别并进对应详情

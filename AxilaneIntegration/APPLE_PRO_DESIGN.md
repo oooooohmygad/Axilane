@@ -15,3 +15,6 @@ Retain existing SF Symbols catalog, commands, data bindings, navigation destinat
 
 ## Remaining visual acceptance
 Audit and redesign individual page compositions (vehicle, device and every device detail, instrument, CarPlay, account, login, auxiliary sheets, widget sizes, Live Activity), icon consistency, accessibility at larger text sizes, contrast in real materials and custom states, layout screenshots on supported devices, dark appearance and reduced motion. Review app icon and launch artwork separately; no change to licensed dashboard themes. Validate true hardware, charging and CarPlay state before release. Avoid claiming full UI migration merely from shared tokens.
+
+## Stage 2 (this change)
+Actual page composition: vehicle control/information grouping and labelled side actions; device list section header and 44pt header actions; Mine native grouped rows with seat binding and diagnostic order; login solid form surface and selected-state semantics; CarPlay header and primary action. All existing routes, scanning, projection and authentication logic retained. Still requires per-page detail and accessibility screenshots; no new release.

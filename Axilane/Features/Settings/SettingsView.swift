@@ -39,8 +39,9 @@ struct SettingsView: View {
             .padding(.top, 8)
 
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
+                VStack(spacing: AppleProPageLayout.sectionSpacing) {
                     accountCard
+                    AppleProSectionLabel(title: "签到与积分")
                     SigninPanel(store: signin, onMore: { pageSheet = .signin })
                     settingsGroup
                     logoutButton
@@ -48,7 +49,7 @@ struct SettingsView: View {
                 }
                 .padding(.horizontal, Theme.page)
                 .padding(.top, 8)
-                .padding(.bottom, 118)
+                .padding(.bottom, AppleProPageLayout.bottomClearance)
             }
         }
         .animation(nil, value: appearance.resolvedScheme)
@@ -101,9 +102,9 @@ struct SettingsView: View {
                 .font(.system(size: 13, weight: .semibold))
                 .foregroundStyle(debugMode.isEnabled ? BentoTokens.coloredInk : Theme.secondary)
                 .padding(.horizontal, 12)
-                .frame(height: 36)
+                .frame(height: 44)
                 .background(
-                    debugMode.isEnabled ? BentoTokens.accentFill : Theme.surfaceAlt,
+                    debugMode.isEnabled ? AppleProColors.selectionFill : Theme.surface,
                     in: Capsule()
                 )
         }
@@ -126,11 +127,7 @@ struct SettingsView: View {
                 }
             }
         } label: {
-            Image(systemName: appearance.mode.icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(BentoTokens.actionInk)
-                .frame(width: 36, height: 36)
-                .background(Theme.surfaceAlt, in: Circle())
+            AppleProHeaderControl(symbol: appearance.mode.icon)
         }
         .accessibilityLabel("外观：\(appearance.mode.title)")
     }
@@ -147,26 +144,11 @@ struct SettingsView: View {
 
     private var modelSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 12) {
-                Image(systemName: "cube.transparent.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(BentoTokens.actionInk)
-                    .frame(width: 28, height: 28)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("坐垫联动")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Theme.label)
-                    Text(vehicleName)
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.secondary)
-                }
-
-                Spacer(minLength: 6)
-
+            AppleProSettingsRow(title: "坐垫联动", subtitle: vehicleName, symbol: "cube.transparent.fill") {
                 Toggle("", isOn: seatLinkBinding)
                     .labelsHidden()
-                    .tint(BentoTokens.accentFill)
+                    .accessibilityLabel("坐垫联动")
+                    .tint(AppleProColors.action)
             }
 
             Text(linkHint)
@@ -180,14 +162,15 @@ struct SettingsView: View {
     /// 功能行合并分组卡：坐垫联动 / 版本更新 / 免责声明，
     /// 行与行之间只放细分隔线，不再各自成卡、卡间留间隔
     private var settingsGroup: some View {
-        AppleCard(padding: EdgeInsets(top: 0, leading: 16, bottom: 0, trailing: 16)) {
-            VStack(spacing: 0) {
+        VStack(spacing: AppleProPageLayout.sectionSpacing) {
+            AppleProSettingsGroup(title: "车辆与诊断") {
                 modelSection
-                HairLine()
                 #if AXILANE_FULL_RUNTIME
-                diagnosticLogsSection
                 HairLine()
+                diagnosticLogsSection
                 #endif
+            }
+            AppleProSettingsGroup(title: "应用与支持") {
                 UpdateEntryCard { pageSheet = .update }
                 HairLine()
                 disclaimerSection
@@ -292,7 +275,8 @@ struct SettingsView: View {
                 .foregroundStyle(Theme.secondary)
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(value)
-                    .font(.system(size: 17, weight: .medium))
+                    .font(.title3.weight(.semibold))
+                    .monospacedDigit()
                     .foregroundStyle(Theme.label)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
@@ -341,30 +325,9 @@ struct SettingsView: View {
 
     /// 免责声明入口行（并进 settingsGroup 分组卡；登录页也能打开全文）
     private var disclaimerSection: some View {
-        Button {
+        AppleProSettingsLink(title: "免责声明", subtitle: "项目性质 · 账号风险与使用规范",
+                             symbol: "doc.text.fill") {
             pageSheet = .disclaimer
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.text.fill")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(BentoTokens.actionInk)
-                    .frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("免责声明")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Theme.label)
-                    Text("项目性质 · 账号风险与使用规范")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.secondary)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.tertiary)
-            }
-            .contentShape(Rectangle())
-            .padding(.vertical, 14)
         }
-        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
     }
 }

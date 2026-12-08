@@ -131,15 +131,7 @@ struct LoginView: View {
         }
         .padding(20)
         .frame(maxWidth: 400)
-        .background(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .fill(Theme.surface)
-                .shadow(color: Theme.softShadow, radius: 32, x: 0, y: 14)
-        )
-        .overlay(
-            RoundedRectangle(cornerRadius: 22, style: .continuous)
-                .strokeBorder(Color.white.opacity(0.7), lineWidth: 0.8)
-        )
+        .appleProCardSurface(radius: 22)
     }
 
     private var header: some View {
@@ -156,7 +148,7 @@ struct LoginView: View {
                     .resizable().scaledToFit().frame(width: 52, height: 52)
             }
             Text(AxilaneBrand.name)
-                .font(.system(size: 28, weight: .bold))
+                .font(.largeTitle.weight(.bold))
                 .foregroundStyle(Theme.label)
             Text("验证手机号，或粘贴 Token 进入")
                 .font(.system(size: 14, weight: .medium))
@@ -176,19 +168,20 @@ struct LoginView: View {
                 } label: {
                     Text(item.title)
                         .font(.system(size: 14, weight: .semibold))
-                        .foregroundStyle(mode == item ? Theme.label : Theme.secondary)
+                        .foregroundStyle(mode == item ? AppleProColors.selectionInk : Theme.secondary)
                         .frame(maxWidth: .infinity)
-                        .frame(height: 36)
+                        .frame(minHeight: 44)
                         .background {
                             if mode == item {
                                 Capsule(style: .continuous)
-                                    .fill(Theme.surfaceAlt)
+                                    .fill(AppleProColors.selectionFill)
                                     .matchedGeometryEffect(id: "login-mode", in: modePill)
                             }
                         }
                         .contentShape(Capsule())
                 }
                 .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+                .accessibilityAddTraits(mode == item ? .isSelected : [])
             }
         }
         .padding(4)
