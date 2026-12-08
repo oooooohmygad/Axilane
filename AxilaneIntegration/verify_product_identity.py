@@ -401,3 +401,13 @@ require("native_gallery_layout().items()" in runtime_adapter
         and "appleProSelection(filter == option)" in read("Axilane/Features/Device/Dashcam/DashcamFilesView.swift")
         and "AppleProPalette.accentDark" in read("Axilane/Branding/StartupAnimation.swift"),
         "Apple Pro instrument, auxiliary settings and launch chrome")
+
+charge_widget = read("AxilaneWidget/ChargeLiveActivity.swift")
+require('AppleProWidgetStyle.chargeTint(stale: context.isStale)' in charge_widget
+        and 'Text(context.isStale ? "--"' in charge_widget
+        and 'Text(stale ? "--"' in charge_widget
+        and 'if !stale {' in charge_widget
+        and 'TimelineView(' not in charge_widget
+        and 'AppleProWidgetStyle.islandAccent' in read("AxilaneWidget/CastLiveActivity.swift")
+        and 'AppleProWidgetStyle.chargeBadgeInk' in read("AxilaneWidget/AxilaneWidget.swift"),
+        "Apple Pro widget style and consistent stale charge display")

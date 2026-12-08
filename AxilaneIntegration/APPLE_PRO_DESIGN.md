@@ -24,3 +24,6 @@ Common device detail stack and section hierarchy in protection-board/shared mete
 
 ## Stage 4
 Theme filter styling and gallery spacing, native instrument settings cards, CarPlay settings groups, dashcam file filters and configuration groups, disclaimer typography, graphite launch background and Apple Pro contour animation. Existing logo asset and AX geometry retained pending visual review; no change to actual renderer or device commands. Verify complete runtime and screenshots before release.
+
+## Stage 5
+Widget-only shared status colours, adaptive layout of vehicle image columns and more legible control surfaces, Axilane header branding. Charge Live Activity now visibly distinguishes stale data across compact, expanded and lock screens; previous SOC is explicitly labelled, old current/power/range and active progress hidden. Static progress bar replaces decorative periodic pulse; ActivityKit ETA remains system timer driven. Cast activity uses matching graphite/ice blue and stops showing elapsed timer when stale. Global sheet header uses scalable title and larger close target. No provider, AppIntent, ActivityKit sync or protocol change. Existing logo bitmap remains unchanged.

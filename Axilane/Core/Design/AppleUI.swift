@@ -628,7 +628,7 @@ struct SheetHeader<Trailing: View>: View {
             HStack(alignment: .center, spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title)
-                        .font(.system(size: 22, weight: .semibold))
+                        .font(.title2.weight(.semibold))
                         .foregroundStyle(Theme.label)
                         .fixedSize(horizontal: false, vertical: true)
                     if let subtitle {
@@ -647,7 +647,7 @@ struct SheetHeader<Trailing: View>: View {
                     Image(systemName: "xmark")
                         .font(.system(size: 12, weight: .bold))
                         .foregroundStyle(Theme.secondary)
-                        .frame(width: 32, height: 32)
+                        .frame(width: 44, height: 44)
                         .background(Circle().fill(Theme.surfaceAlt))
                 }
                 .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))

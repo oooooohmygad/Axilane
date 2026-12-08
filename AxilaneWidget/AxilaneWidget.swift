@@ -174,7 +174,7 @@ struct AxilaneWidgetEntryView: View {
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .frame(width: 168)
+                .frame(maxWidth: 168)
             }
             .frame(maxHeight: .infinity)
         }
@@ -218,7 +218,7 @@ struct AxilaneWidgetEntryView: View {
                 Spacer(minLength: 0)
                 Text(lotteryPillText)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0xB45309))
+                    .foregroundStyle(AppleProWidgetStyle.warningBadgeInk)
             }
         }
         .padding(12)
@@ -256,10 +256,10 @@ struct AxilaneWidgetEntryView: View {
                         if snap.charging {
                             Text("充电中")
                                 .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Color(hex: 0x166534))
+                                .foregroundStyle(AppleProWidgetStyle.chargeBadgeInk)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(Capsule().fill(Color(hex: 0xDCFCE7)))
+                                .background(Capsule().fill(AppleProWidgetStyle.chargeBadgeFill))
                         }
                     }
                     progress
@@ -296,7 +296,7 @@ struct AxilaneWidgetEntryView: View {
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .frame(width: 172)
+                .frame(maxWidth: 172)
             }
             .frame(maxHeight: .infinity)
 
@@ -307,7 +307,7 @@ struct AxilaneWidgetEntryView: View {
             HStack {
                 Text(snap.locked ? "已关锁" : "未关锁")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(snap.locked ? Color(hex: 0x166534) : Color(hex: 0xB45309))
+                    .foregroundStyle(snap.locked ? AppleProWidgetStyle.chargeBadgeInk : AppleProWidgetStyle.warningBadgeInk)
                 Text(seatStatusText)
                     .font(.system(size: 11, weight: .semibold))
                     .foregroundStyle(snap.seatOpen == true ? AppleProColors.warning : AppleProColors.secondary)
@@ -372,8 +372,8 @@ struct AxilaneWidgetEntryView: View {
     /// 头部：极核 + 车辆名 + 盲盒 + 时间（签到/社区字样已去掉）
     private func headerRow(titleSize: CGFloat, compact: Bool = false) -> some View {
         HStack(spacing: compact ? 4 : 5) {
-            Text("极核")
-                .font(.system(size: titleSize, weight: .heavy))
+            Text("Axilane")
+                .font(.system(size: titleSize, weight: .semibold))
                 .foregroundStyle(AppleProColors.label)
             if !compact, !snap.name.isEmpty {
                 Text(snap.name)
@@ -384,8 +384,8 @@ struct AxilaneWidgetEntryView: View {
             Spacer(minLength: 0)
             pill(
                 lotteryPillText,
-                bg: Color(hex: 0xFEF3C7),
-                fg: Color(hex: 0xB45309)
+                bg: AppleProWidgetStyle.warningBadgeFill,
+                fg: AppleProWidgetStyle.warningBadgeInk
             )
             if !compact {
                 Text(timeText)
@@ -458,10 +458,10 @@ struct AxilaneWidgetEntryView: View {
             if showBadge {
                 Text("充电中")
                     .font(.system(size: 9, weight: .heavy))
-                    .foregroundStyle(Color(hex: 0x166534))
+                    .foregroundStyle(AppleProWidgetStyle.chargeBadgeInk)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(Color(hex: 0xDCFCE7)))
+                    .background(Capsule().fill(AppleProWidgetStyle.chargeBadgeFill))
             }
             Text(chargingMetricsText)
                 .font(.system(size: 10, weight: .semibold))
@@ -482,7 +482,7 @@ struct AxilaneWidgetEntryView: View {
     }
 
     private var controlBar: some View {
-        HStack(alignment: .bottom, spacing: 16) {
+        HStack(alignment: .bottom, spacing: 8) {
             controlButton(
                 intent: WidgetFindIntent(),
                 symbol: "light.beacon.max.fill",
@@ -536,7 +536,8 @@ struct AxilaneWidgetEntryView: View {
     ) -> some View {
         Button(intent: intent) {
             icon()
-                .frame(width: 28, height: 28)
+                .frame(width: 36, height: 36)
+                .background(AppleProColors.elevated, in: RoundedRectangle(cornerRadius: 11))
                 .overlay(alignment: .bottomTrailing) {
                     if let badge {
                         Circle()
