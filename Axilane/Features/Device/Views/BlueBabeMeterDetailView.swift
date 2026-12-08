@@ -20,18 +20,18 @@ struct BlueBabeMeterDetailView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 8) {
+            AppleProDeviceDetailStack(bottom: 48) {
                 headerRow
                 sourceBar
+                AppleProDeviceSection(title: "电池概览")
                 heroCard
+                AppleProDeviceSection(title: "实时指标")
                 realtimeGrid
+                AppleProDeviceSection(title: "电池与设备信息")
                 batteryInfoCard
                 deviceInfoCard
                 if !store.logs.isEmpty { logCard }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 48)
         }
         .background(Theme.groupedBackground)
         .navigationTitle("蓝宝计量")

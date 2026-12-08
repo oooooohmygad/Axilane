@@ -8,7 +8,7 @@ struct CastLiveActivity: Widget {
             lockBanner(context.state, isStale: context.isStale)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 16)
-                .activityBackgroundTint(Color.black.opacity(0.88))
+                .activityBackgroundTint(AppleProColors.graphite)
                 .activitySystemActionForegroundColor(.white)
         } dynamicIsland: { context in
             DynamicIsland {
@@ -19,7 +19,7 @@ struct CastLiveActivity: Widget {
                             systemImage: context.isStale ? "wifi.slash" : "airplayvideo"
                         )
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(context.isStale ? .gray : Color(red: 0.35, green: 0.72, blue: 1.0))
+                        .foregroundStyle(context.isStale ? AppleProWidgetStyle.islandSecondary : AppleProWidgetStyle.islandAccent)
                         Text(context.isStale ? "App 已停止运行" : context.state.detail)
                             .font(.system(size: 10))
                             .foregroundStyle(.white.opacity(0.5))
@@ -33,7 +33,7 @@ struct CastLiveActivity: Widget {
                             .font(.system(size: 13, weight: .bold, design: .rounded))
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
-                        Text(timerInterval: context.state.startedAt...Date.distantFuture, countsDown: false)
+                        (context.isStale ? Text("已断开") : Text(timerInterval: context.state.startedAt...Date.distantFuture, countsDown: false))
                             .font(.system(size: 11, weight: .medium, design: .rounded))
                             .foregroundStyle(.white.opacity(0.7))
                             .monospacedDigit()
@@ -51,21 +51,21 @@ struct CastLiveActivity: Widget {
                             .lineLimit(1)
                         Spacer(minLength: 8)
                         Image(systemName: context.isStale ? "wifi.slash" : "bolt.car.fill")
-                            .foregroundStyle(context.isStale ? .gray : Color(red: 0.35, green: 0.72, blue: 1.0))
+                            .foregroundStyle(context.isStale ? AppleProWidgetStyle.islandSecondary : AppleProWidgetStyle.islandAccent)
                     }
                     .padding(.horizontal, 4)
                     .padding(.bottom, 2)
                 }
             } compactLeading: {
                 Image(systemName: context.isStale ? "wifi.slash" : "airplayvideo")
-                    .foregroundStyle(context.isStale ? .gray : Color(red: 0.35, green: 0.72, blue: 1.0))
+                    .foregroundStyle(context.isStale ? AppleProWidgetStyle.islandSecondary : AppleProWidgetStyle.islandAccent)
             } compactTrailing: {
                 Text(context.isStale ? "断开" : "投屏")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
-                    .foregroundStyle(context.isStale ? .gray : Color(red: 0.35, green: 0.72, blue: 1.0))
+                    .foregroundStyle(context.isStale ? AppleProWidgetStyle.islandSecondary : AppleProWidgetStyle.islandAccent)
             } minimal: {
                 Image(systemName: context.isStale ? "wifi.slash" : "airplayvideo")
-                    .foregroundStyle(context.isStale ? .gray : Color(red: 0.35, green: 0.72, blue: 1.0))
+                    .foregroundStyle(context.isStale ? AppleProWidgetStyle.islandSecondary : AppleProWidgetStyle.islandAccent)
             }
         }
     }
@@ -78,9 +78,9 @@ struct CastLiveActivity: Widget {
                     systemImage: isStale ? "wifi.slash" : "airplayvideo"
                 )
                 .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(isStale ? .gray : Color(red: 0.45, green: 0.78, blue: 1.0))
+                .foregroundStyle(isStale ? AppleProWidgetStyle.islandSecondary : AppleProWidgetStyle.islandAccent)
                 Spacer(minLength: 8)
-                Text(timerInterval: state.startedAt...Date.distantFuture, countsDown: false)
+                (isStale ? Text("已断开") : Text(timerInterval: state.startedAt...Date.distantFuture, countsDown: false))
                     .font(.system(size: 13, weight: .semibold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.white.opacity(0.85))

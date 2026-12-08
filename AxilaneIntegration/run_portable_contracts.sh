@@ -41,3 +41,7 @@ swiftc -swift-version 5 Axilane/Customizations/Charging/ChargeRefreshCoordinator
 # Real battery parser and live-SOC source precedence (no cloud credentials).
 swiftc -swift-version 5 Axilane/Core/BatteryInfo.swift Axilane/Customizations/Charging/ChargeBatteryFusion.swift AxilaneIntegration/Tests/ChargeBatteryFusionTests.swift -o "$WORK/charge_battery"
 "$WORK/charge_battery"
+
+# Apple Pro shared design palette contrast, independent of iOS framework rendering.
+swiftc -swift-version 5 Axilane/Customizations/Design/AppleProPalette.swift AxilaneIntegration/Tests/AppleProPaletteTests.swift -o "$WORK/apple_pro_palette"
+"$WORK/apple_pro_palette"

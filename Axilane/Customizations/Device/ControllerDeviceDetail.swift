@@ -15,7 +15,8 @@ struct AxilaneControllerOverview: View {
         TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let readings = session.controllerReadings(now: timeline.date)
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 8) {
+                AppleProDeviceDetailStack {
+                    AppleProDeviceSection(title: "实时数据")
                     AppleCard(padding: 16) {
                         VStack(alignment: .leading, spacing: 12) {
                             HStack {
@@ -42,6 +43,7 @@ struct AxilaneControllerOverview: View {
                         MetricCard(icon: "battery.100", iconColor: Theme.brand, title: "总电压", value: format(readings.voltage, "%.2f"), unit: "V", valueColor: Theme.brand)
                         MetricCard(icon: "gauge", iconColor: Theme.teal, title: "实时电流", value: format(readings.current, "%.1f"), unit: "A", valueColor: Theme.teal)
                     }
+                    AppleProDeviceSection(title: "连接与设置")
                     AppleCard(padding: 14) {
                         VStack(alignment: .leading, spacing: 12) {
                             Label("连接信息", systemImage: DeviceKind.controllerIcon).font(Theme.headline)
@@ -69,7 +71,7 @@ struct AxilaneControllerOverview: View {
                         }
                     }
                 }
-                .padding(.horizontal, 14).padding(.top, 8).padding(.bottom, 48)
+
             }
         }
         .background(Theme.groupedBackground)

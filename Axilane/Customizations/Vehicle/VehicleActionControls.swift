@@ -11,23 +11,20 @@ struct AxilaneVehicleSideActionCard: View {
 
     var body: some View {
         Button(action: action) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Theme.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Theme.separator.opacity(0.55), lineWidth: 0.5)
-                    )
-                    .shadow(color: Theme.cardShadow, radius: 10, y: 4)
+            VStack(spacing: 6) {
                 if busy {
-                    ProgressView().tint(tint)
+                    ProgressView().tint(tint).frame(height: 24)
                 } else {
                     Image(systemName: icon)
                         .font(.system(size: 22, weight: .medium))
                         .foregroundStyle(tint)
+                        .frame(height: 24)
                 }
+                Text(title).font(.caption.weight(.medium)).foregroundStyle(Theme.label)
+                    .lineLimit(1)
             }
-            .frame(width: 72, height: 72)
+            .frame(width: 66, height: 72)
+            .appleProCardSurface(radius: 18)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
@@ -44,7 +41,8 @@ struct AxilaneVehiclePowerButton: View {
     let action: () -> Void
 
     var body: some View {
-        let accent = locked ? BentoTokens.accentFill : BentoAccent.amber.fill
+        let accent = locked ? AppleProColors.action : BentoAccent.amber.fill
+        let foreground = locked ? AppleProColors.onAction : BentoTokens.coloredInk
 
         return Button {
             action()
@@ -53,17 +51,17 @@ struct AxilaneVehiclePowerButton: View {
                 HStack {
                     ZStack {
                         Circle()
-                            .fill(BentoTokens.coloredInk.opacity(0.10))
+                            .fill(foreground.opacity(0.12))
                             .frame(width: 40, height: 40)
                         if loading {
                             ProgressView()
                                 .progressViewStyle(.circular)
-                                .tint(BentoTokens.coloredInk)
+                                .tint(foreground)
                                 .scaleEffect(0.85)
                         } else {
                             Image(systemName: locked ? "lock.fill" : "lock.open.fill")
                                 .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(BentoTokens.coloredInk)
+                                .foregroundStyle(foreground)
                                 .contentTransition(.symbolEffect(.replace))
                         }
                     }
@@ -72,12 +70,12 @@ struct AxilaneVehiclePowerButton: View {
 
                 VStack(spacing: 2) {
                     Text(loading ? "请求中…" : (locked ? "开机" : "关机"))
-                        .font(.system(size: 16, weight: .heavy))
-                        .foregroundStyle(BentoTokens.coloredInk)
+                        .font(.headline)
+                        .foregroundStyle(foreground)
                         .lineLimit(1)
                     Text(online ? (locked ? "车辆已关机" : "车辆已开机") : "离线 · 指令将排队")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(BentoTokens.coloredInk.opacity(0.82))
+                        .foregroundStyle(foreground.opacity(0.85))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }

@@ -140,7 +140,7 @@ struct DashcamFilesView: View {
     @State private var deleteTarget: DashcamFileItem?
     @Environment(\.dismiss) private var dismiss
 
-    private let accent = Color(hex: 0x8B5CF6)
+    private let accent = AppleProColors.action
     private var filteredItems: [DashcamFileItem] {
         files.items.filter { filter.matches($0) }
     }
@@ -194,14 +194,9 @@ struct DashcamFilesView: View {
                 } label: {
                     Text(option.rawValue)
                         .font(.system(size: 13, weight: filter == option ? .bold : .medium))
-                        .foregroundStyle(filter == option ? .white : Theme.label)
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 7)
-                        .background(
-                            filter == option ? accent : Theme.surfaceAlt,
-                            in: Capsule()
-                        )
+                        .appleProSelection(filter == option)
                 }
+                .accessibilityAddTraits(filter == option ? .isSelected : [])
             }
             Spacer()
         }

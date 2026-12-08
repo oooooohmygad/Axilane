@@ -78,10 +78,7 @@ struct VehiclePickerSheet: View {
                     .foregroundStyle(selected ? Theme.brand : Theme.tertiary.opacity(0.55))
             }
             .padding(12)
-            .background(
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(selected ? Theme.brand.opacity(0.07) : Theme.surface)
-            )
+            .appleProCardSurface(tint: selected ? AppleProColors.selectionFill : Theme.surface, radius: 16)
             .overlay(
                 RoundedRectangle(cornerRadius: 16, style: .continuous)
                     .strokeBorder(selected ? Theme.brand.opacity(0.35) : Theme.separator.opacity(0.4), lineWidth: 0.8)

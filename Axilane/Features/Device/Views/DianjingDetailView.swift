@@ -32,14 +32,12 @@ struct DianjingDetailView: View {
     var body: some View {
         VStack(spacing: 0) {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 12) {
+                AppleProDeviceDetailStack(bottom: 16) {
                     topBar
+                    AppleProDeviceSection(title: "表盘选择")
                     groupSegmented
                     dialGrid
                 }
-                .padding(.horizontal, 14)
-                .padding(.top, 10)
-                .padding(.bottom, 16)
             }
             .scrollDismissesKeyboard(.never)
 

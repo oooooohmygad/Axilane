@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 电池详情（双列布局）：
-/// 品牌蓝渐变 hero（充电中转绿）双列 + 动力电池卡（电量条+刻度+电压电流功率）
+/// Apple Pro 自适应实色 hero双列 + 动力电池卡（电量条+刻度+电压电流功率）
 /// + 充电信息卡。
 /// 用户约定：
 /// - 电量曲线不显示（已按需求整体移除）；
@@ -18,7 +18,6 @@ struct BatterySheet: View {
     @State private var refreshing = false
     @State private var fetchedAt: Date?
     @State private var todayKm: Double?
-    @State private var heroPulse = false
 
     var body: some View {
         SheetShell(
@@ -27,13 +26,15 @@ struct BatterySheet: View {
             onClose: { dismiss() }
         ) {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 10) {
+                VStack(spacing: AppleProPageLayout.sectionSpacing) {
                     if model.batteryLoading && !hasData {
                         skeleton
                     } else if !hasData {
                         empty
                     } else {
+                        AppleProSectionLabel(title: "电池概览")
                         hero
+                        AppleProSectionLabel(title: "动力电池")
                         powerCard
                         if charging { chargeCard }
                         if !healthChips.isEmpty { healthCard }
@@ -180,17 +181,7 @@ struct BatterySheet: View {
         return "更新于 \(m / 60) 小时前"
     }
 
-    // MARK: - Hero（品牌蓝渐变，充电中转绿；当前电量 / 剩余可骑 双列）
-
-    private var heroBackground: LinearGradient {
-        LinearGradient(
-            colors: charging
-                ? [Color(hex: 0x14532D), Color(hex: 0x15803D), Color(hex: 0x22C55E)]
-                : [Color(hex: 0x0F3D74), Color(hex: 0x0B6BCB), Color(hex: 0x22A3F5)],
-            startPoint: .topLeading,
-            endPoint: .bottomTrailing
-        )
-    }
+    // MARK: - Hero（Apple Pro 自适应实色；当前电量 / 剩余可骑 双列）
 
     private var hero: some View {
         VStack(spacing: 0) {
@@ -199,43 +190,43 @@ struct BatterySheet: View {
                     HStack(spacing: 8) {
                         Text("当前电量")
                             .font(.system(size: 12.5, weight: .semibold))
-                            .foregroundStyle(.white.opacity(0.72))
+                            .foregroundStyle(Theme.secondary)
                         if charging {
                             chargePill
                         } else if statusLabel != "待机" {
                             Text(statusLabel)
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(.white.opacity(0.8))
+                                .foregroundStyle(Theme.secondary)
                         }
                     }
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text("\(soc)")
                             .font(.system(size: 44, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AppleProBatteryStyle.metricColor(charging: charging))
                             .monospacedDigit()
                             .minimumScaleFactor(0.6)
                             .lineLimit(1)
                         Text("%")
                             .font(.system(size: 15, weight: .bold))
-                            .foregroundStyle(.white.opacity(0.72))
+                            .foregroundStyle(Theme.secondary)
                     }
                 }
                 Spacer(minLength: 12)
                 VStack(alignment: .trailing, spacing: 7) {
                     Text(displayRange.estimated ? "剩余可骑 · 估算" : "剩余可骑")
                         .font(.system(size: 12.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(0.72))
+                        .foregroundStyle(Theme.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
                         Text(displayRange.value > 0 ? "\(displayRange.value)" : "—")
                             .font(.system(size: 44, weight: .bold))
-                            .foregroundStyle(.white)
+                            .foregroundStyle(AppleProBatteryStyle.metricColor(charging: charging))
                             .monospacedDigit()
                             .minimumScaleFactor(0.6)
                             .lineLimit(1)
                         if displayRange.value > 0 {
                             Text("km")
                                 .font(.system(size: 15, weight: .bold))
-                                .foregroundStyle(.white.opacity(0.72))
+                                .foregroundStyle(Theme.secondary)
                         }
                     }
                 }
@@ -244,17 +235,10 @@ struct BatterySheet: View {
             heroSummary
         }
         .padding(EdgeInsets(top: 18, leading: 18, bottom: 0, trailing: 18))
-        .background(heroBackground)
-        .clipShape(RoundedRectangle(cornerRadius: 4, style: .continuous))
-        .onAppear {
-            guard charging else { return }
-            withAnimation(.easeInOut(duration: 1.6).repeatForever(autoreverses: true)) {
-                heroPulse = true
-            }
-        }
+        .appleProCardSurface(radius: BentoTokens.heroRadius)
     }
 
-    /// 充电中小胶囊（白 18% 底 + 闪电，脉动）
+    /// 充电中状态徽标
     private var chargePill: some View {
         HStack(spacing: 3) {
             Image(systemName: "bolt.fill")
@@ -262,15 +246,14 @@ struct BatterySheet: View {
             Text("充电中")
                 .font(.system(size: 11, weight: .bold))
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(AppleProBatteryStyle.metricColor(charging: charging))
         .padding(.horizontal, 8)
         .padding(.vertical, 2)
-        .background(Color.white.opacity(0.18), in: Capsule())
-        .scaleEffect(heroPulse ? 0.94 : 1)
-        .opacity(heroPulse ? 0.55 : 1)
+        .background(AppleProColors.charge.opacity(0.12), in: Capsule())
+
     }
 
-    /// 摘要行：在线状态 · 电池温度 · 充满还需（顶部细白线分隔）
+    /// 摘要行：在线状态 · 电池温度 · 充满还需（顶部细分隔线）
     private var heroSummary: some View {
         HStack(spacing: 6) {
             onlineDot
@@ -285,26 +268,26 @@ struct BatterySheet: View {
             }
         }
         .font(.system(size: 12, weight: .medium))
-        .foregroundStyle(.white.opacity(0.82))
+        .foregroundStyle(Theme.secondary)
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.vertical, 11)
         .padding(.top, 12)
         .overlay(alignment: .top) {
-            Rectangle().fill(Color.white.opacity(0.16)).frame(height: 1)
+            Rectangle().fill(Theme.separator).frame(height: 1)
         }
     }
 
     private var heroSep: some View {
-        Text("·").foregroundStyle(.white.opacity(0.45))
+        Text("·").foregroundStyle(Theme.secondary)
     }
 
     private var onlineDot: some View {
         Circle()
-            .fill(isOnline ? Color(hex: 0x4ADE80) : Color(hex: 0xFBBF24))
+            .fill(isOnline ? AppleProColors.charge : AppleProColors.warning)
             .frame(width: 7, height: 7)
             .background(
                 Circle()
-                    .fill((isOnline ? Color(hex: 0x4ADE80) : Color(hex: 0xFBBF24)).opacity(0.28))
+                    .fill((isOnline ? AppleProColors.charge : AppleProColors.warning).opacity(0.28))
                     .frame(width: 12, height: 12)
             )
     }
@@ -312,13 +295,7 @@ struct BatterySheet: View {
     // MARK: - 动力电池卡（电量条 + 刻度 + 电压/电流/功率 + 今日电耗）
 
     private var barGradient: LinearGradient {
-        LinearGradient(
-            colors: charging
-                ? [Color(hex: 0x30D158).opacity(0.55), Color(hex: 0x30D158)]
-                : [Color(hex: 0x0B6BCB).opacity(0.5), Color(hex: 0x0B6BCB)],
-            startPoint: .leading,
-            endPoint: .trailing
-        )
+        AppleProBatteryStyle.barGradient(charging: charging)
     }
 
     private var powerCard: some View {
@@ -389,7 +366,7 @@ struct BatterySheet: View {
             }
         }
         .padding(EdgeInsets(top: 15, leading: 16, bottom: 14, trailing: 16))
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .appleProCardSurface(radius: Theme.cardRadius)
     }
 
     private func meterCell(_ label: String, _ value: String) -> some View {
@@ -441,7 +418,7 @@ struct BatterySheet: View {
             .padding(.top, 13)
         }
         .padding(EdgeInsets(top: 14, leading: 16, bottom: 14, trailing: 16))
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .appleProCardSurface(radius: Theme.cardRadius)
     }
 
     private func chargeStat(_ value: String, _ label: String) -> some View {
@@ -488,7 +465,7 @@ struct BatterySheet: View {
                 }
             }
             .padding(.horizontal, 14)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .appleProCardSurface(radius: Theme.cardRadius)
         }
     }
 
@@ -536,7 +513,7 @@ struct BatterySheet: View {
                 }
             }
             .padding(.horizontal, 14)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .appleProCardSurface(radius: Theme.cardRadius)
         }
     }
 
@@ -583,7 +560,7 @@ struct BatterySheet: View {
                 }
             }
             .padding(.horizontal, 14)
-            .background(Theme.surface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+            .appleProCardSurface(radius: Theme.cardRadius)
         }
     }
 
@@ -650,7 +627,7 @@ struct BatterySheet: View {
         }
         .frame(maxWidth: .infinity)
         .padding(.vertical, 16)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: 4, style: .continuous))
+        .appleProCardSurface(radius: Theme.cardRadius)
     }
 
     // MARK: - 加载（电池 + 今日里程并行，20 秒轮询）

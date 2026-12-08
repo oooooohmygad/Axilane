@@ -187,7 +187,8 @@ require('AxilaneDeviceIconCatalog.symbol(for: self)' in device_types
         and 'AxilaneDeviceIconCatalog.meterGroup' in device_scan
         and 'headlight.low.beam' in device_icons
         and 'headlight.daytime' in device_icons
-        and 'private func dashcamGlyph' in device_icon_views,
+        and 'Image(systemName: kind.icon)' in device_icon_views
+        and '.symbolRenderingMode(.monochrome)' in device_icon_views,
         'isolated device icon catalogue and card artwork')
 require('AxilaneDeviceConnectionLifecycle(' in device_view
         and 'deviceLifecycle.syncListPolling()' in device_view
@@ -238,7 +239,7 @@ require('controller.selectExternalControllerDevice(device)' in runtime_adapter
         and 'filter { !$0.isNinebotCandidate }' in runtime_adapter,
         'native controller brand matching and selection')
 mine = read('Axilane/Features/Settings/SettingsView.swift')
-require('modelSection\n                HairLine()\n                #if AXILANE_FULL_RUNTIME\n                diagnosticLogsSection' in mine
+require('modelSection\n                #if AXILANE_FULL_RUNTIME\n                HairLine()\n                diagnosticLogsSection' in mine
         and 'AxilaneDiagnosticLogsEntry {' in mine
         and 'instrumentRuntime.ensureSession()' in mine
         and 'AxilaneDiagnosticLogsSheet { pageSheet = nil }' in mine,
@@ -247,7 +248,7 @@ settings_entries = read('Axilane/Customizations/Settings/SettingsCustomEntries.s
 require('AxilaneInstrumentDiagnosticLogs(session: session)' in settings_entries
         and 'Button("关闭") { onClose() }' in settings_entries
         and 'AxilaneAuthorRewardEntry { pageSheet = .authorReward }' in mine
-        and 'Text("自愿支持 · 微信赞赏")' in settings_entries
+        and 'subtitle: "自愿支持 · 微信赞赏"' in settings_entries
         and mine.count('.sheet(item: $pageSheet)') == 1
         and 'disclaimerSection\n                HairLine()\n                authorRewardSection' in mine,
         'isolated settings entries, single sheet router and reviewed row order')
@@ -303,8 +304,24 @@ require('BentoMainTabBar(tab: tab) { tab = $0 }' in main_tab
 require(all('static let ' + name + ' = BentoPhoneTheme.' + name in theme_bridge
             for name in ["groupedBackground","surface","surfaceAlt","elevated","canvasTop","label","secondary","ink","page","cardRadius","buttonRadius","tap","cardShadow","softShadow","largeTitle","title2","headline","callout","footnote","caption","captionStrong"])
         and 'enum BentoPhoneTheme' in phone_theme
-        and 'static let brand = Color(uiColor: .systemBlue)' in theme_bridge,
+        and 'static let brand = AppleProColors.action' in theme_bridge,
         'isolated phone theme values and host semantic color bridge')
+require('AppleProColors.canvas' in phone_theme and 'AppleProColors.selectionFill' in tab_bar
+        and 'native_phone_colors(ROOT)' in runtime_adapter
+        and 'Axilane/Customizations/Design/AppleProPalette.swift' in project
+        and 'Axilane/Customizations/Design/AppleProColors.swift' in project
+        and 'AppleProColors.canvas, AppleProColors.surface' in read('AxilaneWidget/AxilaneWidget.swift')
+        and 'appleProCardSurface' in read('Axilane/Core/Design/AppleUI.swift')
+        and 'appleProCardSurface' in read('Axilane/Features/Device/Views/DeviceSharedViews.swift'),
+        'Apple Pro shared phone, widget and native phone chrome design')
+require('AppleProSettingsGroup(title: "车辆与诊断")' in mine
+        and 'AppleProSettingsGroup(title: "应用与支持")' in mine
+        and 'AppleProSettingsRow(title: "坐垫联动"' in mine
+        and 'Toggle("", isOn: seatLinkBinding)' in mine
+        and 'AppleProHeaderButton(symbol: icon, label: label' in device_view
+        and 'AppleProSectionLabel(title: "车辆控制")' in vehicle_view
+        and 'AppleProSettingsLink(title: "诊断日志"' in settings_entries,
+        'Apple Pro page layout preserves settings routing and vehicle bindings')
 require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
 require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Customizations/Projection/BMSOverlayBurnIn.swift')
         and 'controller: projectionController(now: now)' in read('Axilane/Features/Dashboard/DashboardTelemetryAdapter.swift'),
@@ -371,3 +388,36 @@ try:
 except ValueError as exc:
     require(False, str(exc))
 print("Axilane physical customization boundaries verified.")
+
+# Apple Pro device detail composition covers every host device route, including
+# the three manufacturer-specific meter pages reached from the shared battery panel.
+for path in ["Axilane/Features/Device/Views/BMSDetailView.swift","Axilane/Features/Device/Views/BlueBabeMeterDetailView.swift","Axilane/Features/Device/Views/ChargerDetailView.swift","Axilane/Features/Device/Views/DLMeterDetailView.swift","Axilane/Features/Device/Views/DianjingDetailView.swift","Axilane/Features/Device/Views/HeadlightDetailView.swift","Axilane/Features/Device/Views/LampDetailView.swift","Axilane/Features/Device/Views/ZxMeterDetailView.swift","Axilane/Customizations/Device/ControllerDeviceDetail.swift","Axilane/Features/Device/Dashcam/DashcamDetailView.swift"]:
+    require("AppleProDeviceDetailStack" in read(path), "shared device detail layout: " + path)
+    require("AppleProDeviceSection(" in read(path), "device detail hierarchy: " + path)
+require("AppleProColors.selectionInk" in read("Axilane/Features/Dashboard/DashboardEntryView.swift"), "fallback dashboard chrome")
+
+require("native_gallery_layout().items()" in runtime_adapter
+        and "appleProSelection(style == value)" in read("Axilane/Features/Dashboard/NativeThemeGallery.swift")
+        and "AppleProSectionLabel(title: \"连接与投屏\")" in read("Axilane/Customizations/Projection/MirrorView+Settings.swift")
+        and "appleProSelection(filter == option)" in read("Axilane/Features/Device/Dashcam/DashcamFilesView.swift")
+        and "AppleProPalette.accentDark" in read("Axilane/Branding/StartupAnimation.swift"),
+        "Apple Pro instrument, auxiliary settings and launch chrome")
+
+charge_widget = read("AxilaneWidget/ChargeLiveActivity.swift")
+require('AppleProWidgetStyle.chargeTint(stale: context.isStale)' in charge_widget
+        and 'Text(context.isStale ? "--"' in charge_widget
+        and 'Text(stale ? "--"' in charge_widget
+        and 'if !stale {' in charge_widget
+        and 'TimelineView(' not in charge_widget
+        and 'AppleProWidgetStyle.islandAccent' in read("AxilaneWidget/CastLiveActivity.swift")
+        and 'AppleProWidgetStyle.chargeBadgeInk' in read("AxilaneWidget/AxilaneWidget.swift"),
+        "Apple Pro widget style and consistent stale charge display")
+
+require("AppleProBatteryStyle.barGradient" in read("Axilane/Features/Vehicle/BatterySheet.swift")
+        and "heroPulse" not in read("Axilane/Features/Vehicle/BatterySheet.swift")
+        and "appleProSelection(on)" in read("Axilane/Features/Vehicle/TireSheet.swift")
+        and "AppleProHeaderControl(symbol: icon" in read("Axilane/Features/Vehicle/MessageInboxView.swift")
+        and "AppleProColors.selectionFill" in read("Axilane/Features/Vehicle/VehiclePickerSheet.swift"),
+        "Apple Pro vehicle auxiliary surfaces and native device symbols")
+
+subprocess.run(["python3", str(root / "branding/make_icon.py"), "--check"], check=True)

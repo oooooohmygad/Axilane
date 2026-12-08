@@ -524,11 +524,13 @@ struct VehicleView: View {
     // MARK: - 内容面板
 
     private func content(_ vehicle: Vehicle) -> some View {
-        VStack(spacing: 8) {
+        VStack(spacing: AppleProPageLayout.sectionSpacing) {
+            AppleProSectionLabel(title: "车辆控制")
             actionDock(vehicle)
             if vehicle.isShared {
                 sharedHint
             }
+            AppleProSectionLabel(title: "车辆信息")
             duoCards(vehicle)
             ridingCard(vehicle)
 
@@ -588,7 +590,7 @@ struct VehicleView: View {
     // MARK: - 寻车 / 解锁 / 设置
 
     private func actionDock(_ vehicle: Vehicle) -> some View {
-        HStack(alignment: .center, spacing: 16) {
+        HStack(alignment: .center, spacing: 10) {
             sideActionCard(
                 icon: "light.beacon.max.fill",
                 title: "寻车",

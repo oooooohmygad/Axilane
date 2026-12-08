@@ -121,11 +121,11 @@ struct AxilaneWidgetEntryView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(snap.name.isEmpty ? "今日骑行" : snap.name)
                         .font(.system(size: 15, weight: .bold))
-                        .foregroundStyle(Color(hex: 0x0F172A))
+                        .foregroundStyle(AppleProColors.label)
                         .lineLimit(1)
                     Text("\(fmtKm(snap.todayKm)) km · \(snap.todayMin) min")
                         .font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(Color(hex: 0x94A3B8))
+                        .foregroundStyle(AppleProColors.secondary)
                         .monospacedDigit()
                 }
                 Spacer(minLength: 8)
@@ -137,11 +137,11 @@ struct AxilaneWidgetEntryView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 5) {
                         Text("\(snap.soc)%")
                             .font(.system(size: 28, weight: .heavy, design: .rounded))
-                            .foregroundStyle(Color(hex: 0x0F172A))
+                            .foregroundStyle(AppleProColors.label)
                             .monospacedDigit()
                         Text("\(snap.rangeKm) km")
                             .font(.system(size: 13, weight: .medium))
-                            .foregroundStyle(Color(hex: 0x64748B))
+                            .foregroundStyle(AppleProColors.secondary)
                             .monospacedDigit()
                     }
                     progress
@@ -163,18 +163,18 @@ struct AxilaneWidgetEntryView: View {
                         HStack(spacing: 0) {
                             Text(snap.tireFrontText.isEmpty ? "--" : snap.tireFrontText)
                                 .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(Color(hex: 0x94A3B8))
+                                .foregroundStyle(AppleProColors.secondary)
                                 .monospacedDigit()
                             Spacer(minLength: 8)
                             Text(snap.tireRearText.isEmpty ? "--" : snap.tireRearText)
                                 .font(.system(size: 9, weight: .medium))
-                                .foregroundStyle(Color(hex: 0x94A3B8))
+                                .foregroundStyle(AppleProColors.secondary)
                                 .monospacedDigit()
                         }
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .frame(width: 168)
+                .frame(maxWidth: 168)
             }
             .frame(maxHeight: .infinity)
         }
@@ -191,19 +191,19 @@ struct AxilaneWidgetEntryView: View {
             headerRow(titleSize: 12, compact: true)
             Text(todayRideLine)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color(hex: 0x6B7280))
+                .foregroundStyle(AppleProColors.secondary)
                 .lineLimit(1)
                 .minimumScaleFactor(0.75)
             HStack(alignment: .firstTextBaseline, spacing: 4) {
                 Text("\(snap.soc)%")
                     .font(.system(size: 26, weight: .heavy, design: .rounded))
-                    .foregroundStyle(Color(hex: 0x0F172A))
+                    .foregroundStyle(AppleProColors.label)
                     .monospacedDigit()
                     .lineLimit(1)
                     .minimumScaleFactor(0.5)
                 Text("\(snap.rangeKm) km")
                     .font(.system(size: 11))
-                    .foregroundStyle(Color(hex: 0x6B7280))
+                    .foregroundStyle(AppleProColors.secondary)
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
@@ -214,11 +214,11 @@ struct AxilaneWidgetEntryView: View {
             HStack {
                 Text("今日 +\(snap.displayTodayPoints)")
                     .font(.system(size: 10, weight: .bold))
-                    .foregroundStyle(Color(hex: 0x16A34A))
+                    .foregroundStyle(AppleProColors.charge)
                 Spacer(minLength: 0)
                 Text(lotteryPillText)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0xB45309))
+                    .foregroundStyle(AppleProWidgetStyle.warningBadgeInk)
             }
         }
         .padding(12)
@@ -233,7 +233,7 @@ struct AxilaneWidgetEntryView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(todayRideLine)
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0x0F172A))
+                    .foregroundStyle(AppleProColors.label)
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
                 Spacer(minLength: 8)
@@ -249,24 +249,24 @@ struct AxilaneWidgetEntryView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 4) {
                         Text("\(snap.soc)%")
                             .font(.system(size: 40, weight: .heavy, design: .rounded))
-                            .foregroundStyle(Color(hex: 0x0F172A))
+                            .foregroundStyle(AppleProColors.label)
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.5)
                         if snap.charging {
                             Text("充电中")
                                 .font(.system(size: 10, weight: .bold))
-                                .foregroundStyle(Color(hex: 0x166534))
+                                .foregroundStyle(AppleProWidgetStyle.chargeBadgeInk)
                                 .padding(.horizontal, 8)
                                 .padding(.vertical, 3)
-                                .background(Capsule().fill(Color(hex: 0xDCFCE7)))
+                                .background(Capsule().fill(AppleProWidgetStyle.chargeBadgeFill))
                         }
                     }
                     progress
                     HStack(spacing: 6) {
                         Text("续航 \(snap.rangeKm) km")
                             .font(.system(size: 12, weight: .medium))
-                            .foregroundStyle(Color(hex: 0x6B7280))
+                            .foregroundStyle(AppleProColors.secondary)
                             .monospacedDigit()
                             .lineLimit(1)
                             .minimumScaleFactor(0.7)
@@ -285,18 +285,18 @@ struct AxilaneWidgetEntryView: View {
                         HStack(spacing: 0) {
                             Text(snap.tireFrontText.isEmpty ? "--" : snap.tireFrontText)
                                 .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(Color(hex: 0x9AA4B2))
+                                .foregroundStyle(AppleProColors.secondary)
                                 .monospacedDigit()
                             Spacer(minLength: 8)
                             Text(snap.tireRearText.isEmpty ? "--" : snap.tireRearText)
                                 .font(.system(size: 10, weight: .medium))
-                                .foregroundStyle(Color(hex: 0x9AA4B2))
+                                .foregroundStyle(AppleProColors.secondary)
                                 .monospacedDigit()
                         }
                         .frame(maxWidth: .infinity)
                     }
                 }
-                .frame(width: 172)
+                .frame(maxWidth: 172)
             }
             .frame(maxHeight: .infinity)
 
@@ -307,14 +307,14 @@ struct AxilaneWidgetEntryView: View {
             HStack {
                 Text(snap.locked ? "已关锁" : "未关锁")
                     .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(snap.locked ? Color(hex: 0x166534) : Color(hex: 0xB45309))
+                    .foregroundStyle(snap.locked ? AppleProWidgetStyle.chargeBadgeInk : AppleProWidgetStyle.warningBadgeInk)
                 Text(seatStatusText)
                     .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(snap.seatOpen == true ? Color(hex: 0xEA580C) : Color(hex: 0x64748B))
+                    .foregroundStyle(snap.seatOpen == true ? AppleProColors.warning : AppleProColors.secondary)
                 Spacer()
                 Text(snap.online ? "在线" : "离线")
                     .font(.system(size: 11))
-                    .foregroundStyle(Color(hex: 0x94A3B8))
+                    .foregroundStyle(AppleProColors.secondary)
             }
         }
         .padding(16)
@@ -346,13 +346,13 @@ struct AxilaneWidgetEntryView: View {
         VStack(alignment: .trailing, spacing: 3) {
             Text(timeText)
                 .font(.system(size: 10, weight: .medium))
-                .foregroundStyle(Color(hex: 0x94A3B8))
+                .foregroundStyle(AppleProColors.secondary)
                 .monospacedDigit()
             HStack(spacing: 5) {
                 Text("积分 \(snap.pointsTotal > 0 ? "\(snap.pointsTotal)" : "--")")
-                    .foregroundStyle(Color(hex: 0x0F172A))
+                    .foregroundStyle(AppleProColors.label)
                 Text("今日 +\(snap.displayTodayPoints)")
-                    .foregroundStyle(Color(hex: 0x16A34A))
+                    .foregroundStyle(AppleProColors.charge)
             }
             .font(.system(size: 10, weight: .semibold))
             .lineLimit(1)
@@ -372,25 +372,25 @@ struct AxilaneWidgetEntryView: View {
     /// 头部：极核 + 车辆名 + 盲盒 + 时间（签到/社区字样已去掉）
     private func headerRow(titleSize: CGFloat, compact: Bool = false) -> some View {
         HStack(spacing: compact ? 4 : 5) {
-            Text("极核")
-                .font(.system(size: titleSize, weight: .heavy))
-                .foregroundStyle(Color(hex: 0x0F172A))
+            Text("Axilane")
+                .font(.system(size: titleSize, weight: .semibold))
+                .foregroundStyle(AppleProColors.label)
             if !compact, !snap.name.isEmpty {
                 Text(snap.name)
                     .font(.system(size: 10, weight: .semibold))
-                    .foregroundStyle(Color(hex: 0x64748B))
+                    .foregroundStyle(AppleProColors.secondary)
                     .lineLimit(1)
             }
             Spacer(minLength: 0)
             pill(
                 lotteryPillText,
-                bg: Color(hex: 0xFEF3C7),
-                fg: Color(hex: 0xB45309)
+                bg: AppleProWidgetStyle.warningBadgeFill,
+                fg: AppleProWidgetStyle.warningBadgeInk
             )
             if !compact {
                 Text(timeText)
                     .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color(hex: 0x9AA4B2))
+                    .foregroundStyle(AppleProColors.secondary)
                     .monospacedDigit()
             }
         }
@@ -400,9 +400,9 @@ struct AxilaneWidgetEntryView: View {
     private var pointsInline: some View {
         HStack(spacing: 0) {
             Text("总积分 \(snap.pointsTotal > 0 ? "\(snap.pointsTotal)" : "--")")
-                .foregroundStyle(Color(hex: 0x0F172A))
+                .foregroundStyle(AppleProColors.label)
             Text(" · 今日积分 +\(snap.displayTodayPoints)")
-                .foregroundStyle(Color(hex: 0x10B981))
+                .foregroundStyle(AppleProColors.charge)
         }
         .font(.system(size: 9, weight: .semibold))
         .lineLimit(1)
@@ -430,7 +430,7 @@ struct AxilaneWidgetEntryView: View {
                 ? 0
                 : geo.size.width * CGFloat(min(100, snap.soc)) / 100
             ZStack(alignment: .leading) {
-                Capsule().fill(Color(hex: 0xE5E7EB))
+                Capsule().fill(AppleProColors.line)
                 if width > 0 {
                     Capsule()
                         .fill(socColor)
@@ -443,10 +443,10 @@ struct AxilaneWidgetEntryView: View {
 
     /// 电池进度颜色与车辆首页一致：充电绿 / ≤15 红 / ≤30 橙 / 其余蓝
     private var socColor: Color {
-        if snap.charging { return Color(hex: 0x22C55E) }
-        if snap.soc <= 15 { return Color(hex: 0xEF4444) }
-        if snap.soc <= 30 { return Color(hex: 0xF59E0B) }
-        return Color(uiColor: .systemBlue)
+        if snap.charging { return AppleProColors.charge }
+        if snap.soc <= 15 { return AppleProColors.danger }
+        if snap.soc <= 30 { return AppleProColors.warning }
+        return AppleProColors.action
     }
 
     /// 充电状态行：「⚡充电中」徽标 + 「电流 · 功率」单行文本。
@@ -458,14 +458,14 @@ struct AxilaneWidgetEntryView: View {
             if showBadge {
                 Text("充电中")
                     .font(.system(size: 9, weight: .heavy))
-                    .foregroundStyle(Color(hex: 0x166534))
+                    .foregroundStyle(AppleProWidgetStyle.chargeBadgeInk)
                     .padding(.horizontal, 7)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(Color(hex: 0xDCFCE7)))
+                    .background(Capsule().fill(AppleProWidgetStyle.chargeBadgeFill))
             }
             Text(chargingMetricsText)
                 .font(.system(size: 10, weight: .semibold))
-                .foregroundStyle(Color(hex: 0x334155))
+                .foregroundStyle(AppleProColors.label)
                 .monospacedDigit()
                 .lineLimit(1)
                 .minimumScaleFactor(0.7)
@@ -482,22 +482,22 @@ struct AxilaneWidgetEntryView: View {
     }
 
     private var controlBar: some View {
-        HStack(alignment: .bottom, spacing: 16) {
+        HStack(alignment: .bottom, spacing: 8) {
             controlButton(
                 intent: WidgetFindIntent(),
                 symbol: "light.beacon.max.fill",
-                tint: Color(hex: 0x334155),
+                tint: AppleProColors.label,
                 label: "寻车"
             )
             controlButton(
                 intent: WidgetLockIntent(),
                 symbol: snap.locked ? "lock.fill" : "lock.open.fill",
-                tint: snap.locked ? Color(hex: 0x0F172A) : Color(hex: 0xEA580C),
+                tint: snap.locked ? AppleProColors.label : AppleProColors.warning,
                 label: snap.locked ? "已锁车" : "已开锁"
             )
             controlButton(
                 intent: WidgetCushionIntent(),
-                tint: snap.seatOpen == true ? Color(hex: 0xEA580C) : Color(hex: 0x334155),
+                tint: snap.seatOpen == true ? AppleProColors.warning : AppleProColors.label,
                 label: "\(seatStatusText)，点击解锁坐垫"
             ) {
                 // 用户提供的官方图标（Assets 里的模板图，随 tint 变色）
@@ -505,7 +505,7 @@ struct AxilaneWidgetEntryView: View {
                     .renderingMode(.template)
                     .resizable()
                     .scaledToFit()
-                    .foregroundStyle(snap.seatOpen == true ? Color(hex: 0xEA580C) : Color(hex: 0x334155))
+                    .foregroundStyle(snap.seatOpen == true ? AppleProColors.warning : AppleProColors.label)
                     .frame(width: 23, height: 16)
                     // 与 SF 图标视觉底部对齐：图标整体压到 28pt 槽位底部
                     .padding(.top, 6)
@@ -536,7 +536,8 @@ struct AxilaneWidgetEntryView: View {
     ) -> some View {
         Button(intent: intent) {
             icon()
-                .frame(width: 28, height: 28)
+                .frame(width: 36, height: 36)
+                .background(AppleProColors.elevated, in: RoundedRectangle(cornerRadius: 11))
                 .overlay(alignment: .bottomTrailing) {
                     if let badge {
                         Circle()
@@ -560,7 +561,7 @@ struct AxilaneWidgetEntryView: View {
             } else {
                 Image(systemName: "scooter")
                     .font(.system(size: 42, weight: .light))
-                    .foregroundStyle(Color(hex: 0x94A3B8))
+                    .foregroundStyle(AppleProColors.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
@@ -585,7 +586,7 @@ struct AxilaneWidgetEntryView: View {
 
     private var widgetBackground: some View {
         LinearGradient(
-            colors: [Color(hex: 0xEAF2FF), Color.white],
+            colors: [AppleProColors.canvas, AppleProColors.surface],
             startPoint: .topLeading,
             endPoint: .bottomTrailing
         )

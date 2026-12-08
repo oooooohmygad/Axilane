@@ -64,9 +64,9 @@ struct MirrorView: View {
     /// 内容按屏排布，小屏机型靠预览区自适应高度容纳
     private var mainContent: some View {
         VStack(spacing: 14) {
-            LargeTitle("CarPlay") {
+            LargeTitle("CarPlay", subtitle: "本机连接与仪表投屏") {
                 HStack(spacing: 10) {
-                    circleIcon("gearshape.fill", label: "CarPlay 设置") { showSettings = true }
+                    circleIcon("gearshape", label: "CarPlay 设置") { showSettings = true }
                     // 运行日志只在调试模式下显示（全局开关在「我的」右上角瓢虫图标）
                     if debugMode.isEnabled {
                         circleIcon("doc.text.magnifyingglass", label: "运行日志") { showLogs = true }
@@ -316,15 +316,7 @@ struct MirrorView: View {
 
     /// 标题右侧圆形图标按钮
     private func circleIcon(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            Image(systemName: icon)
-                .font(.system(size: 14, weight: .semibold))
-                .foregroundStyle(Theme.brand)
-                .frame(width: 36, height: 36)
-                .background(Theme.surfaceAlt, in: Circle())
-        }
-        .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
-        .accessibilityLabel(label)
+        AppleProHeaderButton(symbol: icon, label: label, action: action)
     }
 
     // MARK: - 车辆信息页（CarPlay 主屏车辆按钮点按后弹出）
@@ -681,13 +673,13 @@ struct MirrorView: View {
                 Text(controller.phase.isRunning ? "停止 CarPlay" : "启动本机 CarPlay")
                     .font(Theme.headline)
             }
-            .foregroundStyle(controller.phase.isRunning ? Color.white : BentoTokens.coloredInk)
+            .foregroundStyle(controller.phase.isRunning ? Color.white : AppleProColors.onAction)
             .frame(maxWidth: .infinity)
             .frame(height: 48)
             .contentShape(Rectangle())
             .background(
                 RoundedRectangle(cornerRadius: BentoTokens.controlRadius, style: .continuous)
-                    .fill(controller.phase.isRunning ? AnyShapeStyle(Theme.red) : AnyShapeStyle(BentoTokens.accentFill))
+                    .fill(controller.phase.isRunning ? AnyShapeStyle(Theme.red) : AnyShapeStyle(AppleProColors.action))
             )
         }
         .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))

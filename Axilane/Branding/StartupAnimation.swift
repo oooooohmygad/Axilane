@@ -9,8 +9,8 @@ final class StartupAnimation {
     func show(in scene: UIWindowScene, completion: @escaping () -> Void) {
         guard overlay == nil else { return }
         self.completion = completion
-        let background = UIColor(named: "LaunchBackground") ?? AxilaneBrand.graphite
-        let ink = AxilaneBrand.white
+        let background = UIColor(named: "LaunchBackground") ?? UIColor(AppleProColors.graphite)
+        let ink = UIColor(AppleProColors.rgb(AppleProPalette.inkDark))
         let controller = UIViewController()
         let surface = controller.view!
         surface.backgroundColor = background
@@ -70,12 +70,12 @@ final class StartupAnimation {
             return
         }
 
-        // Draw the two Axilane AX contours in electric blue and soft cyan.
+        // Draw the existing AX contours in Apple Pro ice blue and sage.
         // Coordinates match Branding/Axilane.svg's 100 x 100 master exactly.
         // The solid reveal uses the Axilane BrandMark image asset.
         let traces: [(points: [CGPoint], color: UIColor)] = [
-            (AxilaneBrand.contours[0], AxilaneBrand.blue),
-            (AxilaneBrand.contours[1], AxilaneBrand.cyan)
+            (AxilaneBrand.contours[0], UIColor(AppleProColors.rgb(AppleProPalette.accentDark))),
+            (AxilaneBrand.contours[1], UIColor(AppleProColors.rgb(AppleProPalette.chargeDark)))
         ]
         let scale = min(symbol.bounds.width, symbol.bounds.height) / 100
         func position(_ point: CGPoint) -> CGPoint {

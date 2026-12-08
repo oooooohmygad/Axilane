@@ -13,7 +13,8 @@ struct ZxMeterDetailView: View {
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 8) {
+            AppleProDeviceDetailStack(bottom: 48) {
+                AppleProDeviceSection(title: "电池概览")
                 heroCard
                 if let bms = store.bms { bmsCard(bms) }
                 if let snap, !snap.bmsName.isEmpty || !snap.bmsMac.isEmpty {
@@ -21,9 +22,6 @@ struct ZxMeterDetailView: View {
                 }
                 if !store.logs.isEmpty { logCard }
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 8)
-            .padding(.bottom, 48)
         }
         .background(Theme.groupedBackground)
         .navigationTitle("zx计量")

@@ -84,6 +84,8 @@ targets:
       - path: Axilane/Core/RideTrackService.swift
       - path: Axilane/Core/CommunityTask.swift
       - path: Axilane/Core/SigninInfo.swift
+      - path: Axilane/Customizations/Design/AppleProPalette.swift
+      - path: Axilane/Customizations/Design/AppleProColors.swift
       - path: Axilane/Core/ChargeActivityAttributes.swift
       - path: Axilane/Core/CastActivityAttributes.swift
       - path: Axilane/Core/BatteryInfo.swift
