@@ -57,6 +57,20 @@ struct BMSOverlayCard: View {
     private var barHeight: CGFloat { max(2.5, cardWidth * 0.014) }
     private var showSOC: Bool { fields.contains(.soc) }
 
+    private var statusText: String {
+        connected ? flow : (controllerSample?.hasAnyValue == true ? "控制器在线" : "未连接")
+    }
+
+    /// Same formatted strings and SOC used by body; hidden fields cannot invalidate the bitmap.
+    fileprivate var contentIdentity: DashboardOverlayContentIdentity {
+        DashboardOverlayContentIdentity(connected: connected, status: statusText,
+            accent: connected && realtime != nil ? flow : "secondary",
+            showsSOC: showSOC, soc: connected && showSOC ? soc : nil,
+            metrics: metricsLineVisible ? metricsLine : nil,
+            controller: fields.contains(.controllerSpeed) || fields.contains(.controllerPower) ? controllerLine : nil,
+            footer: footerVisible ? footerLine : nil)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: cardWidth * 0.032) {
             // 顶行：状态灯+标签 ｜ 电量（横排，电量不再独霸竖向空间）
@@ -66,7 +80,7 @@ struct BMSOverlayCard: View {
                         .fill(accent)
                         .frame(width: flowSize * 0.52, height: flowSize * 0.52)
                         .shadow(color: accent.opacity(0.7), radius: flowSize * 0.28)
-                    Text(connected ? flow : (controllerSample?.hasAnyValue == true ? "控制器在线" : "未连接"))
+                    Text(statusText)
                         .font(.system(size: flowSize, weight: .semibold, design: .rounded))
                         .foregroundStyle(connected ? Color.white.opacity(0.88) : Color.white.opacity(0.42))
                         .lineLimit(1)
@@ -222,7 +236,14 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     @Published private(set) var previewController: DashboardControllerProjectionSample?
     private var previewKey = ""
 
-    private var cachedKey = ""
+    private struct RenderKey: Equatable {
+        let content: DashboardOverlayContentIdentity
+        let position: BMSOverlayConfig.Position
+        let size: BMSOverlayConfig.Size
+        let opacity: Double
+        let point: CGPoint?
+    }
+    private var cachedKey: RenderKey?
     private let lock = NSLock()
     private var lockedSnapshot: Snapshot?
     /// App 是否在后台（MirrorView 随 scenePhase 写入）。
@@ -310,29 +331,15 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         controllerSample: DashboardControllerProjectionSample? = nil
     ) {
         guard enabled else {
-            cachedKey = ""
+            cachedKey = nil
             lock.lock()
             lockedSnapshot = nil
             lock.unlock()
             return
         }
 
-        let soc = realtime?.soc ?? -1
-        let voltage = Int((realtime?.totalVoltage ?? 0) * 10)
-        let current = Int((realtime?.current ?? 0) * 10)
-        let power = realtime?.power ?? 0
-        let flow = realtime?.flowLabel ?? "-"
         let opacity = BMSOverlayConfig.overlayOpacity
         let point = BMSOverlayConfig.customPoint
-        let key = "\(connected)|\(soc)|\(voltage)|\(current)|\(power)|\(flow)|\(size.rawValue)|\(fields.map(\.rawValue).sorted().joined())|\(position.rawValue)|\(opacity)|\(point.map { "\($0.x),\($0.y)" } ?? "-")"
-        let combinedKey = key + "|" + readingsKey(batterySample, controllerSample) + detailsKey(realtime)
-        lock.lock()
-        let hasCache = lockedSnapshot != nil
-        lock.unlock()
-        // A static overlay can reuse the same bitmap indefinitely. Changed readings,
-        // disconnects and configuration changes still render on the next existing tick.
-        if combinedKey == cachedKey, hasCache { return }
-
         let card = BMSOverlayCard(
             realtime: realtime,
             connected: connected,
@@ -343,13 +350,21 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
             batterySample: batterySample,
             controllerSample: controllerSample
         )
-        .frame(width: Self.renderBaseWidth)
-        .environment(\.colorScheme, .dark)
+        let key = RenderKey(content: card.contentIdentity, position: position,
+                            size: size, opacity: opacity, point: point)
+        lock.lock()
+        let hasCache = lockedSnapshot != nil
+        lock.unlock()
+        // Reuse a bitmap until its visible content or placement actually changes.
+        // Raw sample timestamps, hidden fields and sub-display-precision noise are irrelevant.
+        if key == cachedKey, hasCache { return }
 
-        let renderer = ImageRenderer(content: card)
+        let renderView = card.frame(width: Self.renderBaseWidth)
+            .environment(\.colorScheme, .dark)
+        let renderer = ImageRenderer(content: renderView)
         renderer.scale = 2
         guard let cg = renderer.cgImage else { return }
-        cachedKey = combinedKey
+        cachedKey = key
         let snap = Snapshot(
             image: cg,
             position: position,

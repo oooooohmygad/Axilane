@@ -87,3 +87,16 @@ struct DashboardControllerProjectionSample: Equatable {
     let powerW: Double?
     var hasAnyValue: Bool { speedKmh != nil || powerW != nil }
 }
+
+/// Pixel-visible HUD content, independent of raw measurement noise and timestamps.
+/// A nil line is hidden; an empty or placeholder line remains visible.
+struct DashboardOverlayContentIdentity: Equatable {
+    let connected: Bool
+    let status: String
+    let accent: String
+    let showsSOC: Bool
+    let soc: Int?
+    let metrics: String?
+    let controller: String?
+    let footer: String?
+}

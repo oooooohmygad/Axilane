@@ -48,6 +48,21 @@ struct DashboardContractsTests {
         precondition(pack(.discharging, age: 4).normalizedPackPower(at: now) == nil)
         precondition(pack(.idle, current: 0, power: 0).normalizedPackPower(at: now) == 0)
         precondition(pack(.idle).normalizedPackPower(at: now) == nil)
+        func hud(connected: Bool = true, status: String = "电池", accent: String = "secondary",
+                 showsSOC: Bool = true, soc: Int? = 50, metrics: String? = "72.0V · 12.0A",
+                 controller: String? = nil, footer: String? = nil) -> DashboardOverlayContentIdentity {
+            DashboardOverlayContentIdentity(connected: connected, status: status, accent: accent,
+                showsSOC: showsSOC, soc: soc, metrics: metrics, controller: controller, footer: footer)
+        }
+        precondition(hud() == hud())
+        precondition(hud() != hud(metrics: "72.1V · 12.0A"))
+        precondition(hud() != hud(connected: false, status: "未连接"))
+        precondition(hud() != hud(accent: "充电中"))
+        precondition(hud() != hud(soc: nil))
+        precondition(hud(soc: nil) != hud(showsSOC: false, soc: nil))
+        precondition(hud() != hud(controller: "控制器 0.0 km/h"))
+        precondition(hud() != hud(footer: "24串 · 30°"))
+        precondition(hud(metrics: nil) != hud(metrics: ""))
         let gate = ProjectionSessionGate()
         guard let first = gate.acquire(.carPlay) else { fatalError("first lease denied") }
         precondition(gate.acquire(.nativeDashboard) == nil)
