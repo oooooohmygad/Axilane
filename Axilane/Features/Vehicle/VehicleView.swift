@@ -657,29 +657,8 @@ struct VehicleView: View {
         busy: Bool,
         action: @escaping () -> Void
     ) -> some View {
-        Button(action: action) {
-            ZStack {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(Theme.surface)
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 16, style: .continuous)
-                            .strokeBorder(Theme.separator.opacity(0.55), lineWidth: 0.5)
-                    )
-                    .shadow(color: Theme.cardShadow, radius: 10, y: 4)
-                if busy {
-                    ProgressView().tint(tint)
-                } else {
-                    Image(systemName: icon)
-                        .font(.system(size: 22, weight: .medium))
-                        .foregroundStyle(tint)
-                }
-            }
-            .frame(width: 72, height: 72)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
-        .disabled(self.busy != nil)
-        .accessibilityLabel(title)
+        AxilaneVehicleSideActionCard(icon: icon, title: title, tint: tint,
+                                     busy: busy, disabled: self.busy != nil, action: action)
     }
 
     /// 横向大按钮「一键解锁 / 点击关锁」
@@ -687,9 +666,8 @@ struct VehicleView: View {
         let locked = vehicle.isLocked
         let online = vehicle.isOnline
         let loading = busy == "lock"
-        let accent = locked ? BentoTokens.accentFill : BentoAccent.amber.fill
 
-        return Button {
+        return AxilaneVehiclePowerButton(locked: locked, online: online, loading: loading, disabled: busy != nil) {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
             let queued = !online
             run(
@@ -700,56 +678,8 @@ struct VehicleView: View {
             ) {
                 try await model.toggleLock(vehicle)
             }
-        } label: {
-            ZStack {
-                HStack {
-                    ZStack {
-                        Circle()
-                            .fill(BentoTokens.coloredInk.opacity(0.10))
-                            .frame(width: 40, height: 40)
-                        if loading {
-                            ProgressView()
-                                .progressViewStyle(.circular)
-                                .tint(BentoTokens.coloredInk)
-                                .scaleEffect(0.85)
-                        } else {
-                            Image(systemName: locked ? "lock.fill" : "lock.open.fill")
-                                .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(BentoTokens.coloredInk)
-                                .contentTransition(.symbolEffect(.replace))
-                        }
-                    }
-                    Spacer(minLength: 0)
-                }
 
-                VStack(spacing: 2) {
-                    Text(loading ? "请求中…" : (locked ? "开机" : "关机"))
-                        .font(.system(size: 16, weight: .heavy))
-                        .foregroundStyle(BentoTokens.coloredInk)
-                        .lineLimit(1)
-                    Text(online ? (locked ? "车辆已关机" : "车辆已开机") : "离线 · 指令将排队")
-                        .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(BentoTokens.coloredInk.opacity(0.82))
-                        .multilineTextAlignment(.center)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .frame(maxWidth: .infinity)
-            }
-            .padding(.horizontal, 16)
-            .frame(maxWidth: .infinity)
-            .frame(height: 72)
-            .background {
-                RoundedRectangle(cornerRadius: BentoTokens.cardRadius, style: .continuous)
-                    .fill(accent)
-            }
-            .shadow(color: Theme.cardShadow, radius: 12, x: 0, y: 4)
-            .contentShape(Rectangle())
         }
-        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0.03))
-        .disabled(busy != nil)
-        .animation(Motion.spring, value: locked)
-        .animation(Motion.quick, value: online)
-        .accessibilityLabel(locked ? "开机" : "关机")
     }
 
     // MARK: - 状态

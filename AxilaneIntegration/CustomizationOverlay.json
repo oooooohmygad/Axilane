@@ -1,0 +1,154 @@
+{
+  "schema_version": 1,
+  "reference_product_commit": "e0790188689103f71144e119941cb6a86a33a4db",
+  "reference_note": "Reviewed Axilane Main before PR #28, NOT a pristine or verified current Jihe source snapshot. Jihe source sync remains paused.",
+  "local_root": "Axilane/Customizations/",
+  "replacements": [
+    {
+      "base_path": "Axilane/Core/CarPlayMirror/CPVideoTranscoder.swift",
+      "local_path": "Axilane/Customizations/Projection/CPVideoTranscoder.swift",
+      "reviewed_base_blob": "de9dd416e79c0d0bcc1869827082c0264bfdc500",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
+    },
+    {
+      "base_path": "Axilane/Features/Mirror/BMSOverlayCard.swift",
+      "local_path": "Axilane/Customizations/Projection/BMSOverlayCard.swift",
+      "reviewed_base_blob": "92a1edb4ff82919ed70d876fc9c66c3a18d2a1ab",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
+    },
+    {
+      "base_path": "Axilane/Features/Mirror/MirrorView.swift",
+      "local_path": "Axilane/Customizations/Projection/MirrorView.swift",
+      "reviewed_base_blob": "496f34df3f4d912432a52ef5eb3a675251028ece",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
+    },
+    {
+      "base_path": "Axilane/Features/Mirror/MirrorView+Settings.swift",
+      "local_path": "Axilane/Customizations/Projection/MirrorView+Settings.swift",
+      "reviewed_base_blob": "89d3b084753e56d3b5bfbc7d33746e07536aac05",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
+    },
+    {
+      "base_path": "Axilane/Features/Device/BLE/HuangjinProtocol.swift",
+      "local_path": "Axilane/Customizations/Device/HuangjinProtocol.swift",
+      "reviewed_base_blob": "74a344410819bef5b81fc2bbc31adde766553bfb",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
+    }
+  ],
+  "local_owned_roots": [
+    "Axilane/Customizations/",
+    "Axilane/Features/Dashboard/",
+    "Axilane/Core/Design/",
+    "Axilane/Branding/",
+    "AxilaneIntegration/",
+    "Sync/"
+  ],
+  "policy": "Keep originals separately tracked, compile exactly one local implementation, fail closed on base drift; review upstream changes and ports explicitly. Do not claim full project isolation until remaining inherited seams are migrated.",
+  "local_modules": [
+    {
+      "path": "Axilane/Customizations/Projection/ProjectionPerformanceContracts.swift",
+      "owner": "local",
+      "role": "pure projection cache identities and codec queue contracts"
+    },
+    {
+      "path": "Axilane/Customizations/Dashboard/BatteryRelay.swift",
+      "owner": "local",
+      "role": "native instrument host battery relay deduplication"
+    },
+    {
+      "path": "Axilane/Customizations/Projection/ProjectionRenderResources.swift",
+      "owner": "local",
+      "role": "transport-independent Core Image resources and bounded Core Video buffer pools"
+    },
+    {
+      "path": "Axilane/Customizations/Projection/BMSOverlayBurnIn.swift",
+      "owner": "local",
+      "role": "HUD refresh, bitmap identity and host telemetry adapter"
+    },
+    {
+      "path": "Axilane/Customizations/Projection/OverlayPlacementCache.swift",
+      "owner": "local",
+      "role": "transport-independent immutable overlay placement cache"
+    },
+    {
+      "path": "Axilane/Customizations/Device/HuangjinDiscovery.swift",
+      "owner": "local",
+      "role": "independent Golden lithium discovery and GATT compatibility policy"
+    },
+    {
+      "path": "Axilane/Customizations/Device/HuangjinTelemetryAdapter.swift",
+      "owner": "local",
+      "role": "Golden lithium reading to host telemetry mapping"
+    },
+    {
+      "path": "Axilane/Customizations/Device/ControllerDeviceViews.swift",
+      "owner": "local",
+      "role": "controller card, scanner entry and native scanner presentation adapters"
+    },
+    {
+      "path": "Axilane/Customizations/Device/BatteryDeviceViews.swift",
+      "owner": "local",
+      "role": "shared protection board and meter native battery presentation and compatible scan entry"
+    },
+    {
+      "path": "Axilane/Customizations/Device/DeviceSheets.swift",
+      "owner": "local",
+      "role": "device scanner presentation, dismissal handoff and auxiliary sheet lifecycle"
+    },
+    {
+      "path": "Axilane/Customizations/Device/DeviceConnectionLifecycle.swift",
+      "owner": "local",
+      "role": "existing host device polling, reconnect, tab-exit and cache-clear lifecycle coordination"
+    },
+    {
+      "path": "Axilane/Customizations/Device/DeviceIconCatalog.swift",
+      "owner": "local",
+      "role": "shared SF Symbol identities for device list, scanner, controller and battery entries"
+    },
+    {
+      "path": "Axilane/Customizations/Device/DeviceIconViews.swift",
+      "owner": "local",
+      "role": "reviewed device card icon rendering, dashcam artwork and Bento accent selection"
+    },
+    {
+      "path": "Axilane/Customizations/Design/BentoMainTabBar.swift",
+      "owner": "local",
+      "role": "phone-only Liquid Glass tab bar rendering, accessibility and animation fallback"
+    },
+    {
+      "path": "Axilane/Customizations/Design/MainTabIconCatalog.swift",
+      "owner": "local",
+      "role": "stable SF Symbol identities for the four host navigation destinations"
+    },
+    {
+      "path": "Axilane/Customizations/Design/BentoPhoneTheme.swift",
+      "owner": "local",
+      "role": "phone-only Color Bento surfaces, spacing, typography and shadows with preserved host compatibility bridge"
+    },
+    {
+      "path": "Axilane/Customizations/Settings/SettingsCustomEntries.swift",
+      "owner": "local",
+      "role": "owner reward and native instrument diagnostic entry rows and sheet presentation"
+    },
+    {
+      "path": "Axilane/Customizations/Settings/AuthorRewardContent.swift",
+      "owner": "local",
+      "role": "owner-supplied WeChat-only voluntary support UI and missing-resource state"
+    },
+    {
+      "path": "Axilane/Customizations/Vehicle/VehicleActionControls.swift",
+      "owner": "local",
+      "role": "vehicle action control presentation while the host retains all vehicle command execution"
+    },
+    {
+      "path": "Axilane/Customizations/Vehicle/VehicleSettingsSectionHeader.swift",
+      "owner": "local",
+      "role": "vehicle settings group header presentation and semantic icon selection"
+    }
+  ]
+}

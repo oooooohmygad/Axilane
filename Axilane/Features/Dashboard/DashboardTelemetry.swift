@@ -51,11 +51,15 @@ enum DashboardBatterySelection {
     static func select(bms: DashboardBatterySample?, meters: [DashboardBatterySample],
                        now: Date = Date(), maxAge: TimeInterval = 8) -> DashboardBatterySample? {
         if let bms, bms.source == .bms, bms.isFresh(at: now, maxAge: maxAge), bms.hasAnyValue { return bms }
-        return meters.filter { $0.source != .bms && $0.isFresh(at: now, maxAge: maxAge) && $0.hasAnyValue }
-            .sorted {
-                if $0.observedAt != $1.observedAt { return $0.observedAt > $1.observedAt }
-                return $0.source.rawValue < $1.source.rawValue
-            }.first
+        var best: DashboardBatterySample?
+        for meter in meters where meter.source != .bms && meter.isFresh(at: now, maxAge: maxAge) && meter.hasAnyValue {
+            if let current = best {
+                if meter.observedAt < current.observedAt { continue }
+                if meter.observedAt == current.observedAt && meter.source.rawValue >= current.source.rawValue { continue }
+            }
+            best = meter
+        }
+        return best
     }
 }
 

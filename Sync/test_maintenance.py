@@ -77,9 +77,12 @@ class ProtectionTests(unittest.TestCase):
         names = (
             "Axilane/Features/Device/Views/DeviceSharedViews.swift",
             "Axilane/Features/Device/BLE/HuangjinProtocol.swift",
+            "Axilane/Customizations/Device/HuangjinProtocol.swift",
             "Axilane/Features/Settings/AuthorRewardSheet.swift",
             "Axilane/Assets.xcassets/AuthorWeChatReward.imageset/AuthorWeChatReward.png",
             "Axilane/Features/Mirror/BMSOverlayCard.swift",
+            "Axilane/Customizations/Projection/CPVideoTranscoder.swift",
+            "Axilane/Customizations/Projection/MirrorView.swift",
             "Axilane/App/MainTabView.swift",
         )
         with tempfile.TemporaryDirectory() as d:

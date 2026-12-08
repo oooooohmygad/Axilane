@@ -311,7 +311,7 @@ enum BMSBrand: String, CaseIterable, Identifiable {
     static func detect(name: String) -> BMSBrand? {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let upper = trimmed.uppercased()
-        if ["03HJ", "HJEB", "黄金锂电"].contains(where: { upper.hasPrefix($0) }) { return .huangjin }
+        if AxilaneHuangjinDiscovery.matchesName(name) { return .huangjin }
         // 彦阳名称别名：yy / yanyang / 彦阳 / yy-bms / yybms
         if upper.hasPrefix("YY")
             || upper.contains("YANYANG")
@@ -367,7 +367,7 @@ enum BMSBrand: String, CaseIterable, Identifiable {
 
     static func detect(name: String, manufacturerData: Data?, serviceUUIDs: [CBUUID]?) -> BMSBrand? {
         if detect(name: name) == .huangjin { return .huangjin }
-        if serviceUUIDs?.contains(where: { $0 == CBUUID(string: "FF04") || $0 == CBUUID(string: "0000FF04-0000-1000-8000-00805F9B34FB") }) == true { return .huangjin }
+        if serviceUUIDs?.contains(where: { AxilaneHuangjinDiscovery.matchesService($0.uuidString) }) == true { return .huangjin }
         if looksLikeJikong(manufacturerData: manufacturerData) { return .jikong }
         if let named = detect(name: name) { return named }
         let hasFFE0 = serviceUUIDs?.contains(where: {

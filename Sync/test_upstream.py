@@ -35,9 +35,12 @@ class SyncTests(unittest.TestCase):
         paths = (
             "Axilane/Features/Device/Views/DeviceSharedViews.swift",
             "Axilane/Features/Device/BLE/HuangjinProtocol.swift",
+            "Axilane/Customizations/Device/HuangjinProtocol.swift",
             "Axilane/Features/Settings/AuthorRewardSheet.swift",
             "Axilane/Assets.xcassets/AuthorWeChatReward.imageset/AuthorWeChatReward.png",
             "Axilane/Features/Mirror/BMSOverlayCard.swift",
+            "Axilane/Customizations/Projection/CPVideoTranscoder.swift",
+            "Axilane/Customizations/Projection/MirrorView.swift",
             "Axilane/Features/Mirror/MirrorView+Settings.swift",
             "Axilane/App/MainTabView.swift",
         )
@@ -51,6 +54,28 @@ class SyncTests(unittest.TestCase):
                 report["files"][0]["previous_path"] = path
                 report["files"][0]["status"] = "renamed"
                 self.assertEqual(candidates(report)[0]["state"], "blocked")
+
+    def test_legacy_namespace_and_renames_for_both_sources(self):
+        cases = (
+            ("JiHeDrive/Features/Mirror/MirrorView.swift", "removed", None),
+            ("Sources/Moved.swift", "renamed", "JiHeDrive/Features/Settings/SettingsView.swift"),
+            ("JiHeDriveWidget/NewWidget.swift", "added", None),
+            ("Axilane/Customizations/Design/BentoMainTabBar.swift", "modified", None),
+            ("Axilane/Customizations/Vehicle/VehicleActionControls.swift", "renamed", "Sources/Old.swift"),
+        )
+        for source in ("jihe", "ninebot"):
+            for path, status, previous in cases:
+                with self.subTest(source=source, path=path):
+                    report = {"source": source, "baseline": "b"*40, "head": "a"*40,
+                              "source_status": "candidate", "files": [
+                                  {"path": path, "status": status, "previous_path": previous},
+                                  {"path": "Sources/Themes/Independent.swift", "status": "added"}]}
+                    items = candidates(report)
+                    protected = next(x for x in items if x["risk"] == "R4")
+                    self.assertEqual(protected["state"], "blocked")
+                    self.assertEqual(protected["files"][0]["path"], path)
+                    self.assertTrue(all(not x["auto_merge"] for x in items))
+                    self.assertIn("review_required", [x["state"] for x in items])
 
     def test_incomplete(self):
         r = check("ninebot", self.request)

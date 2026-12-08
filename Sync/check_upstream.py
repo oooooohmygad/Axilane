@@ -43,8 +43,13 @@ def release_changes(cfg, request):
 def classify(path):
     # Use the reviewed product-path rules as well as upstream risk heuristics.
     # A renamed file is classified at both old and new paths by candidates().
-    if any(path.startswith(rule) if rule.endswith("/") else path == rule
-           for rule in CONFIG["protected_paths"]):
+    # Jihe candidates may still use the original product directory names.
+    # Compare their known namespace aliases as well as the unchanged evidence path.
+    root, sep, tail = path.partition("/")
+    aliases = {"jihedrive": "Axilane", "jihedrivewidget": "AxilaneWidget"}
+    product_path = aliases.get(root.lower(), root) + sep + tail
+    if any(candidate.startswith(rule) if rule.endswith("/") else candidate == rule
+           for candidate in (path, product_path) for rule in CONFIG["protected_paths"]):
         return "protected_or_supply_chain", "R4"
     p = path.lower()
     if any(x in p for x in ("license", "notice", "disclaimer", "entitlement", "identity", "signing", "secret", "private", "credential", ".github/", "project.yml", "info.plist", "package.swift", "sync/", "agents.md", "build", "branding", "release")):

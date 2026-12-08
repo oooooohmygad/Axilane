@@ -27,6 +27,12 @@ targets:
         excludes:
           - "Info.plist"
           - "Axilane.entitlements"
+          # Reviewed Axilane-owned projection replacements; originals stay available for upstream comparison.
+          - "Core/CarPlayMirror/CPVideoTranscoder.swift"
+          - "Features/Mirror/BMSOverlayCard.swift"
+          - "Features/Mirror/MirrorView.swift"
+          - "Features/Mirror/MirrorView+Settings.swift"
+          - "Features/Device/BLE/HuangjinProtocol.swift"
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane

@@ -142,7 +142,8 @@ require("CPAccessoryIdentity.prepareImportDirectory()" in read("Axilane/App/Axil
 require(not (root / "Axilane/Features/Settings/DonateView.swift").exists(), "donation view removed")
 require(not list((root / "Axilane/Assets.xcassets").glob("Donate*QR.imageset")), "donation and partner QR resources removed")
 require("DonateEntryCard" not in read("Axilane/Features/Settings/SettingsView.swift"), "legacy donation entry removed")
-reward = read("Axilane/Features/Settings/AuthorRewardSheet.swift")
+reward = read("Axilane/Customizations/Settings/AuthorRewardContent.swift")
+require('typealias AuthorRewardSheet = AxilaneAuthorRewardContent' in read("Axilane/Features/Settings/AuthorRewardSheet.swift"), "isolated owner reward compatibility name")
 require('UIImage(named: "AuthorWeChatReward")' in reward and '微信赞赏码暂不可用' in reward
         and '支付宝' not in reward and 'Alipay' not in reward, "WeChat-only owner reward with honest missing-image state")
 require('case .authorReward:' in read("Axilane/Features/Settings/SettingsView.swift"), "owner reward entry")
@@ -172,12 +173,49 @@ print("Axilane product identity, bundle groups, update isolation and upstream pr
 
 device_view = read('Axilane/Features/Device/Views/DeviceTabView.swift')
 device_scan = read('Axilane/Features/Device/Views/DeviceSharedViews.swift')
+device_sheets = read('Axilane/Customizations/Device/DeviceSheets.swift')
+device_lifecycle = read('Axilane/Customizations/Device/DeviceConnectionLifecycle.swift')
+device_types = read('Axilane/Features/Device/BLE/DeviceTypes.swift')
+device_icons = read('Axilane/Customizations/Device/DeviceIconCatalog.swift')
+device_icon_views = read('Axilane/Customizations/Device/DeviceIconViews.swift')
+require('AxilaneDeviceIconCatalog.symbol(for: self)' in device_types
+        and 'static let controllerIcon = AxilaneDeviceIconCatalog.controller' in device_types
+        and 'AxilaneDeviceCardIcon(kind: kind)' in device_view
+        and 'private func dashcamGlyph' not in device_view
+        and 'private func bentoDeviceAccent' not in device_view
+        and 'AxilaneDeviceIconCatalog.meterGroup' in device_view
+        and 'AxilaneDeviceIconCatalog.meterGroup' in device_scan
+        and 'headlight.low.beam' in device_icons
+        and 'headlight.daytime' in device_icons
+        and 'private func dashcamGlyph' in device_icon_views,
+        'isolated device icon catalogue and card artwork')
+require('AxilaneDeviceConnectionLifecycle(' in device_view
+        and 'deviceLifecycle.syncListPolling()' in device_view
+        and 'deviceLifecycle.leaveDeviceTab()' in device_view
+        and 'deviceLifecycle.clearAllBleCaches {' in device_view
+        and 'private func pauseStores()' not in device_view
+        and 'forgetNativeDevices()' in device_lifecycle
+        and 'ble.disconnectAndClearAll()' in device_lifecycle
+        and 'dashcamStore.stopLive()' in device_lifecycle,
+        'isolated device connection and polling lifecycle')
+require('.modifier(AxilaneDeviceSheets(' in device_view
+        and 'struct DeviceSheets: ViewModifier' not in device_view
+        and '.sheet(isPresented: $showScan, onDismiss:' in device_sheets
+        and 'DispatchQueue.main.asyncAfter(deadline: .now() + 0.6)' in device_sheets
+        and 'onConnectedKind(device.kind)' in device_sheets
+        and 'onOpenController?()' in device_sheets
+        and 'onOpenCompatibleBattery?()' in device_sheets,
+        'isolated device sheet lifecycle and dismissal handoff')
+controller_views = read('Axilane/Customizations/Device/ControllerDeviceViews.swift')
 require('AxilaneControllerDeviceDetail(session: session, scanOnEntry: route == .controllerScan)' in device_view,
         'controller device destination and scanner route')
 require('onOpenController: controllerScanAction' in device_view and 'path.append(InstrumentDeviceRoute.controller)' in device_view
         and 'ble.stopScan()\n        onOpenController()' in device_scan, 'controller discovery handoff')
 require('filterChip(.controller, title: "控制器"' in device_scan
-        and 'AxilaneControllerScanPanel(session: session' in device_scan
+        and 'AxilaneControllerDiscoveryPanel(onSelected: handoffController)' in device_scan
+        and 'AxilaneControllerScanPanel(session: session' in controller_views
+        and 'AxilaneControllerDeviceCard(onOpenSettings:' in device_view
+        and 'AxilaneControllerScanEntry(visible:' in device_scan
         and 'instrumentRuntime.session?.stopControllerDiscovery()' in device_scan
         and 'scanReady = false\n            ble.stopScan()' in device_scan,
         'unified controller filter and mutually exclusive scanner lifecycle')
@@ -186,6 +224,14 @@ require('requestScan(filter: nil, controllerOnly: true)' in device_view
         and 'if controllerOnly && onOpenController != nil {' in device_scan
         and 'var controllerOnly: Bool = false' in device_scan,
         'disconnected controller enters unified scan directly')
+battery_views = read('Axilane/Customizations/Device/BatteryDeviceViews.swift')
+require('AxilaneBatteryDeviceViews.session(instrumentRuntime.session, forMeter: forMeter)' in device_view
+        and 'AxilaneBatterySettingsLink(forMeter: forMeter' in device_view
+        and 'AxilaneCompatibleBatteryScanEntry(disabled:' in device_scan
+        and 'session.nativeBatteryIsMeter == forMeter' in battery_views
+        and 'session.nativeBatteryReadings(now: now)' in battery_views
+        and 'session.disconnectBattery()' in battery_views,
+        'isolated native battery presentation and shared source settings')
 runtime_adapter = read('AxilaneIntegration/prepare_full_runtime.py')
 require('controller.selectExternalControllerDevice(device)' in runtime_adapter
         and 'scan.snapshot.matchingDevices' in runtime_adapter
@@ -193,9 +239,119 @@ require('controller.selectExternalControllerDevice(device)' in runtime_adapter
         'native controller brand matching and selection')
 mine = read('Axilane/Features/Settings/SettingsView.swift')
 require('modelSection\n                HairLine()\n                #if AXILANE_FULL_RUNTIME\n                diagnosticLogsSection' in mine
-        and 'AxilaneInstrumentDiagnosticLogs(session: session)' in mine, 'diagnostic log migration below seat linkage')
+        and 'AxilaneDiagnosticLogsEntry {' in mine
+        and 'instrumentRuntime.ensureSession()' in mine
+        and 'AxilaneDiagnosticLogsSheet { pageSheet = nil }' in mine,
+        'diagnostic log migration below seat linkage')
+settings_entries = read('Axilane/Customizations/Settings/SettingsCustomEntries.swift')
+require('AxilaneInstrumentDiagnosticLogs(session: session)' in settings_entries
+        and 'Button("关闭") { onClose() }' in settings_entries
+        and 'AxilaneAuthorRewardEntry { pageSheet = .authorReward }' in mine
+        and 'Text("自愿支持 · 微信赞赏")' in settings_entries
+        and mine.count('.sheet(item: $pageSheet)') == 1
+        and 'disclaimerSection\n                HairLine()\n                authorRewardSection' in mine,
+        'isolated settings entries, single sheet router and reviewed row order')
+vehicle_view = read('Axilane/Features/Vehicle/VehicleView.swift')
+vehicle_settings = read('Axilane/Features/Vehicle/VehicleSettingsView.swift')
+vehicle_controls = read('Axilane/Customizations/Vehicle/VehicleActionControls.swift')
+vehicle_section_header = read('Axilane/Customizations/Vehicle/VehicleSettingsSectionHeader.swift')
+require('AxilaneVehicleSideActionCard(' in vehicle_view
+        and 'AxilaneVehiclePowerButton(' in vehicle_view
+        and 'try await model.toggleLock(vehicle)' in vehicle_view
+        and 'try await model.findVehicle(vehicle)' in vehicle_view
+        and 'try await model.loudFindVehicle(vehicle)' in vehicle_view
+        and 'if vehicle.isCarMaster {' in vehicle_view
+        and 'disabled: busy != nil' in vehicle_view
+        and vehicle_controls.count('.disabled(disabled)') == 2
+        and 'model.toggleLock' not in vehicle_controls and 'model.findVehicle' not in vehicle_controls
+        and 'AxilaneVehicleSettingsSectionHeader(title: title)' in vehicle_settings
+        and 'private func sectionIcon' not in vehicle_settings
+        and 'private func sectionIcon' in vehicle_section_header,
+        'vehicle presentation isolated without moving vehicle commands or permission checks')
 require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
+main_tab = read('Axilane/App/MainTabView.swift')
+tab_bar = read('Axilane/Customizations/Design/BentoMainTabBar.swift')
+tab_icons = read('Axilane/Customizations/Design/MainTabIconCatalog.swift')
+phone_theme = read('Axilane/Customizations/Design/BentoPhoneTheme.swift')
+theme_bridge = read('Axilane/Core/Theme.swift')
+require('BentoMainTabBar(tab: tab) { tab = $0 }' in main_tab
+        and 'struct BentoMainTabBar: View' not in main_tab
+        and 'AxilaneMainTabIconCatalog.normal(for: self)' in main_tab
+        and 'AxilaneMainTabIconCatalog.selected(for: self)' in main_tab
+        and 'enum AxilaneMainTabIconCatalog' in tab_icons
+        and 'if !(detailActive && tab == .device)' in main_tab
+        and '.glassEffect(' in tab_bar and 'if #available(iOS 26.0, *)' in tab_bar
+        and '#if compiler(>=6.2)' in tab_bar and 'private var legacyLens' in tab_bar
+        and 'accessibilityReduceMotion' in tab_bar and 'accessibilityReduceTransparency' in tab_bar,
+        'isolated phone navigation chrome with compatible accessibility and native glass fallback')
+require(all('static let ' + name + ' = BentoPhoneTheme.' + name in theme_bridge
+            for name in ["groupedBackground","surface","surfaceAlt","elevated","canvasTop","label","secondary","ink","page","cardRadius","buttonRadius","tap","cardShadow","softShadow","largeTitle","title2","headline","callout","footnote","caption","captionStrong"])
+        and 'enum BentoPhoneTheme' in phone_theme
+        and 'static let brand = Color(uiColor: .systemBlue)' in theme_bridge,
+        'isolated phone theme values and host semantic color bridge')
 require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
-require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Features/Mirror/BMSOverlayCard.swift')
+require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Customizations/Projection/BMSOverlayBurnIn.swift')
         and 'controller: projectionController(now: now)' in read('Axilane/Features/Dashboard/DashboardTelemetryAdapter.swift'),
         'CarPlay reads shared controller and battery snapshot')
+
+# Overlay refresh must not keep a timer running when disabled, or resurrect an old HUD.
+overlay = read("Axilane/Customizations/Projection/BMSOverlayBurnIn.swift")
+mirror = read("Axilane/Customizations/Projection/MirrorView.swift")
+require("refreshTimer?.invalidate()" in overlay and "refreshTimer = nil" in overlay
+        and "guard BMSOverlayConfig.enabled else {\n            stopAutoRefresh()" in overlay
+        and "BMSOverlayConfig.enabled = value\n                overlaySource.synchronizeEnabled()" in mirror,
+        "CarPlay overlay enable/disable timer lifecycle")
+
+# The shared CI context and immutable two-canvas placement cache avoid per-frame setup.
+transcoder = read("Axilane/Customizations/Projection/CPVideoTranscoder.swift")
+render_resources = read("Axilane/Customizations/Projection/ProjectionRenderResources.swift")
+require("static let compositor = CIContext(" in render_resources
+        and "AxilaneProjectionRenderResources.compositor" in transcoder
+        and "private lazy var compositor" not in transcoder
+        and transcoder.count("colorSpace: AxilaneProjectionRenderResources.colorSpace") == 2
+        and "placements.count == 2" in read("Axilane/Customizations/Projection/OverlayPlacementCache.swift")
+        and "AxilaneOverlayPlacementCache" in overlay
+        and "placedOverlay(canvasWidth: canvasWidth, canvasHeight: canvasHeight).composited(over: base)" in overlay,
+        "bounded immutable CarPlay overlay placement cache")
+
+# A late codec callback may not complete a later submission; wait without polling.
+require("private let encodeLock = NSCondition()" in transcoder
+        and "encodeSubmissionLock.try()" in transcoder
+        and "encodeLock.wait(until: deadline)" in transcoder
+        and "sourceFrameRefcon: UnsafeMutableRawPointer(bitPattern: ticket)" in transcoder
+        and "guard encodeTickets.accepts(ticket), encodedResult == nil else" in transcoder
+        and transcoder.count("encodeTickets.cancel()") == 4
+        and "Thread.sleep(forTimeInterval: 0.005)" not in transcoder,
+        "CarPlay encoder callback identity and wakeup")
+
+# Queue admission and reset ordering are guarded; old callbacks cannot publish into new sessions.
+require("DashboardDecodeBacklog(limit: 45)" in transcoder
+        and "self.decodeBacklog.finish()" in transcoder
+        and "self.isDecodeGenerationCurrent(generation)" in transcoder
+        and "decodeBacklog.reset()" in transcoder
+        and "guard decodeBacklog.accepts(generation)" in transcoder
+        and "backlogCount = 0" not in transcoder,
+        "bounded CarPlay decode backlog and generation isolation")
+
+# Retirement must follow the actual encoder-use critical section, not a guessed timer.
+# Pixel buffer reuse must be owned by Core Video and bounded separately per consumer.
+require("encoderRetirementQueue.async { [self] in" in transcoder
+        and "encodeSubmissionLock.lock()" in transcoder
+        and "defer { encodeSubmissionLock.unlock() }" in transcoder
+        and "asyncAfter(deadline: .now() + 0.5)" not in transcoder
+        and "CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(" in render_resources
+        and "kCVPixelBufferPoolAllocationThresholdKey: 4" in render_resources
+        and "private let scaledPool = AxilaneRenderBufferPool()" in transcoder
+        and "private let overlayPool = AxilaneRenderBufferPool()" in transcoder
+        and "CPError" not in render_resources
+        and "scaledSlots" not in transcoder
+        and "scaled = try fittedBuffer(image, width: targetWidth, height: targetHeight" in transcoder,
+        "CarPlay encoder retirement and bounded render buffer ownership")
+
+# Validate source ownership, base drift and the exact active XcodeGen replacement set.
+from customization_overlay import validate_overlay
+try:
+    validate_overlay(root, json.loads(read("AxilaneIntegration/CustomizationOverlay.json")), cfg, project)
+except ValueError as exc:
+    require(False, str(exc))
+print("Axilane physical customization boundaries verified.")

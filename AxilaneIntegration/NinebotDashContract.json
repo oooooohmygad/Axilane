@@ -86,6 +86,7 @@
     }
   },
   "local": {
+    "customization_isolation": "AxilaneIntegration/CustomizationOverlay.json; separate local projection implementations; keep Ninebot generated adapter and upstream source pins; drift requires reviewed port",
     "telemetry": "conditional foreground GPS and real battery snapshot adapter; GPS max age 3s, battery 8s; no valid GPS means no live frame; power/IMU/trip not integrated",
     "projection_lease": "CarPlay local cleanup gate; optional single-use native transport adapter acquires same lease and releases after local queue/worker drain; no UI start yet",
     "native_theme": "conditional shared theme store and live GPS/battery preview; default app unlinked; three renderable themes",

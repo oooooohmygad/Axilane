@@ -47,3 +47,22 @@ The independent-history branch descends from the original target main and import
 - User-visible names LED大灯 / 日行灯; native automotive low-beam / daytime symbols, memorychip controller and four-square device tab. Preserve Color Bento and all unrelated layouts. Keep protocol and persistence identifiers.
 - Author reward is voluntary, WeChat only, using the exact owner image; no substitute QR or Alipay. Do not claim asset acceptance before it is actually present.
 - Ninebot upstream updates remain review-only; local custom paths listed in Sync/upstreams.json are protected from upstream replacement. Keep jihe pause and existing owner-managed MFi rules unchanged. Performance optimization requires real device measurements; do not claim temperature improvement from source changes alone.
+
+## Physical customization isolation (owner requirement)
+- All new projection optimizations live under Axilane/Customizations/Projection, with existing local dashboard telemetry boundaries in Axilane/Features/Dashboard. Never put optimization implementations back into the four excluded inherited source paths.
+- AxilaneIntegration/CustomizationOverlay.json records exact reviewed base blobs and local build replacements. Keep one compiled implementation; if an upstream update changes an excluded source, stop and review/port the relevant changes before advancing the lock. Do not discard upstream fixes merely because a local replacement exists.
+- This first migration separates PR #28's four inherited-file modifications. The preserved base is the previous Axilane Main, not a verified clean Jihe checkout. Full separation of older customizations is an outstanding migration. Ninebot remains pinned with generated adapters. Jihe source remains paused pending authorized access. Neither upstream may write local-owned paths.
+
+- Keep new optimization algorithms in registered local-only source files (Projection/ProjectionPerformanceContracts.swift, Dashboard/BatteryRelay.swift). The portable suite and source ownership gate must exercise them. Every new Swift file under the customization root must be registered; no duplicate or unmapped XcodeGen replacement. Do not claim complete historic separation while the clean Jihe baseline is unavailable.
+
+- ProjectionRenderResources.swift owns the reusable GPU context, color space, background and bounded Core Video pools without depending on the upstream codec error type. Both full-runtime and native-preview generators must validate customization ownership and base drift before modifying disposable upstream checkout or generating a project.
+
+- Keep the HUD view, refresh lifecycle, and immutable placement/cache implementation separate. `OverlayPlacementCache.swift` depends on the local pure geometry contract, not the upstream configuration or transport types. Preserve positioning semantics with portable regression tests.
+
+- Golden lithium captured-frame decoder is now compiled from the local Device customization path; the pre-isolation file is retained for comparison only. Preserve the original protocol bytes and run the captured DD03/DD04 tests against the active local implementation. Do not change request scope or device ownership as part of a path migration.
+
+- Keep Golden lithium discovery and host telemetry conversion in the registered Device customization files. BMSBrand, DeviceBLEManager and BMSStore are existing host seams; preserve their dispatch and ownership logic and use the local adapters for the extracted policy. Do not infer battery direction from current sign.
+
+- Controller presentation belongs in `Axilane/Customizations/Device/ControllerDeviceViews.swift`. Host device pages supply route callbacks and own mutually exclusive scan handoff; the original native session retains brand matching, protocol selection, connection/disconnection and calibration. Do not create a second BLE client or change the status card appearance in a structural extraction.
+
+- Shared native battery presentation and compatible protocol scan entry belong in `Axilane/Customizations/Device/BatteryDeviceViews.swift`. The host keeps route callbacks, scan handoff and device polling; do not alter protection-board/meter ownership, data freshness or underlying protocols during extraction.

@@ -15,6 +15,10 @@ enum DashboardTelemetryAdapter {
             bms = .validated(source: .bms, observedAt: time, soc: Double(value.soc),
                              voltage: value.totalVoltage, current: value.current, power: Double(value.power), flow: bmsFlow(value))
         }
+        // A fresh valid BMS is authoritative. Do not read unrelated meter stores.
+        if let bms, bms.isFresh(at: now, maxAge: projectionMaxAge), bms.hasAnyValue {
+            return bms
+        }
         var meters: [DashboardBatterySample] = []
         func append(_ connected: Bool, _ value: MeterSnapshot?, _ source: DashboardBatterySample.Source,
                     flow: DashboardBatterySample.Flow = .unknown) {
@@ -22,26 +26,32 @@ enum DashboardTelemetryAdapter {
             meters.append(.validated(source: source, observedAt: value.updatedAt, soc: value.soc,
                                      voltage: value.totalVoltage, current: value.current, power: value.power, flow: flow))
         }
-        let blue = BlueBabeMeterStore.shared.snapshot
-        let blueFlow: DashboardBatterySample.Flow
-        switch blue?.statusText {
-        case "充电": blueFlow = .charging
-        case "放电": blueFlow = .discharging
-        case "空载": blueFlow = .idle
-        default: blueFlow = .unknown
+        if ble.isConnected(.meterBlueBabe) {
+            let blue = BlueBabeMeterStore.shared.snapshot
+            let blueFlow: DashboardBatterySample.Flow
+            switch blue?.statusText {
+            case "充电": blueFlow = .charging
+            case "放电": blueFlow = .discharging
+            case "空载": blueFlow = .idle
+            default: blueFlow = .unknown
+            }
+            append(true, blue, .blueBabe, flow: blueFlow)
         }
-        append(ble.isConnected(.meterBlueBabe), blue, .blueBabe, flow: blueFlow)
-        let zx = ZxMeterStore.shared.meterSnapshot
-        let zxFlow: DashboardBatterySample.Flow
-        if let raw = ZxMeterStore.shared.snapshot, raw.commOnline,
-           raw.chargeCurrent.isFinite, raw.dischargeCurrent.isFinite {
-            if raw.isCharging && raw.chargeCurrent > 0.1 && raw.dischargeCurrent <= 0.1 { zxFlow = .charging }
-            else if !raw.isCharging && raw.dischargeCurrent > 0.1 && raw.chargeCurrent <= 0.1 { zxFlow = .discharging }
-            else if !raw.isCharging && raw.chargeCurrent <= 0.1 && raw.dischargeCurrent <= 0.1 { zxFlow = .idle }
-            else { zxFlow = .unknown }
-        } else { zxFlow = .unknown }
-        append(ble.isConnected(.meterZX), zx, .zx, flow: zxFlow)
-        append(ble.isConnected(.meterDL), DLMeterStore.shared.snapshot, .dl)
+        if ble.isConnected(.meterZX) {
+            let zx = ZxMeterStore.shared.meterSnapshot
+            let zxFlow: DashboardBatterySample.Flow
+            if let raw = ZxMeterStore.shared.snapshot, raw.commOnline,
+               raw.chargeCurrent.isFinite, raw.dischargeCurrent.isFinite {
+                if raw.isCharging && raw.chargeCurrent > 0.1 && raw.dischargeCurrent <= 0.1 { zxFlow = .charging }
+                else if !raw.isCharging && raw.dischargeCurrent > 0.1 && raw.chargeCurrent <= 0.1 { zxFlow = .discharging }
+                else if !raw.isCharging && raw.chargeCurrent <= 0.1 && raw.dischargeCurrent <= 0.1 { zxFlow = .idle }
+                else { zxFlow = .unknown }
+            } else { zxFlow = .unknown }
+            append(true, zx, .zx, flow: zxFlow)
+        }
+        if ble.isConnected(.meterDL) {
+            append(true, DLMeterStore.shared.snapshot, .dl)
+        }
         return DashboardBatterySelection.select(bms: bms, meters: meters, now: now, maxAge: projectionMaxAge)
     }
 

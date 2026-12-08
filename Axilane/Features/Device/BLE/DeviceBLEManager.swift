@@ -925,8 +925,8 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         return LampTransport.detect(name: session.device.name)
     }
 
-    private static let huangjinAuxService = CBUUID(string: "00400001-B5A3-F393-E0A9-E50E24DCCA9E")
-    private static let huangjinAuxNotify = CBUUID(string: "00400003-B5A3-F393-E0A9-E50E24DCCA9E")
+    private static let huangjinAuxService = CBUUID(string: AxilaneHuangjinDiscovery.auxiliaryService)
+    private static let huangjinAuxNotify = CBUUID(string: AxilaneHuangjinDiscovery.auxiliaryNotify)
 
     /// Port the successful Axilane-OLD FF04 handshake, not an unverified FF00 fallback.
     private func huangjinCharacteristic(_ session: Session, id: String) -> CBCharacteristic? {
@@ -1004,8 +1004,7 @@ final class DeviceBLEManager: NSObject, ObservableObject {
             return
         }
         guard characteristic === session.activeNotify, session.huangjinProbe == nil else { return }
-        let att = error as NSError?
-        let compatible = att?.domain == "CBATTErrorDomain" && att?.code == 10
+        let compatible = AxilaneHuangjinDiscovery.isCompatibleNotifyError(error)
         guard (error == nil && characteristic.isNotifying) || compatible,
               let writer = activeWriteCharacteristic(session),
               session.peripheral.canSendWriteWithoutResponse else {

@@ -8,10 +8,13 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 sources=(
   Axilane/Features/Dashboard/DashboardTelemetry.swift
+  Axilane/Customizations/Projection/ProjectionPerformanceContracts.swift
+  Axilane/Customizations/Dashboard/BatteryRelay.swift
   Axilane/Features/Dashboard/ProjectionSessionGate.swift
   Axilane/Features/Dashboard/InstrumentPeripheralOwnership.swift
   AxilaneIntegration/Tests/DashboardContractsTests.swift
 )
+python3 AxilaneIntegration/test_customization_overlay.py
 swiftc --version
 for source in "${sources[@]}"; do
   printf '%s %s\n' "$(git hash-object "$source")" "$source"
@@ -20,5 +23,13 @@ swiftc -swift-version 5 "${sources[@]}" -o "$WORK/contracts"
 "$WORK/contracts"
 
 # Golden lithium captured-frame regression; no CoreBluetooth or hardware required.
-swiftc -swift-version 5 Axilane/Features/Device/BLE/HuangjinProtocol.swift AxilaneIntegration/Tests/HuangjinProtocolTests.swift -o "$WORK/huangjin"
+swiftc -swift-version 5 Axilane/Customizations/Device/HuangjinProtocol.swift Axilane/Customizations/Device/HuangjinDiscovery.swift AxilaneIntegration/Tests/HuangjinProtocolTests.swift -o "$WORK/huangjin"
 "$WORK/huangjin"
+
+# Exercise the actual host device coordinator against deterministic store/transport stand-ins.
+swiftc -swift-version 5 Axilane/Customizations/Device/DeviceIconCatalog.swift Axilane/Customizations/Device/DeviceConnectionLifecycle.swift AxilaneIntegration/Tests/DeviceConnectionLifecycleTests.swift -o "$WORK/device_lifecycle"
+"$WORK/device_lifecycle"
+
+# Phone navigation symbol identities remain stable across design refactors.
+swiftc -swift-version 5 Axilane/Customizations/Design/MainTabIconCatalog.swift AxilaneIntegration/Tests/MainTabIconCatalogTests.swift -o "$WORK/tab_icons"
+"$WORK/tab_icons"
