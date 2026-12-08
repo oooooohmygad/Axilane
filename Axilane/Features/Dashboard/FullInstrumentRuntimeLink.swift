@@ -7,10 +7,12 @@ import AxilaneInstrumentRuntime
 final class SharedInstrumentDeviceRuntime: ObservableObject {
     @Published private(set) var session: AxilaneInstrumentSession?
     private let hostBattery = AxilaneHostBatteryFeed()
+    private var batteryRelay = DashboardBatteryRelay()
     static weak var active: SharedInstrumentDeviceRuntime?
 
     func ensureSession() {
         guard session == nil else { return }
+        batteryRelay.reset()
         Self.active = self
         session = AxilaneInstrumentSession(hostBattery: hostBattery, hostProjection: AxilaneProjectionHooks {
             guard let lease = ProjectionSessionGate.shared.acquire(.nativeDashboard) else { return nil }
@@ -31,14 +33,19 @@ final class SharedInstrumentDeviceRuntime: ObservableObject {
         while !Task.isCancelled {
             if session != nil {
                 let now = Date()
-                if let sample = DashboardTelemetryAdapter.battery(now: now) {
-                    hostBattery.update(source: "Axilane · " + sample.source.rawValue,
-                        observedAt: sample.observedAt,
-                        soc: sample.socPercent.map { Int($0.rounded()) },
-                        voltage: sample.voltageV,
-                        dischargeWatts: sample.normalizedPackPower(at: now), now: now)
-                } else {
-                    hostBattery.clear()
+                let sample = DashboardTelemetryAdapter.battery(now: now)
+                // Preserve the 250ms freshness check, but do not replace identical
+                // readings or extend their original monotonic observation time.
+                if batteryRelay.shouldRelay(sample) {
+                    if let sample {
+                        hostBattery.update(source: "Axilane · " + sample.source.rawValue,
+                            observedAt: sample.observedAt,
+                            soc: sample.socPercent.map { Int($0.rounded()) },
+                            voltage: sample.voltageV,
+                            dischargeWatts: sample.normalizedPackPower(at: now), now: now)
+                    } else {
+                        hostBattery.clear()
+                    }
                 }
             }
             try? await Task.sleep(nanoseconds: 250_000_000)
@@ -49,6 +56,7 @@ final class SharedInstrumentDeviceRuntime: ObservableObject {
         session?.shutdown()
         session = nil
         hostBattery.clear()
+        batteryRelay.reset()
         if Self.active === self { Self.active = nil }
     }
 }
