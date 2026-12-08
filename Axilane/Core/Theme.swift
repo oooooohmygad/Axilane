@@ -5,20 +5,16 @@ import UIKit
 enum Theme {
     // MARK: - Axilane Color Bento phone surfaces
     // Keep semantic warning/control colors and original vehicle/theme artwork unchanged.
-    static let groupedBackground = BentoTokens.canvas
-    static let surface = BentoTokens.surface
-    static let surfaceAlt = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor.white.withAlphaComponent(0.08)
-            : UIColor.black.withAlphaComponent(0.05)
-    })
-    static let elevated = BentoTokens.elevated
-    static let canvasTop = BentoTokens.canvas
+    static let groupedBackground = BentoPhoneTheme.groupedBackground
+    static let surface = BentoPhoneTheme.surface
+    static let surfaceAlt = BentoPhoneTheme.surfaceAlt
+    static let elevated = BentoPhoneTheme.elevated
+    static let canvasTop = BentoPhoneTheme.canvasTop
 
-    static let label = BentoTokens.text
-    static let secondary = BentoTokens.secondary
+    static let label = BentoPhoneTheme.label
+    static let secondary = BentoPhoneTheme.secondary
     static let tertiary = Color(uiColor: .tertiaryLabel)
-    static let ink = BentoTokens.text
+    static let ink = BentoPhoneTheme.ink
 
     // MARK: - 分隔
 
@@ -52,30 +48,26 @@ enum Theme {
 
     // MARK: - 布局（8pt 网格，4pt 细分）
 
-    static let page: CGFloat = 16
-    static let cardRadius: CGFloat = BentoTokens.cardRadius
-    static let buttonRadius: CGFloat = 10
-    static let tap: CGFloat = 44
+    static let page = BentoPhoneTheme.page
+    static let cardRadius = BentoPhoneTheme.cardRadius
+    static let buttonRadius = BentoPhoneTheme.buttonRadius
+    static let tap = BentoPhoneTheme.tap
 
     // MARK: - 阴影（深色略加强，浅色保持极淡）
 
-    static let cardShadow = Color.clear
+    static let cardShadow = BentoPhoneTheme.cardShadow
 
-    static let softShadow = Color(uiColor: UIColor { traits in
-        traits.userInterfaceStyle == .dark
-            ? UIColor.black.withAlphaComponent(0.55)
-            : UIColor.black.withAlphaComponent(0.10)
-    })
+    static let softShadow = BentoPhoneTheme.softShadow
 
     // MARK: - 字号（Dynamic Type 默认值）
 
-    static let largeTitle = Font.system(size: 34, weight: .regular)
-    static let title2 = Font.system(size: 22, weight: .semibold)
-    static let headline = Font.system(size: 17, weight: .semibold)
-    static let callout = Font.system(size: 16, weight: .regular)
-    static let footnote = Font.system(size: 13, weight: .regular)
-    static let caption = Font.system(size: 12, weight: .regular)
-    static let captionStrong = Font.system(size: 12, weight: .semibold)
+    static let largeTitle = BentoPhoneTheme.largeTitle
+    static let title2 = BentoPhoneTheme.title2
+    static let headline = BentoPhoneTheme.headline
+    static let callout = BentoPhoneTheme.callout
+    static let footnote = BentoPhoneTheme.footnote
+    static let caption = BentoPhoneTheme.caption
+    static let captionStrong = BentoPhoneTheme.captionStrong
 }
 
 /// 状态栏高度：GeometryReader 在 ignoresSafeArea 后 insets.top 经常是 0

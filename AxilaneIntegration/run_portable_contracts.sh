@@ -29,3 +29,7 @@ swiftc -swift-version 5 Axilane/Customizations/Device/HuangjinProtocol.swift Axi
 # Exercise the actual host device coordinator against deterministic store/transport stand-ins.
 swiftc -swift-version 5 Axilane/Customizations/Device/DeviceIconCatalog.swift Axilane/Customizations/Device/DeviceConnectionLifecycle.swift AxilaneIntegration/Tests/DeviceConnectionLifecycleTests.swift -o "$WORK/device_lifecycle"
 "$WORK/device_lifecycle"
+
+# Phone navigation symbol identities remain stable across design refactors.
+swiftc -swift-version 5 Axilane/Customizations/Design/MainTabIconCatalog.swift AxilaneIntegration/Tests/MainTabIconCatalogTests.swift -o "$WORK/tab_icons"
+"$WORK/tab_icons"

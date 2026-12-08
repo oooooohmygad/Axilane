@@ -114,6 +114,21 @@
       "path": "Axilane/Customizations/Device/DeviceIconViews.swift",
       "owner": "local",
       "role": "reviewed device card icon rendering, dashcam artwork and Bento accent selection"
+    },
+    {
+      "path": "Axilane/Customizations/Design/BentoMainTabBar.swift",
+      "owner": "local",
+      "role": "phone-only Liquid Glass tab bar rendering, accessibility and animation fallback"
+    },
+    {
+      "path": "Axilane/Customizations/Design/MainTabIconCatalog.swift",
+      "owner": "local",
+      "role": "stable SF Symbol identities for the four host navigation destinations"
+    },
+    {
+      "path": "Axilane/Customizations/Design/BentoPhoneTheme.swift",
+      "owner": "local",
+      "role": "phone-only Color Bento surfaces, spacing, typography and shadows with preserved host compatibility bridge"
     }
   ]
 }

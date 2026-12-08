@@ -240,6 +240,26 @@ mine = read('Axilane/Features/Settings/SettingsView.swift')
 require('modelSection\n                HairLine()\n                #if AXILANE_FULL_RUNTIME\n                diagnosticLogsSection' in mine
         and 'AxilaneInstrumentDiagnosticLogs(session: session)' in mine, 'diagnostic log migration below seat linkage')
 require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
+main_tab = read('Axilane/App/MainTabView.swift')
+tab_bar = read('Axilane/Customizations/Design/BentoMainTabBar.swift')
+tab_icons = read('Axilane/Customizations/Design/MainTabIconCatalog.swift')
+phone_theme = read('Axilane/Customizations/Design/BentoPhoneTheme.swift')
+theme_bridge = read('Axilane/Core/Theme.swift')
+require('BentoMainTabBar(tab: tab) { tab = $0 }' in main_tab
+        and 'struct BentoMainTabBar: View' not in main_tab
+        and 'AxilaneMainTabIconCatalog.normal(for: self)' in main_tab
+        and 'AxilaneMainTabIconCatalog.selected(for: self)' in main_tab
+        and 'enum AxilaneMainTabIconCatalog' in tab_icons
+        and 'if !(detailActive && tab == .device)' in main_tab
+        and '.glassEffect(' in tab_bar and 'if #available(iOS 26.0, *)' in tab_bar
+        and '#if compiler(>=6.2)' in tab_bar and 'private var legacyLens' in tab_bar
+        and 'accessibilityReduceMotion' in tab_bar and 'accessibilityReduceTransparency' in tab_bar,
+        'isolated phone navigation chrome with compatible accessibility and native glass fallback')
+require(all('static let ' + name + ' = BentoPhoneTheme.' + name in theme_bridge
+            for name in ["groupedBackground","surface","surfaceAlt","elevated","canvasTop","label","secondary","ink","page","cardRadius","buttonRadius","tap","cardShadow","softShadow","largeTitle","title2","headline","callout","footnote","caption","captionStrong"])
+        and 'enum BentoPhoneTheme' in phone_theme
+        and 'static let brand = Color(uiColor: .systemBlue)' in theme_bridge,
+        'isolated phone theme values and host semantic color bridge')
 require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
 require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Customizations/Projection/BMSOverlayBurnIn.swift')
         and 'controller: projectionController(now: now)' in read('Axilane/Features/Dashboard/DashboardTelemetryAdapter.swift'),
