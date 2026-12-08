@@ -196,20 +196,20 @@ require('modelSection\n                HairLine()\n                #if AXILANE_F
         and 'AxilaneInstrumentDiagnosticLogs(session: session)' in mine, 'diagnostic log migration below seat linkage')
 require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
 require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
-require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Features/Mirror/BMSOverlayCard.swift')
+require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Customizations/Projection/BMSOverlayCard.swift')
         and 'controller: projectionController(now: now)' in read('Axilane/Features/Dashboard/DashboardTelemetryAdapter.swift'),
         'CarPlay reads shared controller and battery snapshot')
 
 # Overlay refresh must not keep a timer running when disabled, or resurrect an old HUD.
-overlay = read("Axilane/Features/Mirror/BMSOverlayCard.swift")
-mirror = read("Axilane/Features/Mirror/MirrorView.swift")
+overlay = read("Axilane/Customizations/Projection/BMSOverlayCard.swift")
+mirror = read("Axilane/Customizations/Projection/MirrorView.swift")
 require("refreshTimer?.invalidate()" in overlay and "refreshTimer = nil" in overlay
         and "guard BMSOverlayConfig.enabled else {\n            stopAutoRefresh()" in overlay
         and "BMSOverlayConfig.enabled = value\n                overlaySource.synchronizeEnabled()" in mirror,
         "CarPlay overlay enable/disable timer lifecycle")
 
 # The shared CI context and immutable two-canvas placement cache avoid per-frame setup.
-transcoder = read("Axilane/Core/CarPlayMirror/CPVideoTranscoder.swift")
+transcoder = read("Axilane/Customizations/Projection/CPVideoTranscoder.swift")
 require("private static let sharedCompositor = CIContext(" in transcoder
         and "private lazy var compositor" not in transcoder
         and transcoder.count("colorSpace: Self.renderColorSpace") == 2
@@ -249,3 +249,20 @@ require("encoderRetirementQueue.async { [self] in" in transcoder
         and "scaledSlots" not in transcoder
         and "scaled = try fittedBuffer(image, width: targetWidth, height: targetHeight" in transcoder,
         "CarPlay encoder retirement and bounded render buffer ownership")
+
+# Build exactly the reviewed local projection replacements; keep original base files
+# separately tracked. A changed base requires a deliberate compatibility review.
+import hashlib
+overlay_manifest = json.loads(read("AxilaneIntegration/CustomizationOverlay.json"))
+require(overlay_manifest["local_root"] in cfg["protected_paths"], "protected customization root")
+require(cfg["customization_isolation"]["manifest"] == "AxilaneIntegration/CustomizationOverlay.json", "customization manifest binding")
+require(len(overlay_manifest["replacements"]) == 4, "reviewed projection replacement set")
+for mapping in overlay_manifest["replacements"]:
+    original, replacement = mapping["base_path"], mapping["local_path"]
+    require(original.startswith("Axilane/") and replacement.startswith(overlay_manifest["local_root"]), "disjoint source ownership")
+    require(original != replacement and (root / replacement).is_file(), "local replacement present")
+    relative = original.removeprefix("Axilane/")
+    require(project.count('          - "' + relative + '"') == 1, "exclude original from XcodeGen: " + original)
+    data = (root / original).read_bytes()
+    blob = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
+    require(blob == mapping["reviewed_base_blob"], "base drift; review and port upstream changes before updating lock: " + original)

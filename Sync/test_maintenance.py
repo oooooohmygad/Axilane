@@ -80,6 +80,8 @@ class ProtectionTests(unittest.TestCase):
             "Axilane/Features/Settings/AuthorRewardSheet.swift",
             "Axilane/Assets.xcassets/AuthorWeChatReward.imageset/AuthorWeChatReward.png",
             "Axilane/Features/Mirror/BMSOverlayCard.swift",
+            "Axilane/Customizations/Projection/CPVideoTranscoder.swift",
+            "Axilane/Customizations/Projection/MirrorView.swift",
             "Axilane/App/MainTabView.swift",
         )
         with tempfile.TemporaryDirectory() as d:

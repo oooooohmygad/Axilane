@@ -56,6 +56,7 @@
     ".github/",
     "Sync/",
     "AxilaneIntegration/",
+    "Axilane/Customizations/",
     "Axilane/Core/Design/",
     "Axilane/App/MainTabView.swift",
     "project.yml",
@@ -320,6 +321,14 @@
         "CarPlay 叠画共享设备电池数据，增加独立控制器车速与功率字段，过期及缺失数据不伪造。"
       ]
     }
+  },
+  "customization_isolation": {
+    "manifest": "AxilaneIntegration/CustomizationOverlay.json",
+    "local_root": "Axilane/Customizations/",
+    "jihe": "reviewed product base and physically separate local build replacements; private source remains paused",
+    "ninebot": "pinned source plus generated adapter, no direct upstream repository edits",
+    "upstream_drift": "block build until mapped base changes are reviewed and ported; do not silently mask upstream functionality",
+    "scope": "projection optimization lane first; older direct customizations require separate migration"
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"
 }

@@ -92,7 +92,7 @@ struct MirrorView: View {
             .onAppear {
                 // 只做本地检查；蓝牙/定位/本地网络权限一律延迟到真正需要时
                 store.recheckIdentity()
-                overlaySource.synchronizeEnabled()
+                refreshBMSOverlayBurnIn()
                 bmsOverlayCustom = BMSOverlayConfig.customPoint != nil
                 startAutoStartWatcherIfNeeded()
             }
@@ -111,11 +111,8 @@ struct MirrorView: View {
             #endif
             // 叠画数据刷新不再挂 onChange：BLE 实时数据高频变化会把主线程
             // 轰炸出卡顿，且切页/锁屏后 onChange 停刷导致仪表数据冻结。
-            // 仅启用叠画时运行定时器；切页/锁屏仍保留原有刷新。
-            .onChange(of: bmsOverlayEnabled) { _, value in
-                BMSOverlayConfig.enabled = value
-                overlaySource.synchronizeEnabled()
-            }
+            // BMSOverlayBurnIn 自带 1s 定时刷新（直读 BMSStore）+ 0.8s 节流。
+            .onChange(of: bmsOverlayEnabled) { _, _ in refreshBMSOverlayBurnIn() }
             .onChange(of: bmsOverlayPosition) { _, _ in refreshBMSOverlayBurnIn() }
             .onChange(of: bmsOverlaySize) { _, _ in refreshBMSOverlayBurnIn() }
             .onChange(of: bmsOverlayFields) { _, _ in refreshBMSOverlayBurnIn() }

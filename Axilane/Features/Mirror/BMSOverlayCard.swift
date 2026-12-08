@@ -57,20 +57,6 @@ struct BMSOverlayCard: View {
     private var barHeight: CGFloat { max(2.5, cardWidth * 0.014) }
     private var showSOC: Bool { fields.contains(.soc) }
 
-    private var statusText: String {
-        connected ? flow : (controllerSample?.hasAnyValue == true ? "控制器在线" : "未连接")
-    }
-
-    /// Same formatted strings and SOC used by body; hidden fields cannot invalidate the bitmap.
-    fileprivate var contentIdentity: DashboardOverlayContentIdentity {
-        DashboardOverlayContentIdentity(connected: connected, status: statusText,
-            accent: connected && realtime != nil ? flow : "secondary",
-            showsSOC: showSOC, soc: connected && showSOC ? soc : nil,
-            metrics: metricsLineVisible ? metricsLine : nil,
-            controller: fields.contains(.controllerSpeed) || fields.contains(.controllerPower) ? controllerLine : nil,
-            footer: footerVisible ? footerLine : nil)
-    }
-
     var body: some View {
         VStack(alignment: .leading, spacing: cardWidth * 0.032) {
             // 顶行：状态灯+标签 ｜ 电量（横排，电量不再独霸竖向空间）
@@ -80,7 +66,7 @@ struct BMSOverlayCard: View {
                         .fill(accent)
                         .frame(width: flowSize * 0.52, height: flowSize * 0.52)
                         .shadow(color: accent.opacity(0.7), radius: flowSize * 0.28)
-                    Text(statusText)
+                    Text(connected ? flow : (controllerSample?.hasAnyValue == true ? "控制器在线" : "未连接"))
                         .font(.system(size: flowSize, weight: .semibold, design: .rounded))
                         .foregroundStyle(connected ? Color.white.opacity(0.88) : Color.white.opacity(0.42))
                         .lineLimit(1)
@@ -223,7 +209,7 @@ struct BMSOverlayCard: View {
 // MARK: - 投屏烧录（JPEG / 极核 / 画中画）
 
 /// 把叠画卡片渲成位图，供转码器合成进输出帧。
-/// 仅在叠画启用时按 0.5s 刷新共享数据，不依赖页面的 SwiftUI onChange——
+/// 自带 1s 定时刷新（直读 BMSStore / 配置），不依赖任何页面的 SwiftUI onChange——
 /// 之前挂在 MirrorView onChange 上，投屏时切页/锁屏就停刷，仪表上的数据随之冻结。
 final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     static let shared = BMSOverlayBurnIn()
@@ -236,14 +222,7 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     @Published private(set) var previewController: DashboardControllerProjectionSample?
     private var previewKey = ""
 
-    private struct RenderKey: Equatable {
-        let content: DashboardOverlayContentIdentity
-        let position: BMSOverlayConfig.Position
-        let size: BMSOverlayConfig.Size
-        let opacity: Double
-        let point: CGPoint?
-    }
-    private var cachedKey: RenderKey?
+    private var cachedKey = ""
     private let lock = NSLock()
     private var lockedSnapshot: Snapshot?
     /// App 是否在后台（MirrorView 随 scenePhase 写入）。
@@ -255,42 +234,13 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         set { bgLock.withLock { bgFlag = newValue } }
     }
 
-    final class Snapshot: @unchecked Sendable {
-        /// Changes with every published bitmap or placement; stable while reused.
-        let revision = UUID()
+    struct Snapshot: @unchecked Sendable {
         let image: CGImage
         let position: BMSOverlayConfig.Position
         let widthRatio: CGFloat
         let marginRatio: CGFloat
         /// 手动拖拽位置（画布比例，卡片中心）；nil 用四角预设
-        let point: CGPoint?
-        private let overlayImage: CIImage
-        private let placementLock = NSLock()
-        private var placements: [(size: CGSize, image: CIImage)] = []
-
-        init(image: CGImage, position: BMSOverlayConfig.Position, widthRatio: CGFloat,
-             marginRatio: CGFloat, point: CGPoint?) {
-            self.image = image
-            self.position = position
-            self.widthRatio = widthRatio
-            self.marginRatio = marginRatio
-            self.point = point
-            self.overlayImage = CIImage(cgImage: image)
-        }
-
-        /// Cache only immutable Core Image graphs, not mutable output pixel buffers.
-        /// Two sizes cover the usual source preview and negotiated instrument canvas.
-        fileprivate func placedOverlay(canvasWidth: CGFloat, canvasHeight: CGFloat) -> CIImage {
-            let size = CGSize(width: canvasWidth, height: canvasHeight)
-            placementLock.lock()
-            defer { placementLock.unlock() }
-            if let existing = placements.first(where: { $0.size == size }) { return existing.image }
-            let placed = BMSOverlayBurnIn.positionOverlay(overlayImage, canvasWidth: canvasWidth,
-                                                         canvasHeight: canvasHeight, snapshot: self)
-            if placements.count == 2 { placements.removeFirst() }
-            placements.append((size, placed))
-            return placed
-        }
+        var point: CGPoint?
     }
 
     /// 烧录渲染基准宽：按这个逻辑宽度出图（scale 2 × 300 = 600px 源），
@@ -298,58 +248,22 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     /// 缩到目标宽后的相对字号与预览层完全一致（所见即所得）。
     private static let renderBaseWidth: CGFloat = 300
 
-    private var refreshTimer: Timer?
-
     init() {
-        // The shared singleton may first be touched from a decoder queue.
-        // Install or remove the timer only on MainActor.
-        Task { @MainActor [weak self] in self?.synchronizeEnabled() }
+        startAutoRefresh()
     }
 
-    /// User preference is the only gate: while enabled, keep refreshing even if
-    /// the page disappears or the device locks, so the external HUD remains live.
-    @MainActor
-    func synchronizeEnabled() {
-        guard BMSOverlayConfig.enabled else {
-            stopAutoRefresh()
-            return
+    /// 主线程 0.5s 一拍：数据源直接读 BMSStore.shared（投屏保活下持续轮询），
+    /// 渲染仍受节流 + key 去重，静止时零开销
+    private func startAutoRefresh() {
+        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+            guard let card = self else { return }
+            Task { @MainActor in card.autoRefresh() }
         }
-        if refreshTimer == nil {
-            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-                guard let card = self else { return }
-                Task { @MainActor in card.autoRefresh() }
-            }
-            // Allow the system to coalesce timer wakeups without lowering the cadence.
-            timer.tolerance = 0.05
-            refreshTimer = timer
-            RunLoop.main.add(timer, forMode: .common)
-        }
-        // Do not render a retained sample on re-enable; read the current source now.
-        autoRefresh()
-    }
-
-    @MainActor
-    private func stopAutoRefresh() {
-        refreshTimer?.invalidate()
-        refreshTimer = nil
-        previewKey = ""
-        if previewRealtime != nil { previewRealtime = nil }
-        if previewBattery != nil { previewBattery = nil }
-        if previewController != nil { previewController = nil }
-        if previewConnected { previewConnected = false }
-        cachedKey = nil
-        lock.lock()
-        lockedSnapshot = nil
-        lock.unlock()
+        RunLoop.main.add(timer, forMode: .common)
     }
 
     @MainActor
     private func autoRefresh() {
-        // A tick already enqueued before disabling must never recreate the HUD.
-        guard BMSOverlayConfig.enabled else {
-            stopAutoRefresh()
-            return
-        }
         let snapshot = DashboardTelemetryAdapter.projectionSnapshot()
         let battery = snapshot.battery
         let controller = snapshot.controller
@@ -396,15 +310,29 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         controllerSample: DashboardControllerProjectionSample? = nil
     ) {
         guard enabled else {
-            cachedKey = nil
+            cachedKey = ""
             lock.lock()
             lockedSnapshot = nil
             lock.unlock()
             return
         }
 
+        let soc = realtime?.soc ?? -1
+        let voltage = Int((realtime?.totalVoltage ?? 0) * 10)
+        let current = Int((realtime?.current ?? 0) * 10)
+        let power = realtime?.power ?? 0
+        let flow = realtime?.flowLabel ?? "-"
         let opacity = BMSOverlayConfig.overlayOpacity
         let point = BMSOverlayConfig.customPoint
+        let key = "\(connected)|\(soc)|\(voltage)|\(current)|\(power)|\(flow)|\(size.rawValue)|\(fields.map(\.rawValue).sorted().joined())|\(position.rawValue)|\(opacity)|\(point.map { "\($0.x),\($0.y)" } ?? "-")"
+        let combinedKey = key + "|" + readingsKey(batterySample, controllerSample) + detailsKey(realtime)
+        lock.lock()
+        let hasCache = lockedSnapshot != nil
+        lock.unlock()
+        // A static overlay can reuse the same bitmap indefinitely. Changed readings,
+        // disconnects and configuration changes still render on the next existing tick.
+        if combinedKey == cachedKey, hasCache { return }
+
         let card = BMSOverlayCard(
             realtime: realtime,
             connected: connected,
@@ -415,21 +343,13 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
             batterySample: batterySample,
             controllerSample: controllerSample
         )
-        let key = RenderKey(content: card.contentIdentity, position: position,
-                            size: size, opacity: opacity, point: point)
-        lock.lock()
-        let hasCache = lockedSnapshot != nil
-        lock.unlock()
-        // Reuse a bitmap until its visible content or placement actually changes.
-        // Raw sample timestamps, hidden fields and sub-display-precision noise are irrelevant.
-        if key == cachedKey, hasCache { return }
+        .frame(width: Self.renderBaseWidth)
+        .environment(\.colorScheme, .dark)
 
-        let renderView = card.frame(width: Self.renderBaseWidth)
-            .environment(\.colorScheme, .dark)
-        let renderer = ImageRenderer(content: renderView)
+        let renderer = ImageRenderer(content: card)
         renderer.scale = 2
         guard let cg = renderer.cgImage else { return }
-        cachedKey = key
+        cachedKey = combinedKey
         let snap = Snapshot(
             image: cg,
             position: position,
@@ -460,13 +380,7 @@ extension BMSOverlayBurnIn {
         snapshot: Snapshot?
     ) -> CIImage {
         guard let snap = snapshot else { return base }
-        return snap.placedOverlay(canvasWidth: canvasWidth, canvasHeight: canvasHeight).composited(over: base)
-    }
-
-    /// Existing positioning math, evaluated once for each cached canvas size.
-    fileprivate nonisolated static func positionOverlay(
-        _ overlay: CIImage, canvasWidth: CGFloat, canvasHeight: CGFloat, snapshot snap: Snapshot
-    ) -> CIImage {
+        let overlay = CIImage(cgImage: snap.image)
         let targetW = canvasWidth * snap.widthRatio
         let scale = targetW / max(overlay.extent.width, 1)
         let targetH = overlay.extent.height * scale
@@ -480,7 +394,7 @@ extension BMSOverlayBurnIn {
             let placed = overlay
                 .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
                 .transformed(by: CGAffineTransform(translationX: cx - halfW, y: cy - halfH))
-            return placed
+            return placed.composited(over: base)
         }
 
         let marginX = canvasWidth * snap.marginRatio
@@ -504,7 +418,7 @@ extension BMSOverlayBurnIn {
         let placed = overlay
             .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             .transformed(by: CGAffineTransform(translationX: x, y: y))
-        return placed
+        return placed.composited(over: base)
     }
 }
 
