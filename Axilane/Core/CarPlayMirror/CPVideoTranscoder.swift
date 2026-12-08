@@ -46,6 +46,8 @@ final class CPVideoTranscoder {
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
+        encodeTickets.cancel()
+        encodeLock.broadcast()
         encodeLock.unlock()
         discardEncoder(stale)
         MirrorLogStore.append("投屏参数：\(Int(fps))fps · \(bitrate / 1_000_000)Mbps · \(CPDisplayConfig.zeehoProfile.title)")
@@ -62,6 +64,8 @@ final class CPVideoTranscoder {
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
+        encodeTickets.cancel()
+        encodeLock.broadcast()
         encodeLock.unlock()
         discardEncoder(stale)
         MirrorLogStore.append("投屏输出尺寸切换为 \(newWidth)×\(newHeight)")
@@ -110,7 +114,11 @@ final class CPVideoTranscoder {
     private var cachedJPEG: (key: DashboardPreviewJPEGIdentity, data: Data)?
 
     // 编码状态
-    private let encodeLock = NSLock()
+    private let encodeLock = NSCondition()
+    // A reconnect can overlap the previous feeder's final call. Only one submission
+    // may own the callback mailbox and the mutable scaled slots at a time.
+    private let encodeSubmissionLock = NSLock()
+    private var encodeTickets = DashboardEncodeTickets()
     private var encoder: VTCompressionSession?
     private var encoderParamSets: [Data]?
     private var encodedResult: Result<Data, Error>?
@@ -175,8 +183,10 @@ final class CPVideoTranscoder {
     // MARK: - 输出：拉帧时同步重编码
 
     /// 编码最新画面；首帧（或强制）带 IDR。返回 Annex-B 访问单元。
-    /// 输出回调异步到达：提交后短轮询取结果（不持锁等待，避免死锁）。
+    /// 输出回调异步到达：通过条件变量等待回调，保留原有约 200ms 的等待上限。
     func encodeLatest(forceKeyframe: Bool) -> Data? {
+        guard encodeSubmissionLock.try() else { return nil }
+        defer { encodeSubmissionLock.unlock() }
         let now = ProcessInfo.processInfo.systemUptime
         guard now - lastCodecFailure >= 0.5 else { return nil }
         bufferLock.lock()
@@ -190,10 +200,12 @@ final class CPVideoTranscoder {
         encodeLock.lock()
         let session: VTCompressionSession
         let force: Bool
+        let ticket: UInt
         do {
             session = try ensureEncoder()
             force = forceKeyframe || encoderParamSets == nil
             encodedResult = nil
+            ticket = encodeTickets.begin()
         } catch {
             encodeLock.unlock()
             invalidateEncoder()
@@ -202,6 +214,14 @@ final class CPVideoTranscoder {
             return nil
         }
         encodeLock.unlock()
+        defer {
+            encodeLock.lock()
+            if encodeTickets.accepts(ticket) {
+                encodeTickets.cancel()
+                encodedResult = nil
+            }
+            encodeLock.unlock()
+        }
 
         let scaled: CVPixelBuffer
         do {
@@ -218,7 +238,8 @@ final class CPVideoTranscoder {
             frameProperties: force
                 ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
                 : nil,
-            sourceFrameRefcon: nil,
+            // Opaque integer only; VideoToolbox returns it unchanged. Never dereference.
+            sourceFrameRefcon: UnsafeMutableRawPointer(bitPattern: ticket),
             infoFlagsOut: nil)
         guard status == noErr else {
             lastCodecFailure = ProcessInfo.processInfo.systemUptime
@@ -226,16 +247,15 @@ final class CPVideoTranscoder {
         }
         VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: presentation)
 
-        // 短轮询等待输出回调（回调线程自行持锁写结果）
-        var result: Result<Data, Error>?
-        for _ in 0..<40 where result == nil {
-            encodeLock.lock()
-            result = encodedResult
-            encodeLock.unlock()
-            if result == nil {
-                Thread.sleep(forTimeInterval: 0.005)
-            }
+        // Callback or invalidation wakes the waiter. NSCondition releases its lock
+        // while waiting; synchronous callbacks already delivered are also handled.
+        let deadline = Date().addingTimeInterval(0.2)
+        encodeLock.lock()
+        while encodeTickets.accepts(ticket), encodedResult == nil {
+            if !encodeLock.wait(until: deadline) { break }
         }
+        let result = encodeTickets.accepts(ticket) ? encodedResult : nil
+        encodeLock.unlock()
         switch result {
         case .success(let data): return data
         case .failure: return nil
@@ -655,10 +675,11 @@ final class CPVideoTranscoder {
         if let encoder { return encoder }
         var session: VTCompressionSession?
         let refcon = UnsafeMutableRawPointer(Unmanaged.passUnretained(self).toOpaque())
-        let callback: VTCompressionOutputCallback = { refCon, _, status, flags, sampleBuffer in
-            guard let refCon, status == noErr, let sampleBuffer else { return }
+        let callback: VTCompressionOutputCallback = { refCon, sourceFrameRefCon, status, flags, sampleBuffer in
+            guard let refCon, let sourceFrameRefCon else { return }
             Unmanaged<CPVideoTranscoder>.fromOpaque(refCon).takeUnretainedValue()
-                .handleEncoded(sampleBuffer: sampleBuffer, flags: flags)
+                .handleEncoded(ticket: UInt(bitPattern: sourceFrameRefCon), status: status,
+                               sampleBuffer: sampleBuffer, flags: flags)
         }
         let status = VTCompressionSessionCreate(
             allocator: kCFAllocatorDefault,
@@ -713,13 +734,21 @@ final class CPVideoTranscoder {
         encoder = nil
         encoderParamSets = nil
         encodedResult = nil
+        encodeTickets.cancel()
+        encodeLock.broadcast()
         encodeLock.unlock()
         discardEncoder(session)
     }
 
-    private func handleEncoded(sampleBuffer: CMSampleBuffer, flags: VTEncodeInfoFlags) {
+    private func handleEncoded(ticket: UInt, status: OSStatus, sampleBuffer: CMSampleBuffer?, flags: VTEncodeInfoFlags) {
         encodeLock.lock()
         defer { encodeLock.unlock() }
+        guard encodeTickets.accepts(ticket), encodedResult == nil else { return }
+        defer { encodeLock.broadcast() }
+        guard status == noErr, let sampleBuffer else {
+            encodedResult = .failure(CPError.malformed("编码回调无有效帧（\(status)）"))
+            return
+        }
         do {
             let data = try Self.annexB(fromEncoded: sampleBuffer, cachedParamSets: &encoderParamSets)
             encodedResult = .success(data)

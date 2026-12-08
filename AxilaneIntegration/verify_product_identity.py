@@ -216,3 +216,13 @@ require("private static let sharedCompositor = CIContext(" in transcoder
         and "placements.count == 2" in overlay
         and "placedOverlay(canvasWidth: canvasWidth, canvasHeight: canvasHeight).composited(over: base)" in overlay,
         "bounded immutable CarPlay overlay placement cache")
+
+# A late codec callback may not complete a later submission; wait without polling.
+require("private let encodeLock = NSCondition()" in transcoder
+        and "encodeSubmissionLock.try()" in transcoder
+        and "encodeLock.wait(until: deadline)" in transcoder
+        and "sourceFrameRefcon: UnsafeMutableRawPointer(bitPattern: ticket)" in transcoder
+        and "guard encodeTickets.accepts(ticket), encodedResult == nil else" in transcoder
+        and transcoder.count("encodeTickets.cancel()") == 4
+        and "Thread.sleep(forTimeInterval: 0.005)" not in transcoder,
+        "CarPlay encoder callback identity and wakeup")

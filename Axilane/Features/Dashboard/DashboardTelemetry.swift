@@ -108,3 +108,21 @@ struct DashboardPreviewJPEGIdentity: Equatable {
     let overlayRevision: UUID?
     let quality: Double
 }
+
+/// One nonzero opaque ticket per encoder submission. Access under the encoder condition lock.
+/// Invalidation and late callbacks cannot complete a later submission.
+struct DashboardEncodeTickets {
+    private var sequence: UInt = 0
+    private(set) var active: UInt?
+
+    mutating func begin() -> UInt {
+        sequence &+= 1
+        if sequence == 0 { sequence = 1 }
+        active = sequence
+        return sequence
+    }
+
+    func accepts(_ ticket: UInt) -> Bool { active == ticket }
+
+    mutating func cancel() { active = nil }
+}
