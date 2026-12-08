@@ -100,3 +100,11 @@ struct DashboardOverlayContentIdentity: Equatable {
     let controller: String?
     let footer: String?
 }
+
+/// Identity of one browser preview JPEG, including the overlay and requested quality.
+/// Video frame number alone is insufficient: a stationary video can have a live HUD.
+struct DashboardPreviewJPEGIdentity: Equatable {
+    let frame: Int
+    let overlayRevision: UUID?
+    let quality: Double
+}

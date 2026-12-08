@@ -256,6 +256,8 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     }
 
     struct Snapshot: @unchecked Sendable {
+        /// Changes with every published bitmap or placement; stable while reused.
+        let revision = UUID()
         let image: CGImage
         let position: BMSOverlayConfig.Position
         let widthRatio: CGFloat

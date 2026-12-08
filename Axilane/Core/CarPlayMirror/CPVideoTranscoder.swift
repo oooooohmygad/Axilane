@@ -104,6 +104,10 @@ final class CPVideoTranscoder {
     private var latestBuffer: CVPixelBuffer?
     private var bufferFresh = false
     private var frameCounter = 0
+    // Single-entry JPEG cache; never retain an unbounded history of decoded frames.
+    // The browser output cadence stays unchanged, but repeated content avoids CI/JPEG work.
+    private let jpegLock = NSLock()
+    private var cachedJPEG: (key: DashboardPreviewJPEGIdentity, data: Data)?
 
     // 编码状态
     private let encodeLock = NSLock()
@@ -257,13 +261,24 @@ final class CPVideoTranscoder {
 
     /// 可操作预览窗口用：最新解码帧转 JPEG（内嵌预览页的 MJPEG 流）。
     func jpegLatest(quality: CGFloat = 0.6) -> Data? {
+        // Serialize the optional browser JPEG path only, not the decoder or instrument encoder.
+        jpegLock.lock()
+        defer { jpegLock.unlock() }
         bufferLock.lock()
         let image = latestBuffer
+        let frame = frameCounter
         bufferLock.unlock()
-        guard let image else { return nil }
+        guard let image else {
+            cachedJPEG = nil
+            return nil
+        }
+        let overlay = BMSOverlayBurnIn.shared.currentSnapshot()
+        let key = DashboardPreviewJPEGIdentity(frame: frame, overlayRevision: overlay?.revision,
+                                               quality: Double(quality))
+        if let cachedJPEG, cachedJPEG.key == key { return cachedJPEG.data }
         var ciImage = CIImage(cvPixelBuffer: image)
         ciImage = Self.burnIn(ciImage,
-                              snapshot: BMSOverlayBurnIn.shared.currentSnapshot(),
+                              snapshot: overlay,
                               canvasWidth: ciImage.extent.width,
                               canvasHeight: ciImage.extent.height)
         let extent = ciImage.extent.integral
@@ -274,7 +289,9 @@ final class CPVideoTranscoder {
         CGImageDestinationAddImage(destination, cgImage,
                                    [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         guard CGImageDestinationFinalize(destination) else { return nil }
-        return output as Data
+        let data = output as Data
+        cachedJPEG = (key, data)
+        return data
     }
 
     /// BMS 叠画烧进像素缓冲（没有叠画时返回 nil，调用方用原缓冲）。
@@ -326,6 +343,10 @@ final class CPVideoTranscoder {
             self.latestBuffer = nil
             self.bufferFresh = false
             self.bufferLock.unlock()
+            // Never acquire the JPEG lock while holding bufferLock.
+            self.jpegLock.lock()
+            self.cachedJPEG = nil
+            self.jpegLock.unlock()
             self.scaledBufferLock.lock()
             self.scaledSlots = (nil, nil)
             self.scaledBufferLock.unlock()

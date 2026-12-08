@@ -63,6 +63,18 @@ struct DashboardContractsTests {
         precondition(hud() != hud(controller: "控制器 0.0 km/h"))
         precondition(hud() != hud(footer: "24串 · 30°"))
         precondition(hud(metrics: nil) != hud(metrics: ""))
+        let overlayRevision = UUID()
+        func jpeg(_ frame: Int = 1, overlay: UUID? = nil, quality: Double = 0.6)
+            -> DashboardPreviewJPEGIdentity {
+            DashboardPreviewJPEGIdentity(frame: frame, overlayRevision: overlay, quality: quality)
+        }
+        precondition(jpeg() == jpeg())
+        precondition(jpeg() != jpeg(2))
+        precondition(jpeg() != jpeg(overlay: overlayRevision))
+        precondition(jpeg(overlay: overlayRevision) == jpeg(overlay: overlayRevision))
+        precondition(jpeg(overlay: overlayRevision) != jpeg(overlay: UUID()))
+        precondition(jpeg(overlay: overlayRevision) != jpeg())
+        precondition(jpeg() != jpeg(quality: 0.8))
         let gate = ProjectionSessionGate()
         guard let first = gate.acquire(.carPlay) else { fatalError("first lease denied") }
         precondition(gate.acquire(.nativeDashboard) == nil)
