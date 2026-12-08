@@ -174,6 +174,20 @@ device_view = read('Axilane/Features/Device/Views/DeviceTabView.swift')
 device_scan = read('Axilane/Features/Device/Views/DeviceSharedViews.swift')
 device_sheets = read('Axilane/Customizations/Device/DeviceSheets.swift')
 device_lifecycle = read('Axilane/Customizations/Device/DeviceConnectionLifecycle.swift')
+device_types = read('Axilane/Features/Device/BLE/DeviceTypes.swift')
+device_icons = read('Axilane/Customizations/Device/DeviceIconCatalog.swift')
+device_icon_views = read('Axilane/Customizations/Device/DeviceIconViews.swift')
+require('AxilaneDeviceIconCatalog.symbol(for: self)' in device_types
+        and 'static let controllerIcon = AxilaneDeviceIconCatalog.controller' in device_types
+        and 'AxilaneDeviceCardIcon(kind: kind)' in device_view
+        and 'private func dashcamGlyph' not in device_view
+        and 'private func bentoDeviceAccent' not in device_view
+        and 'AxilaneDeviceIconCatalog.meterGroup' in device_view
+        and 'AxilaneDeviceIconCatalog.meterGroup' in device_scan
+        and 'headlight.low.beam' in device_icons
+        and 'headlight.daytime' in device_icons
+        and 'private func dashcamGlyph' in device_icon_views,
+        'isolated device icon catalogue and card artwork')
 require('AxilaneDeviceConnectionLifecycle(' in device_view
         and 'deviceLifecycle.syncListPolling()' in device_view
         and 'deviceLifecycle.leaveDeviceTab()' in device_view

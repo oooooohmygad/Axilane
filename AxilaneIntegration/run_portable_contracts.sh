@@ -27,5 +27,5 @@ swiftc -swift-version 5 Axilane/Customizations/Device/HuangjinProtocol.swift Axi
 "$WORK/huangjin"
 
 # Exercise the actual host device coordinator against deterministic store/transport stand-ins.
-swiftc -swift-version 5 Axilane/Customizations/Device/DeviceConnectionLifecycle.swift AxilaneIntegration/Tests/DeviceConnectionLifecycleTests.swift -o "$WORK/device_lifecycle"
+swiftc -swift-version 5 Axilane/Customizations/Device/DeviceIconCatalog.swift Axilane/Customizations/Device/DeviceConnectionLifecycle.swift AxilaneIntegration/Tests/DeviceConnectionLifecycleTests.swift -o "$WORK/device_lifecycle"
 "$WORK/device_lifecycle"

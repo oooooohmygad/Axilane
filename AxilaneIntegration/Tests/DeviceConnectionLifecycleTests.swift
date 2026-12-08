@@ -61,6 +61,21 @@ typealias DashcamStore = TestStore
 struct DeviceConnectionLifecycleTests {
     @MainActor
     static func main() {
+        // Assert the existing symbol mapping, including the distinct grouped meter icon.
+        let symbols: [DeviceKind: String] = [
+            .bms: "battery.100.bolt", .shilanLight: "headlight.low.beam",
+            .charger: "powerplug", .dianjingMeter: "speedometer", .lamp: "headlight.daytime",
+            .dashcam: "videocam", .meterBlueBabe: "gauge.with.dots.needle.50percent",
+            .meterZX: "gauge.with.dots.needle.50percent", .meterDL: "gauge.with.dots.needle.50percent"
+        ]
+        precondition(symbols.count == DeviceKind.allCases.count)
+        for kind in DeviceKind.allCases {
+            precondition(AxilaneDeviceIconCatalog.symbol(for: kind) == symbols[kind])
+        }
+        precondition(AxilaneDeviceIconCatalog.controller == "memorychip")
+        precondition(AxilaneDeviceIconCatalog.meterGroup == "gauge")
+        precondition(AxilaneDeviceIconCatalog.battery == symbols[.bms])
+
         let calls = Calls()
         let ble = DeviceBLEManager(calls)
         let headlight = TestStore("headlight", calls)

@@ -79,19 +79,9 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     }
 
     /// Controller is owned by the native instrument runtime, not a host DeviceKind.
-    static let controllerIcon = "memorychip"
+    static let controllerIcon = AxilaneDeviceIconCatalog.controller
 
-    var icon: String {
-        switch self {
-        case .bms: return "battery.100.bolt"
-        case .shilanLight: return "headlight.low.beam"
-        case .charger: return "powerplug"
-        case .dianjingMeter: return "speedometer"
-        case .lamp: return "headlight.daytime"
-        case .dashcam: return "videocam"
-        case .meterZX, .meterBlueBabe, .meterDL: return "gauge.with.dots.needle.50percent"
-        }
-    }
+    var icon: String { AxilaneDeviceIconCatalog.symbol(for: self) }
 
     /// 设备页主推：保护板 + 石栏 + 充电机 + 仪表 + 灯具 + 记录仪 + 计量模块
     static let primaryKinds: [DeviceKind] = [.bms, .shilanLight, .charger, .dianjingMeter, .lamp, .dashcam, .meterZX, .meterBlueBabe, .meterDL]

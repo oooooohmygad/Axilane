@@ -487,7 +487,7 @@ struct DeviceScanSheet: View {
                 ForEach(DeviceKind.scannableKinds.filter { !DeviceKind.meterKinds.contains($0) }) { kind in
                     filterChip(.kind(kind), title: kind.shortTitle, icon: kind.icon, tint: kind.accent)
                 }
-                filterChip(.meterGroup, title: "计量模块", icon: "gauge", tint: Color(hex: 0x2BD1A0))
+                filterChip(.meterGroup, title: "计量模块", icon: AxilaneDeviceIconCatalog.meterGroup, tint: Color(hex: 0x2BD1A0))
                 if onOpenController != nil {
                     filterChip(.controller, title: "控制器", icon: DeviceKind.controllerIcon, tint: .indigo)
                         .disabled(connectingID != nil || handingOff)

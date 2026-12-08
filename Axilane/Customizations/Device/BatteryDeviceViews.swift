@@ -110,7 +110,7 @@ struct AxilaneCompatibleBatteryScanEntry: View {
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: 12) {
-                Image(systemName: "battery.100.bolt")
+                Image(systemName: AxilaneDeviceIconCatalog.battery)
                     .font(.system(size: 19, weight: .semibold))
                     .frame(width: 42, height: 42)
                     .background(BentoAccent.sage.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius))

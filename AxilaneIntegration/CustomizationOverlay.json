@@ -104,6 +104,16 @@
       "path": "Axilane/Customizations/Device/DeviceConnectionLifecycle.swift",
       "owner": "local",
       "role": "existing host device polling, reconnect, tab-exit and cache-clear lifecycle coordination"
+    },
+    {
+      "path": "Axilane/Customizations/Device/DeviceIconCatalog.swift",
+      "owner": "local",
+      "role": "shared SF Symbol identities for device list, scanner, controller and battery entries"
+    },
+    {
+      "path": "Axilane/Customizations/Device/DeviceIconViews.swift",
+      "owner": "local",
+      "role": "reviewed device card icon rendering, dashcam artwork and Bento accent selection"
     }
   ]
 }
