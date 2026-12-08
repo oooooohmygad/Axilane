@@ -36,14 +36,22 @@ enum AxilaneBatteryDeviceViews {
             return String(format: pattern, value)
         }
         return HStack(spacing: 8) {
-            summaryTile(value: readings?.soc.map { String($0) } ?? "--", unit: "%", label: "电量", color: Theme.green)
-            summaryTile(value: format(readings?.voltage, "%.1f"), unit: "V", label: "电压", color: Theme.brand)
-            summaryTile(value: format(readings?.current.map { abs($0) }, "%.1f"), unit: "A", label: "电流", color: Theme.teal)
-            summaryTile(value: format(readings?.power.map { abs($0) }, "%.0f"), unit: "W", label: "功率", color: Theme.orange)
+            AxilaneDeviceSummaryTile(value: readings?.soc.map { String($0) } ?? "--", unit: "%", label: "电量", color: Theme.green)
+            AxilaneDeviceSummaryTile(value: format(readings?.voltage, "%.1f"), unit: "V", label: "电压", color: Theme.brand)
+            AxilaneDeviceSummaryTile(value: format(readings?.current.map { abs($0) }, "%.1f"), unit: "A", label: "电流", color: Theme.teal)
+            AxilaneDeviceSummaryTile(value: format(readings?.power.map { abs($0) }, "%.0f"), unit: "W", label: "功率", color: Theme.orange)
         }
     }
+}
 
-    private static func summaryTile(value: String, unit: String, label: String, color: Color) -> some View {
+/// Compact metric appearance shared by the battery and controller cards.
+struct AxilaneDeviceSummaryTile: View {
+    let value: String
+    let unit: String
+    let label: String
+    let color: Color
+
+    var body: some View {
         VStack(spacing: 3) {
             HStack(alignment: .firstTextBaseline, spacing: 2) {
                 Text(value)
@@ -64,6 +72,7 @@ enum AxilaneBatteryDeviceViews {
         .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
         .background(Theme.surfaceAlt, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

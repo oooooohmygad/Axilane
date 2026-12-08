@@ -330,14 +330,7 @@ struct ModelViewerWebView: UIViewRepresentable {
             loadedOffsetX = modelOffsetX
             loadedCameraDistance = cameraDistance
             ModelViewerPool.remember(file: glbFile, for: reuseKey)
-            var extra: [String: (data: Data, mime: String)] = [:]
-            if let d = ModelViewerAsset.shared.threeData { extra["/three.module.min.js"] = (d, "text/javascript") }
-            if let d = ModelViewerAsset.shared.gltfLoaderData { extra["/GLTFLoader.js"] = (d, "text/javascript") }
-            if let d = ModelViewerAsset.shared.orbitControlsData { extra["/OrbitControls.js"] = (d, "text/javascript") }
-            if let d = ModelViewerAsset.shared.rgbeLoaderData { extra["/RGBELoader.js"] = (d, "text/javascript") }
-            if let d = ModelViewerAsset.shared.neutralHdrData { extra["/neutral.hdr"] = (d, "application/octet-stream") }
-            if let d = ModelViewerAsset.shared.roomEnvironmentData { extra["/RoomEnvironment.js"] = (d, "text/javascript") }
-            if let d = ModelViewerAsset.shared.bufferUtilsData { extra["/BufferGeometryUtils.js"] = (d, "text/javascript") }
+            let extra = ModelViewerAsset.shared.webResources
             // 每次加载用唯一 token 子路径：所有页面曾经共用 jhmodel://local/model.glb，
             // WKWebView 的 URL 缓存跨实例共享，切车后新页面拉 model.glb 会命中
             // 上一台车的缓存响应——表现为"切车后 3D 还是第一台车的模型"。
@@ -460,7 +453,7 @@ enum ModelViewerAsset {
     static let shared = ScriptStore()
 
     final class ScriptStore {
-        let scriptData: Data?              // model-viewer.min.js（地图回放仍用）
+        let scriptData: Data?              // model-viewer.min.js
         let threeData: Data?               // three.js 自绘 viewer（看车/首页 3D）
         let gltfLoaderData: Data?
         let orbitControlsData: Data?
@@ -468,6 +461,23 @@ enum ModelViewerAsset {
         let bufferUtilsData: Data?
         let rgbeLoaderData: Data?          // HDR 环境加载器
         let neutralHdrData: Data?          // 官方 model-viewer neutral 环境贴图
+
+        var webResources: [String: (data: Data, mime: String)] {
+            let paths: [(String, Data?, String)] = [
+                ("/three.module.min.js", threeData, "text/javascript"),
+                ("/GLTFLoader.js", gltfLoaderData, "text/javascript"),
+                ("/OrbitControls.js", orbitControlsData, "text/javascript"),
+                ("/RGBELoader.js", rgbeLoaderData, "text/javascript"),
+                ("/neutral.hdr", neutralHdrData, "application/octet-stream"),
+                ("/RoomEnvironment.js", roomEnvironmentData, "text/javascript"),
+                ("/BufferGeometryUtils.js", bufferUtilsData, "text/javascript")
+            ]
+            var resources: [String: (data: Data, mime: String)] = [:]
+            for (path, data, mime) in paths {
+                if let data { resources[path] = (data, mime) }
+            }
+            return resources
+        }
 
         init() {
             func load(_ name: String, _ ext: String) -> Data? {
@@ -488,7 +498,8 @@ enum ModelViewerAsset {
     /// three.js 自绘 viewer（three r160 + GLTFLoader + OrbitControls + RoomEnvironment）。
     /// 相机参数与原 model-viewer 对齐：orbit 0deg 90deg 4.35m / target 0.02 0.74 / fov 26。
     /// JS 桥：jhSetSeat(坐垫开合) / jhSeatState / jhSetLights(全车灯自发光+近光侧散光扇,不含转向灯) / jhResetOrbit。
-    static func html(interactive: Bool, autoRotate: Bool, modelOffsetX: Double = 0, cameraDistance: Double = 0) -> String {
+    static func html(interactive: Bool, autoRotate: Bool, modelOffsetX: Double = 0,
+                     cameraDistance: Double = 0, replay: Bool = false) -> String {
         let camDist = cameraDistance > 0 ? cameraDistance : 4.35
         return """
         <!DOCTYPE html>
@@ -522,6 +533,7 @@ enum ModelViewerAsset {
 
         const INTERACTIVE = \(interactive);
         const AUTO_ROTATE = \(autoRotate);
+        const REPLAY = \(replay);
         const host = document.getElementById('viewer');
         const scene = new THREE.Scene();
         scene.background = null; // 透明，露出 SwiftUI 渐变舞台
@@ -548,9 +560,11 @@ enum ModelViewerAsset {
 
         // 相机与视点同时抬高 0.14：模型在画面里整体下移，避免车顶贴着上边缘
         const MODEL_OFFSET_X = \(modelOffsetX); // 大灯页把车靠右，光束朝左留出可视空间
-        const DEFAULT_POS = new THREE.Vector3(0.02, 0.88, \(camDist));
-        const DEFAULT_TARGET = new THREE.Vector3(0.02, 0.88, 0);
-        const camera = new THREE.PerspectiveCamera(26, 1, 0.1, 100);
+        const DEFAULT_POS = REPLAY
+          ? new THREE.Vector3(-0.18, 2.62, -3.95)
+          : new THREE.Vector3(0.02, 0.88, \(camDist));
+        const DEFAULT_TARGET = new THREE.Vector3(0.02, REPLAY ? 0.74 : 0.88, 0);
+        const camera = new THREE.PerspectiveCamera(REPLAY ? 28 : 26, 1, 0.1, 100);
         camera.position.copy(DEFAULT_POS);
 
         const controls = new OrbitControls(camera, renderer.domElement);
@@ -561,8 +575,8 @@ enum ModelViewerAsset {
         controls.enableRotate = INTERACTIVE;
         controls.enableZoom = INTERACTIVE;
         const D2R = Math.PI / 180;
-        controls.minPolarAngle = 84 * D2R;
-        controls.maxPolarAngle = 94 * D2R;
+        controls.minPolarAngle = (REPLAY ? 50 : 84) * D2R;
+        controls.maxPolarAngle = (REPLAY ? 75 : 94) * D2R;
         controls.minDistance = INTERACTIVE ? 2.5 : 4.1;
         controls.maxDistance = INTERACTIVE ? 6.6 : 4.7;
         controls.autoRotate = AUTO_ROTATE;
@@ -820,8 +834,17 @@ enum ModelViewerAsset {
         // 调试用：jhLampInfo() 看收集到了哪些灯材质、当前开关状态
         window.jhLampInfo = () => ({ mats: lampMats.map((m) => m.name || 'unnamed'), lights: lightsState });
 
+        const replayYaw = new THREE.Group();
+        if (REPLAY) {
+          scene.add(replayYaw);
+          window.jhSetYaw = (degrees) => {
+            if (!Number.isFinite(degrees)) return;
+            replayYaw.rotation.y = degrees * D2R;
+            needsRender = true;
+          };
+        }
         new GLTFLoader().load('model.glb', (gltf) => {
-          scene.add(gltf.scene);
+          (REPLAY ? replayYaw : scene).add(gltf.scene);
           setupSeat(gltf.scene);
           // 模型加载晚于页面下发：补挂最近的坐垫目标状态（灯光同理见下方 applyLights）
           if (pivot && ((pivot.rotation.z / OPEN_ANGLE) > 0.05) !== seatTarget) {
@@ -958,103 +981,6 @@ enum ModelViewerAsset {
           };
           resetFrame = requestAnimationFrame(tick);
         };
-        </script>
-        </body>
-        </html>
-        """
-    }
-
-    /// 轨迹回放地图上的立体车模：后上方俯视、接地阴影，航向在 JS 里插值。
-    static func mapHTML() -> String {
-        let orbit = "188deg 68deg 4.4m"
-        let target = "0m 0.28m 0.08m"
-        return """
-        <!DOCTYPE html>
-        <html>
-        <head>
-        <meta charset="utf-8">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-        <script type="module" src="model-viewer.min.js"></script>
-        <style>
-          html, body {
-            margin: 0; padding: 0; width: 100%; height: 100%;
-            background: transparent; overflow: hidden;
-          }
-          model-viewer {
-            width: 100%; height: 100%;
-            background: transparent;
-            --progress-bar-height: 0px;
-            --progress-bar-color: transparent;
-          }
-          model-viewer::part(default-progress-bar) { display: none; }
-        </style>
-        </head>
-        <body>
-        <model-viewer
-          id="viewer"
-          src="model.glb"
-          loading="eager"
-          camera-orbit="\(orbit)"
-          camera-target="\(target)"
-          field-of-view="28deg"
-          shadow-intensity="1.55"
-          shadow-softness="0.82"
-          exposure="1.18"
-          environment-image="neutral"
-          orientation="0deg 0deg 0deg"
-          reveal="auto"
-          interaction-prompt="none"
-          disable-pan
-          disable-tap
-          interpolation-decay="40"
-          minimum-render-scale="0.65">
-        </model-viewer>
-        <script>
-          const viewer = document.getElementById('viewer');
-          let targetYaw = 0;
-          let currentYaw = 0;
-          let primed = false;
-          let raf = 0;
-          const wrap = (x) => { while (x < 0) x += 360; while (x >= 360) x -= 360; return x; };
-          const shortest = (from, to) => {
-            let d = to - from;
-            while (d > 180) d -= 360;
-            while (d < -180) d += 360;
-            return d;
-          };
-          const apply = (deg) => {
-            viewer.orientation = '0deg 0deg ' + wrap(deg).toFixed(2) + 'deg';
-          };
-          const tick = () => {
-            raf = 0;
-            const d = shortest(currentYaw, targetYaw);
-            if (Math.abs(d) < 0.12) {
-              currentYaw = targetYaw;
-              apply(currentYaw);
-              return;
-            }
-            currentYaw = wrap(currentYaw + d * (Math.abs(d) > 25 ? 0.7 : 0.55));
-            apply(currentYaw);
-            raf = requestAnimationFrame(tick);
-          };
-          viewer.addEventListener('load', () => {
-            if (viewer.pause) viewer.pause();
-            apply(currentYaw);
-          });
-          window.jhSetYaw = (deg) => {
-            if (!viewer) return;
-            let x = Number(deg);
-            if (!isFinite(x)) return;
-            x = wrap(x);
-            targetYaw = x;
-            if (!primed) {
-              primed = true;
-              currentYaw = x;
-              apply(x);
-              return;
-            }
-            if (!raf) raf = requestAnimationFrame(tick);
-          };
         </script>
         </body>
         </html>

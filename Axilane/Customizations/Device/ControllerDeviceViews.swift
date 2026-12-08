@@ -11,7 +11,7 @@ struct AxilaneControllerDeviceCard: View {
     let onOpenScan: () -> Void
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 1)) { _ in
+        TimelineView(.periodic(from: .now, by: 1)) { timeline in
             let session = instrumentRuntime.session
             let connected = session?.controllerConnected == true
             let active = session?.controllerActive == true
@@ -50,10 +50,25 @@ struct AxilaneControllerDeviceCard: View {
                         Image(systemName: connected ? "chevron.right" : "magnifyingglass")
                             .font(.system(size: 13, weight: .semibold)).foregroundStyle(Theme.tertiary)
                     }
+                    if connected, let session {
+                        let readings = session.controllerReadings(now: timeline.date)
+                        HStack(spacing: 8) {
+                            AxilaneDeviceSummaryTile(value: format(readings.speed, "%.1f"), unit: "km/h", label: "车速", color: Theme.green)
+                            AxilaneDeviceSummaryTile(value: format(readings.voltage, "%.1f"), unit: "V", label: "电压", color: Theme.brand)
+                            AxilaneDeviceSummaryTile(value: format(readings.current, "%.1f"), unit: "A", label: "电流", color: Theme.teal)
+                            AxilaneDeviceSummaryTile(value: format(readings.power, "%.0f"), unit: "W", label: "功率", color: Theme.orange)
+                        }
+                    }
                 }
             }
+            .accessibilityElement(children: .contain)
             .accessibilityLabel("控制器")
         }
+    }
+
+    private func format(_ value: Double?, _ pattern: String) -> String {
+        guard let value, value.isFinite else { return "--" }
+        return String(format: pattern, value)
     }
 }
 

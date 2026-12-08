@@ -4,7 +4,7 @@ import SceneKit
 import SwiftUI
 import UIKit
 
-/// 轨迹回放：弱化底图 + 自有速度着色轨迹，默认全览、不自动播。
+/// 轨迹回放：默认以 3D 跟车视角打开，不自动播放。
 struct RideReplayView: View {
     let vehicle: Vehicle
     let tracks: [RideTrack]
@@ -16,12 +16,12 @@ struct RideReplayView: View {
     @State private var playing = false
     @State private var rate: Double = 1
     @State private var follow = false
-    /// 3D 夜景底图（只影响回放页，默认按系统深浅色）
-    @State private var nightMode = false
+    /// 回放默认使用低亮的街区底图，可切换到日间。
+    @State private var nightMode = true
     /// 3D 下临时切回全览看整段轨迹
     @State private var overview = false
     @State private var showFullMap = false
-    @State private var prefer3D: Bool
+    @State private var prefer3D = true
     @State private var liveAddress: String?
     @State private var replayScene: SCNScene?
     @State private var replayGLB: URL?
@@ -30,7 +30,6 @@ struct RideReplayView: View {
         self.vehicle = vehicle
         self.tracks = [track]
         _replayGLB = State(initialValue: Self.cachedGLB(for: vehicle))
-        _prefer3D = State(initialValue: vehicle.model3DURL != nil || Self.cachedGLB(for: vehicle) != nil)
         self.track = track
         clock = ReplayClock.make(track)
         coordinates = track.points.map { $0.mapCoordinate }
@@ -44,7 +43,6 @@ struct RideReplayView: View {
         self.vehicle = vehicle
         self.tracks = tracks
         _replayGLB = State(initialValue: Self.cachedGLB(for: vehicle))
-        _prefer3D = State(initialValue: vehicle.model3DURL != nil || Self.cachedGLB(for: vehicle) != nil)
         let merged = RideTrack.merged(tracks)
         track = merged
         clock = ReplayClock.make(merged)
@@ -197,7 +195,7 @@ struct RideReplayView: View {
         }
     }
 
-    /// 3D 只决定地形/车模。进页与切到 3D 先全览轨迹；播放才追车。
+    /// 3D 首先使用跟车视角，仍可切换到整条轨迹全览。
     private var cinematic: Bool { prefer3D }
     private var mapOnDark: Bool { colorScheme == .dark }
 
@@ -211,7 +209,6 @@ struct RideReplayView: View {
         }
         if let file = replayGLB {
             HeroAssetCache.rememberGLB(file, vin: vin)
-            ReplayMapGLBPool.prewarm(file: file)
             return
         }
         if replayScene == nil, let hit = ReplayMapModel.cached(vin: vin) {

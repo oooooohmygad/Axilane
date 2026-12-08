@@ -63,7 +63,7 @@ enum ReplayMapModel {
         let scene = SCNScene()
         scene.background.contents = UIColor.clear
         scene.lightingEnvironment.contents = VehicleSceneBuilder.skyTexture()
-        scene.lightingEnvironment.intensity = 1.35
+        scene.lightingEnvironment.intensity = 1
 
         let yaw = SCNNode()
         yaw.name = "replay-yaw"
@@ -81,11 +81,6 @@ enum ReplayMapModel {
         fit(yaw)
         scene.rootNode.addChildNode(yaw)
 
-        let shadow = VehicleSceneBuilder.groundNode()
-        shadow.scale = SCNVector3(0.82, 1, 0.58)
-        shadow.eulerAngles.y = 0.18
-        scene.rootNode.addChildNode(shadow)
-
         let lights = VehicleSceneBuilder.lightRig()
         lights.name = "replay-lights"
         scene.rootNode.addChildNode(lights)
@@ -98,8 +93,6 @@ enum ReplayMapModel {
         camera.camera?.zFar = 40
         camera.camera?.wantsHDR = true
         camera.camera?.wantsExposureAdaptation = false
-        camera.camera?.bloomIntensity = 0.18
-        camera.camera?.bloomThreshold = 0.85
         // 后上方 3/4：和地图追车俯仰对齐，车头朝画面上沿
         camera.position = SCNVector3(0.42, 1.12, 2.48)
         camera.look(at: SCNVector3(0, 0.26, 0.12))

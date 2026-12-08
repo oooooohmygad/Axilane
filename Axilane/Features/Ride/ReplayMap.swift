@@ -21,9 +21,9 @@ struct ReplayMap: UIViewRepresentable {
     var night: Bool = false
     /// SceneKit 立体车模（USDZ / 能转的 GLB）
     var modelScene: SCNScene? = nil
-    /// GLB 本地文件，SceneKit 吃不了时用 model-viewer 铺到地图上
+    /// 首页车模的 GLB 本地文件，使用同一套 WebGL 渲染器
     var glbFile: URL? = nil
-    /// true 显示立体车模，false 显示车辆图片
+    /// 3D 模式优先显示当前车辆的官方车模
     var use3D: Bool = false
     /// 全览边距。卡片/全屏都不跟车时用均匀边距，露出整段轨迹。
     var edgePadding: UIEdgeInsets = UIEdgeInsets(top: 52, left: 40, bottom: 52, right: 40)
@@ -86,6 +86,7 @@ struct ReplayMap: UIViewRepresentable {
         private var lineWidths: [ObjectIdentifier: CGFloat] = [:]
         private var routeOverlay: ReplayTrackOverlay?
         private var routeInstalled = false
+        private var nativeCursorInstalled = false
         private weak var trackRenderer: ReplayTrackRenderer?
         private var marker: ReplayCursorAnnotation?
         private var didFit = false
@@ -168,6 +169,7 @@ struct ReplayMap: UIViewRepresentable {
             current.speed = speeds.first ?? 0
             marker = current
             map.addAnnotation(current)
+            nativeCursorInstalled = true
             applyOverview(map: map, points: points, pitched: false, animated: false)
         }
 
@@ -230,17 +232,36 @@ struct ReplayMap: UIViewRepresentable {
             applyOverview(map: map, points: points, pitched: pitched, animated: animated)
         }
 
-        /// 地图尺寸落地后再挂轨迹。makeUIView 时 bounds 为 0，先画会按全国 zoom
-        /// 把线宽烤进瓦片，聚焦的第一帧就会特别粗。
+        /// 3D 路线使用透明屏幕投影，避免 MapKit 的普通地理覆盖层压平立体底图。
         private func installRouteIfReady(on map: MKMapView) {
-            guard !routeInstalled, let overlay = routeOverlay, map.bounds.width > 40 else { return }
-            applyOverview(map: map, points: allPoints, pitched: cinematicEnabled, animated: false)
-            map.addOverlay(overlay, level: .aboveLabels)
-            routeInstalled = true
+            guard let map = map as? ReplayFitMapView, let overlay = routeOverlay,
+                  map.bounds.width > 40, map.bounds.height > 40 else { return }
+            if cinematicEnabled {
+                if routeInstalled {
+                    routeInstalled = false
+                    map.removeOverlay(overlay)
+                }
+                if nativeCursorInstalled, let marker {
+                    nativeCursorInstalled = false
+                    map.removeAnnotation(marker)
+                }
+                map.showStreetRoute(overlay)
+            } else {
+                map.hideStreetRoute()
+                if !routeInstalled {
+                    routeInstalled = true
+                    map.addOverlay(overlay, level: .aboveLabels)
+                }
+                if !nativeCursorInstalled, let marker {
+                    nativeCursorInstalled = true
+                    map.addAnnotation(marker)
+                }
+            }
         }
 
         func mapDidBecomeReady(_ map: MKMapView) {
             installRouteIfReady(on: map)
+            refreshCursor(on: map)
             guard !followEnabled, !didZoomFollow else { return }
             scheduleOverview(map: map, pitched: cinematicEnabled)
             syncTrackWidth(on: map, force: true)
@@ -269,6 +290,12 @@ struct ReplayMap: UIViewRepresentable {
                 .distance(from: CLLocation(latitude: right.latitude, longitude: right.longitude))
             guard meters > 0.05 else { return 0 }
             return meters * MKMapPointsPerMeterAtLatitude(left.latitude) / 80
+        }
+
+        func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
+            guard cinematicEnabled else { return }
+            (mapView as? ReplayFitMapView)?.streetRoute?.setNeedsDisplay()
+            refreshCursor(on: mapView)
         }
 
         func mapViewDidFinishLoadingMap(_ mapView: MKMapView) {
@@ -309,14 +336,13 @@ struct ReplayMap: UIViewRepresentable {
                 followEnabled = false
                 progressVelocity = 0
                 stopLink()
-                let pose = applyPose(progress: progress, on: map)
-                refreshCursor(on: map)
-                // 3D 暂停也停在近景：保持追车机位只更新位置，不回全览。
-                // 只有 2D 或播放归零时才退回全览。
+                _ = applyPose(progress: progress, on: map)
+                // 3D 页面主动开启全览时会关闭跟车，保留俯仰并框住整段路线。
                 if cinematicEnabled {
-                    didZoomFollow = true
-                    snapChase(on: map, at: pose)
-                    syncTrackWidth(on: map, force: false)
+                    if didZoomFollow || !didFit {
+                        didZoomFollow = false
+                        applyOverview(map: map, points: allPoints, pitched: true, animated: false)
+                    }
                     return
                 }
                 // 播完会把进度清零：拉回全览。中途暂停仍停在当前镜头。
@@ -364,6 +390,7 @@ struct ReplayMap: UIViewRepresentable {
             guard styleChanged || nightChanged else { return }
             cinematicEnabled = cinematic
             appliedNight = night
+            installRouteIfReady(on: map)
             if cinematic {
                 // 只在 2D→3D 时重置跟车状态；仅切夜景不应把近景镜头打回全览
                 if styleChanged {
@@ -422,8 +449,13 @@ struct ReplayMap: UIViewRepresentable {
         }
 
         func refreshCursor(on map: MKMapView) {
-            guard let marker, let view = map.view(for: marker) as? ReplayCursorView else { return }
-            applyCursor(view, speed: marker.speed, heading: marker.heading, map: map)
+            guard let marker else { return }
+            if cinematicEnabled, let map = map as? ReplayFitMapView, let route = map.streetRoute {
+                applyCursor(route.cursor, speed: marker.speed, heading: marker.heading, map: map)
+                route.repositionCursor(at: marker.coordinate)
+            } else if let view = map.view(for: marker) as? ReplayCursorView {
+                applyCursor(view, speed: marker.speed, heading: marker.heading, map: map)
+            }
         }
 
         private func applyCursor(
@@ -471,9 +503,7 @@ struct ReplayMap: UIViewRepresentable {
             let kmh = displaySpeed
             marker?.speed = kmh
             marker?.heading = heading
-            if let marker, let view = map.view(for: marker) as? ReplayCursorView {
-                applyCursor(view, speed: kmh, heading: heading, map: map)
-            }
+            refreshCursor(on: map)
             return current
         }
 
@@ -524,8 +554,8 @@ struct ReplayMap: UIViewRepresentable {
             let t = capped / 72
             // 近景追车：镜头压在车后上方，街区和路口要占满画面；
             // 之前 980–1340m 更像全览，车模只剩一个小点。
-            let wantDistance = 330 + 190 * t
-            let wantPitch = 58 - 4 * t
+            let wantDistance = 300 + 180 * t
+            let wantPitch = 61 - 5 * t
             if snap {
                 displayDistance = wantDistance
                 displayPitch = wantPitch
@@ -535,7 +565,7 @@ struct ReplayMap: UIViewRepresentable {
             }
             // 瞄准点沿前方路线走，不按车头直线延伸：弯道能提前进画，
             // 车留在可见地图的中下部，下方留给底部面板。
-            let lookAhead = 26 + 34 * t
+            let lookAhead = 32 + 38 * t
             let focus = routeAhead(from: vehicle, distance: lookAhead) ?? shift(vehicle, heading: displayHeading, meters: lookAhead)
             return MKMapCamera(
                 lookingAtCenter: focus,
@@ -633,9 +663,6 @@ struct ReplayMap: UIViewRepresentable {
                 let zoomK = min(1, 1 - exp(-frame / 0.36))
                 _ = blendHeading(to: lastCourse, k: turnK)
                 let camera = chaseShot(at: target, speed: displaySpeed, snap: false, blend: zoomK)
-                if let marker, let view = map.view(for: marker) as? ReplayCursorView {
-                    applyCursor(view, speed: displaySpeed, heading: displayHeading, map: map)
-                }
                 let moved = hypot(map.camera.centerCoordinate.latitude - camera.centerCoordinate.latitude,
                                   map.camera.centerCoordinate.longitude - camera.centerCoordinate.longitude)
                 var turned = abs(map.camera.heading - camera.heading)
@@ -649,6 +676,7 @@ struct ReplayMap: UIViewRepresentable {
                 CATransaction.setDisableActions(true)
                 map.camera = camera
                 CATransaction.commit()
+                refreshCursor(on: map)
                 return
             }
 
@@ -837,10 +865,28 @@ struct ReplayMap: UIViewRepresentable {
 /// 尺寸落地后再框轨迹：makeUIView 时 bounds 为 0，fit 会停在全国默认窗口
 final class ReplayFitMapView: MKMapView {
     var onLayoutReady: ((MKMapView) -> Void)?
+    private(set) var streetRoute: ReplayStreetRouteView?
     private var lastSize: CGSize = .zero
+
+    func showStreetRoute(_ track: ReplayTrackOverlay) {
+        guard streetRoute == nil else { return }
+        let route = ReplayStreetRouteView(map: self, track: track)
+        route.frame = bounds
+        route.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        addSubview(route)
+        streetRoute = route
+    }
+
+    func hideStreetRoute() {
+        streetRoute?.removeFromSuperview()
+        streetRoute = nil
+    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
+        if let streetRoute, subviews.last !== streetRoute {
+            bringSubviewToFront(streetRoute)
+        }
         let size = bounds.size
         guard size.width > 40, size.height > 40, size != lastSize else { return }
         lastSize = size
@@ -908,10 +954,10 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
                 i += 1
                 continue
             }
-            let tone = toneIndex(speed(at: i, route: route), maxSpeed: route.maxSpeed)
+            let tone = Self.tone(at: i, route: route)
             var end = i + 1
             while end < coords.count - 1, connected(end),
-                  toneIndex(speed(at: end, route: route), maxSpeed: route.maxSpeed) == tone {
+                  Self.tone(at: end, route: route) == tone {
                 end += 1
             }
             context.setStrokeColor(ReplayMap.Coordinator.palette[tone].cgColor)
@@ -926,13 +972,17 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
         }
     }
 
-    private func speed(at index: Int, route: ReplayTrackOverlay) -> Double {
+    static func tone(at index: Int, route: ReplayTrackOverlay) -> Int {
+        toneIndex(speed(at: index, route: route), maxSpeed: route.maxSpeed)
+    }
+
+    private static func speed(at index: Int, route: ReplayTrackOverlay) -> Double {
         guard index >= 0, index < route.speeds.count else { return 0 }
         let next = min(index + 1, route.speeds.count - 1)
         return max(route.speeds[index], route.speeds[next])
     }
 
-    private func toneIndex(_ value: Double, maxSpeed: Double) -> Int {
+    private static func toneIndex(_ value: Double, maxSpeed: Double) -> Int {
         let ratio = min(max(value / maxSpeed, 0), 1)
         if ratio < 0.22 { return 0 }
         if ratio < 0.42 { return 1 }
@@ -965,8 +1015,7 @@ final class ReplayCursorView: MKAnnotationView {
     private var web: ReplayMapGLBView?
     private var yawNode: SCNNode?
     private var attachedScene: SCNScene?
-    /// 当前挂的是内置兜底车模（朝向基准与官方模型不同）
-    private var attachedSceneIsPlaceholder = false
+    private var requestedGLB: URL?
     private var shownHeading: CLLocationDirection?
     private var idleSince: CFTimeInterval?
 
@@ -1049,13 +1098,11 @@ final class ReplayCursorView: MKAnnotationView {
         let textSize = bubble.sizeThatFits(CGSize(width: 120, height: 20))
         let width = max(44, textSize.width + 14)
 
-        // 3D 模式始终有立体车：车型 GLB 优先，其次 SceneKit 模型，最后内置兜底车模。
-        // 蓝点只留给 2D，避免模型缺失时回放退化成圆点。
-        let live3D = use3D
-        dot.isHidden = live3D
-        sceneView.rendersContinuously = live3D && modelScene != nil
-
-        if live3D {
+        // Only display the selected vehicle's assets. The marker remains visible
+        // until the first official model frame, or when an asset cannot be loaded.
+        let showModel = use3D && (glbFile != nil || modelScene != nil)
+        sceneView.rendersContinuously = showModel && modelScene != nil && glbFile == nil
+        if showModel {
             bounds = CGRect(origin: .zero, size: Self.model3DSize)
             if let glbFile {
                 sceneView.isHidden = true
@@ -1063,57 +1110,53 @@ final class ReplayCursorView: MKAnnotationView {
                 attachGLB(glbFile)
                 web?.isHidden = false
                 web?.frame = bounds
+                updateModelVisibility(web?.isModelReady == true)
                 pointGLB(heading: heading, mapHeading: mapHeading, lock: lockHeading)
-            } else {
-                let scene = modelScene ?? ReplayVehiclePlaceholder.mapScene()
-                attachScene(scene)
+            } else if let modelScene {
+                attachScene(modelScene)
                 sceneView.isHidden = false
                 sceneView.frame = bounds
                 web?.isHidden = true
                 sceneView.isPlaying = true
+                updateModelVisibility(true)
                 pointScene(heading: heading, mapHeading: mapHeading, lock: lockHeading)
             }
-            bubble.frame = CGRect(
-                x: (Self.model3DSize.width - width) / 2,
-                y: -26,
-                width: width,
-                height: 20
-            )
-            centerOffset = CGPoint(x: 0, y: -18)
         } else {
-            // 2D 回放统一用圆点：官方车图每帧旋转重绘，低端机上太卡
             shownHeading = nil
             sceneView.isHidden = true
             sceneView.isPlaying = false
             web?.isHidden = true
             bounds = CGRect(x: 0, y: 0, width: Self.dotSize, height: Self.dotSize)
-            dot.frame = bounds
-            bubble.frame = CGRect(
-                x: (Self.dotSize - width) / 2,
-                y: -24,
-                width: width,
-                height: 20
-            )
-            centerOffset = .zero
+            updateModelVisibility(false)
         }
+        dot.frame = CGRect(x: bounds.midX - Self.dotSize / 2, y: bounds.midY - Self.dotSize / 2,
+                           width: Self.dotSize, height: Self.dotSize)
+        bubble.frame = CGRect(x: bounds.midX - width / 2, y: -24, width: width, height: 20)
+    }
+
+    private func updateModelVisibility(_ isReady: Bool) {
+        dot.isHidden = isReady
+        centerOffset = isReady ? CGPoint(x: 0, y: -18) : .zero
     }
 
     private func attachScene(_ scene: SCNScene) {
         guard attachedScene !== scene else { return }
         attachedScene = scene
-        attachedSceneIsPlaceholder = scene.rootNode.childNode(withName: ReplayVehiclePlaceholder.rootNodeName, recursively: true) != nil
         sceneView.scene = scene
         yawNode = scene.rootNode.childNode(withName: "replay-yaw", recursively: false)
         sceneView.pointOfView = scene.rootNode.childNode(withName: "replay-cam", recursively: false)
     }
 
     private func attachGLB(_ file: URL) {
-        if web?.loadedFile == file, web?.superview === self {
-            return
-        }
+        guard requestedGLB != file else { return }
+        requestedGLB = file
+        web?.onRenderStateChange = nil
         web?.removeFromSuperview()
         let view = ReplayMapGLBPool.borrow(file)
-        view.isHidden = false
+        view.onRenderStateChange = { [weak self, weak view] ready in
+            guard let self, let view, self.web === view, !view.isHidden else { return }
+            self.updateModelVisibility(ready)
+        }
         insertSubview(view, belowSubview: bubble)
         web = view
     }
@@ -1144,11 +1187,8 @@ final class ReplayCursorView: MKAnnotationView {
 
     /// 车头对准轨迹方向；气泡不转。追车时不再二次滤波，避免和镜头抢朝向。
     private func pointScene(heading: CLLocationDirection, mapHeading: CLLocationDirection, lock: Bool) {
-        // 内置兜底车模按车头朝 -Z 生成，官方模型却按 +90° 偏置摆放，
-        // 两者朝向基准不同，这里按当前场景补各自的修正。
-        let trim = attachedSceneIsPlaceholder ? Self.modelYawBias + ReplayVehiclePlaceholder.yawTrim + Self.modelYawTrim
-                                              : Self.modelYawBias + Self.modelYawTrim
-        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + trim
+        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock)
+            + Self.modelYawBias + Self.modelYawTrim
         SCNTransaction.begin()
         SCNTransaction.animationDuration = lock ? 0 : 0.08
         yawNode?.eulerAngles.y = -Float(wrapped * .pi / 180)
@@ -1157,8 +1197,7 @@ final class ReplayCursorView: MKAnnotationView {
 
     private func pointGLB(heading: CLLocationDirection, mapHeading: CLLocationDirection, lock: Bool) {
         let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + Self.modelYawBias + Self.modelYawTrim
-        // 车模在 model-viewer 里做 3D 姿态旋转（JS 内插值）；
-        // 不能旋转 WebView 本身：透视画面整体 2D 转会侧躺，且带 transform 设 frame 会来回改 bounds
+        // Rotate the actual model, leaving the bubble and WebView upright.
         web?.setYaw(wrapped)
     }
 }
@@ -1168,17 +1207,19 @@ enum ReplayMapGLBPool {
     private static var views: [String: ReplayMapGLBView] = [:]
     private static var order: [String] = []
 
+    static func prewarm(file: URL) {
+        guard views[file.path] == nil else { return }
+        _ = borrow(file)
+    }
+
     static func borrow(_ file: URL) -> ReplayMapGLBView {
         let key = file.path
-        if let existing = views[key] {
-            existing.removeFromSuperview()
-            if existing.loadedFile != file {
-                existing.loadGLB(file)
-            }
+        if let existing = views[key], existing.superview == nil {
             return existing
         }
         let view = ReplayMapGLBView.make()
         view.loadGLB(file)
+        if views[key]?.superview != nil { return view }
         views[key] = view
         order.removeAll { $0 == key }
         order.append(key)
@@ -1188,25 +1229,27 @@ enum ReplayMapGLBPool {
         }
         return view
     }
-
-    static func prewarm(file: URL) {
-        _ = borrow(file)
-    }
 }
 
-/// 地图标注里的 GLB 立体车：独立 scheme，不和车辆页 model-viewer 抢缓存。
+/// 地图上的 GLB 车模与首页共享渲染器，通过独立 scheme 加载。
 final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
     private static let mapScheme = "jhmap3d"
 
     private let schemeHandler: ModelSchemeHandler
-    private(set) var loadedFile: URL?
+    private var loadedFile: URL?
     private var lastYaw = Double.nan
+    private var desiredYaw = 0.0
+    private(set) var isModelReady = false
+    var onRenderStateChange: ((Bool) -> Void)?
 
     static func make() -> ReplayMapGLBView {
         let handler = ModelSchemeHandler.shared
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(handler, forURLScheme: mapScheme)
+        let listener = ModelListener()
+        config.userContentController.add(listener, name: "orbit")
         let view = ReplayMapGLBView(handler: handler, configuration: config)
+        listener.view = view
         view.navigationDelegate = view
         return view
     }
@@ -1234,18 +1277,40 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
         guard let script = ModelViewerAsset.shared.scriptData else { return }
         loadedFile = file
         lastYaw = .nan
+        isModelReady = false
+        onRenderStateChange?(false)
         // token 化路径：与车辆页同理，避免 WKWebView 共享缓存串台（换车后地图车模不变）
         let token = String(UUID().uuidString.prefix(8)).lowercased()
-        schemeHandler.replace(token: token, glb: data, script: script)
-        let html = ModelViewerAsset.mapHTML()
+        schemeHandler.replace(token: token, glb: data, script: script, extra: ModelViewerAsset.shared.webResources)
+        let html = ModelViewerAsset.html(interactive: false, autoRotate: false, replay: true)
         let base = URL(string: "\(Self.mapScheme)://local/\(token)/index.html")!
         loadHTMLString(html, baseURL: base)
     }
 
     func setYaw(_ degrees: Double) {
-        guard abs(degrees - lastYaw) > 0.6 || lastYaw.isNaN else { return }
+        desiredYaw = degrees
+        guard isModelReady, lastYaw.isNaN || abs(degrees - lastYaw) > 0.6 else { return }
         lastYaw = degrees
         evaluateJavaScript("window.jhSetYaw && window.jhSetYaw(\(degrees))", completionHandler: nil)
+    }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        let paused = window == nil ? "true" : "false"
+        evaluateJavaScript("window.jhSetPaused && window.jhSetPaused(\(paused))", completionHandler: nil)
+    }
+
+    private final class ModelListener: NSObject, WKScriptMessageHandler {
+        weak var view: ReplayMapGLBView?
+
+        func userContentController(_ userContentController: WKUserContentController,
+                                   didReceive message: WKScriptMessage) {
+            guard let view, let state = message.body as? [String: Any],
+                  state["ready"] as? Bool == true else { return }
+            view.isModelReady = true
+            view.setYaw(view.desiredYaw)
+            view.onRenderStateChange?(true)
+        }
     }
 
     /// 挂后台 WebContent 进程被回收时，地图上的立体车会消失；回来立即重载
