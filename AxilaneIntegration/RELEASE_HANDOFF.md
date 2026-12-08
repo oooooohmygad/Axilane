@@ -17,3 +17,7 @@ Identity import uses Files > On My iPhone > Axilane > IdentityImport. Donation a
 ## Axilane 1.0.4 (build 374)
 
 Release candidate for the customization isolation and projection optimization merged in PR #28 at `2f757eaf5be330829c31b50704d72a4d50fa7583`. The reviewed source passed all six PR checks. The app and widget use 1.0.4 / 374; release tag and filename are v1.0.4 and Axilane-1.0.4.ipa. The previous public v1.0.3 is immutable. This is a metadata-only version advancement; preserve existing Main cloud build, publication prerequisites, identity handling, and upstream pins. New IPA publication and hardware acceptance are not yet verified.
+
+## Axilane 1.0.5 (build 375)
+
+Apple Pro UI and PR #30 functional fixes; reviewed UI head `6d1b0a1984159c04f215677afd65ef7d2fa14242` passed all five PR checks, including generated opaque 1024px AX brand resources, palette contrast, single-flight and 33-to-37 SOC parser fixtures, complete simulator compile and bundle resource verification. This commit changes release metadata only. App and Widget are 1.0.5 / 375, tag v1.0.5, asset Axilane-1.0.5.ipa. Existing v1.0.4 remains immutable. Main device build and publication checks, real iPhone visual acceptance and hardware charging/CarPlay tests remain pending. No change to identity packaging, signing or upstream pins.

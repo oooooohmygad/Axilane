@@ -325,19 +325,19 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.4",
-      "build": 374,
-      "tag": "v1.0.4",
-      "name": "Axilane v1.0.4",
-      "ipa": "Axilane-1.0.4.ipa",
-      "state": "customization isolation and projection optimization candidate; v1.0.3 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 374\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.5",
+      "build": 375,
+      "tag": "v1.0.5",
+      "name": "Axilane v1.0.5",
+      "ipa": "Axilane-1.0.5.ipa",
+      "state": "Apple Pro UI and charging refresh candidate; v1.0.4 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 375\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "优化 CarPlay 叠画渲染缓存与资源复用，减少重复绘制；实际温度改善待真机验证。",
-        "独立维护黄金锂电协议、设备扫描与连接生命周期、控制器及电池界面，保留共享仪表运行时。",
-        "独立维护 Color Bento 视觉参数、液态玻璃导航和 Apple 风格图标，保持四页功能结构。",
-        "隔离我的页面诊断日志和微信赞赏、车辆控制视觉组件，保持原有功能及资源。",
-        "强化双上游冲突保护和源码替换校验，新增离线回归测试；Jihe 同步继续暂停。"
+        "全新 Apple Pro 视觉系统：苹果式页面层级、钛绿色浅色模式、石墨灰深色模式、自适应液态玻璃导航。",
+        "统一车辆、设备、仪表、我的、登录及辅助页面布局、原生图标、公共控件和品牌启动资源，保留现有业务及通信协议。",
+        "控制器详情统一为实时数据与连接设置，诊断日志使用可扩展显示区域。",
+        "充电刷新独立于页面生命周期，合并同车请求、绕过本地缓存、实时 SOC 优先；灵动岛明确标记过期数据。锁屏持续刷新仍受 iOS 后台限制。",
+        "统一 Widget 与充电、投屏 Live Activity 外观；保持独立定制层及双上游冲突保护。实际车辆、CarPlay 和全页面真机视觉验收仍待验证。"
       ]
     }
   },
