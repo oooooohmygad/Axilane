@@ -419,3 +419,5 @@ require("AppleProBatteryStyle.barGradient" in read("Axilane/Features/Vehicle/Bat
         and "AppleProHeaderControl(symbol: icon" in read("Axilane/Features/Vehicle/MessageInboxView.swift")
         and "AppleProColors.selectionFill" in read("Axilane/Features/Vehicle/VehiclePickerSheet.swift"),
         "Apple Pro vehicle auxiliary surfaces and native device symbols")
+
+subprocess.run(["python3", str(root / "branding/make_icon.py"), "--check"], check=True)

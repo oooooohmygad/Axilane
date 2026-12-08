@@ -30,3 +30,6 @@ Widget-only shared status colours, adaptive layout of vehicle image columns and 
 
 ## Stage 6
 Vehicle battery detail uses adaptive solid card and semantic progress color instead of old saturated blue gradient and decorative repeating pulse. Tire history filters, vehicle picker, message inbox, settings and sign-in typography adopt Apple Pro. Device card icons now use the existing SF Symbol catalog uniformly, including the dashcam. No data, permissions, account actions, polling or device commands changed. App icon bitmap remains unchanged pending binary visual verification.
+
+## Stage 7
+Recolor the original AX polygons using canvasDark, accentDark and chargeDark from AppleProPalette. Generate identical opaque 1024px RGB icon and active BrandMark, retain exact original contour coordinates, and verify raster, vector and launch background consistency via the portable identity audit. Historical imported artwork is not modified. Real-device appearance and all-page visual acceptance remain unverified.

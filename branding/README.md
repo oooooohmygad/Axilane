@@ -4,7 +4,8 @@
 - Active launch/logo asset: `Axilane/Assets.xcassets/BrandMark.imageset/BrandMark.png`.
 - Display name: **Axilane**.
 - Preserved original branding assets in this directory are historical upstream inputs, not active Axilane branding.
-- Do not run the legacy icon generator to overwrite the active Axilane assets.
+- Apple Pro source: `ApplePro.svg`, generated from the shared Swift palette and preserved original AX contours.
+- Regenerate with `python3 branding/make_icon.py`; verify with `python3 branding/make_icon.py --check`. Historical import and mascot assets remain untouched.
 
 ## Owner-authorized reward asset (pending binary upload)
 
