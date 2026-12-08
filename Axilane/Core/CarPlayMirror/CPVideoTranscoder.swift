@@ -115,7 +115,12 @@ final class CPVideoTranscoder {
     private var encoderParamSets: [Data]?
     private var encodedResult: Result<Data, Error>?
     // 缩放走 GPU：软渲染下每帧整幅 CI 缩放会吃掉几十毫秒，直接导致录屏掉帧发卡。
-    private lazy var compositor = CIContext(options: [.cacheIntermediates: false])
+    // Swift static initialization is synchronized; decoder, preview and encoder
+    // share a thread-safe CIContext instead of racing the instance lazy initializer.
+    private static let sharedCompositor = CIContext(options: [.cacheIntermediates: false])
+    private var compositor: CIContext { Self.sharedCompositor }
+    private static let renderColorSpace = CGColorSpaceCreateDeviceRGB()
+    private static let blackCanvas = CIImage(color: .black)
     private var lastCodecFailure: TimeInterval = -1000
     /// BMS 叠画合成目标缓冲（尺寸不变时逐帧复用，避免 1080P@60 逐帧分配）
     private var overlayBuffer: CVPixelBuffer?
@@ -320,7 +325,7 @@ final class CPVideoTranscoder {
             composed,
             to: buffer,
             bounds: CGRect(x: 0, y: 0, width: w, height: h),
-            colorSpace: CGColorSpaceCreateDeviceRGB())
+            colorSpace: Self.renderColorSpace)
         return buffer
     }
 
@@ -625,13 +630,13 @@ final class CPVideoTranscoder {
             }
         }
         // 画面先落在黑底上，再统一烧进 BMS 叠画
-        var composed = transformed.composited(over: CIImage(color: .black))
+        var composed = transformed.composited(over: Self.blackCanvas)
         composed = Self.burnIn(composed, snapshot: snap,
                                canvasWidth: CGFloat(width), canvasHeight: CGFloat(height))
         compositor.render(composed,
                           to: buffer,
                           bounds: CGRect(x: 0, y: 0, width: width, height: height),
-                          colorSpace: CGColorSpaceCreateDeviceRGB())
+                          colorSpace: Self.renderColorSpace)
         return buffer
     }
 

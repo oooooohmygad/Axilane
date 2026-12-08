@@ -207,3 +207,12 @@ require("refreshTimer?.invalidate()" in overlay and "refreshTimer = nil" in over
         and "guard BMSOverlayConfig.enabled else {\n            stopAutoRefresh()" in overlay
         and "BMSOverlayConfig.enabled = value\n                overlaySource.synchronizeEnabled()" in mirror,
         "CarPlay overlay enable/disable timer lifecycle")
+
+# The shared CI context and immutable two-canvas placement cache avoid per-frame setup.
+transcoder = read("Axilane/Core/CarPlayMirror/CPVideoTranscoder.swift")
+require("private static let sharedCompositor = CIContext(" in transcoder
+        and "private lazy var compositor" not in transcoder
+        and transcoder.count("colorSpace: Self.renderColorSpace") == 2
+        and "placements.count == 2" in overlay
+        and "placedOverlay(canvasWidth: canvasWidth, canvasHeight: canvasHeight).composited(over: base)" in overlay,
+        "bounded immutable CarPlay overlay placement cache")

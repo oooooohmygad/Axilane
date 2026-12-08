@@ -255,7 +255,7 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         set { bgLock.withLock { bgFlag = newValue } }
     }
 
-    struct Snapshot: @unchecked Sendable {
+    final class Snapshot: @unchecked Sendable {
         /// Changes with every published bitmap or placement; stable while reused.
         let revision = UUID()
         let image: CGImage
@@ -263,7 +263,34 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
         let widthRatio: CGFloat
         let marginRatio: CGFloat
         /// 手动拖拽位置（画布比例，卡片中心）；nil 用四角预设
-        var point: CGPoint?
+        let point: CGPoint?
+        private let overlayImage: CIImage
+        private let placementLock = NSLock()
+        private var placements: [(size: CGSize, image: CIImage)] = []
+
+        init(image: CGImage, position: BMSOverlayConfig.Position, widthRatio: CGFloat,
+             marginRatio: CGFloat, point: CGPoint?) {
+            self.image = image
+            self.position = position
+            self.widthRatio = widthRatio
+            self.marginRatio = marginRatio
+            self.point = point
+            self.overlayImage = CIImage(cgImage: image)
+        }
+
+        /// Cache only immutable Core Image graphs, not mutable output pixel buffers.
+        /// Two sizes cover the usual source preview and negotiated instrument canvas.
+        fileprivate func placedOverlay(canvasWidth: CGFloat, canvasHeight: CGFloat) -> CIImage {
+            let size = CGSize(width: canvasWidth, height: canvasHeight)
+            placementLock.lock()
+            defer { placementLock.unlock() }
+            if let existing = placements.first(where: { $0.size == size }) { return existing.image }
+            let placed = BMSOverlayBurnIn.positionOverlay(overlayImage, canvasWidth: canvasWidth,
+                                                         canvasHeight: canvasHeight, snapshot: self)
+            if placements.count == 2 { placements.removeFirst() }
+            placements.append((size, placed))
+            return placed
+        }
     }
 
     /// 烧录渲染基准宽：按这个逻辑宽度出图（scale 2 × 300 = 600px 源），
@@ -433,7 +460,13 @@ extension BMSOverlayBurnIn {
         snapshot: Snapshot?
     ) -> CIImage {
         guard let snap = snapshot else { return base }
-        let overlay = CIImage(cgImage: snap.image)
+        return snap.placedOverlay(canvasWidth: canvasWidth, canvasHeight: canvasHeight).composited(over: base)
+    }
+
+    /// Existing positioning math, evaluated once for each cached canvas size.
+    fileprivate nonisolated static func positionOverlay(
+        _ overlay: CIImage, canvasWidth: CGFloat, canvasHeight: CGFloat, snapshot snap: Snapshot
+    ) -> CIImage {
         let targetW = canvasWidth * snap.widthRatio
         let scale = targetW / max(overlay.extent.width, 1)
         let targetH = overlay.extent.height * scale
@@ -447,7 +480,7 @@ extension BMSOverlayBurnIn {
             let placed = overlay
                 .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
                 .transformed(by: CGAffineTransform(translationX: cx - halfW, y: cy - halfH))
-            return placed.composited(over: base)
+            return placed
         }
 
         let marginX = canvasWidth * snap.marginRatio
@@ -471,7 +504,7 @@ extension BMSOverlayBurnIn {
         let placed = overlay
             .transformed(by: CGAffineTransform(scaleX: scale, y: scale))
             .transformed(by: CGAffineTransform(translationX: x, y: y))
-        return placed.composited(over: base)
+        return placed
     }
 }
 
