@@ -325,18 +325,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.6",
-      "build": 376,
-      "tag": "v1.0.6",
-      "name": "Axilane v1.0.6",
-      "ipa": "Axilane-1.0.6.ipa",
-      "state": "Controller protocol entry and unified scan candidate; v1.0.5 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 376\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.7",
+      "build": 377,
+      "tag": "v1.0.7",
+      "name": "Axilane v1.0.7",
+      "ipa": "Axilane-1.0.7.ipa",
+      "state": "3D trajectory replay candidate; v1.0.6 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 377\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "控制器品牌协议卡片直接打开完整原有设置，包括品牌、连接、实时车速、延迟补偿、投屏自动连接、目标设备、测速校准及使用说明。",
-        "删除扫描页重复的控制器设置入口，恢复统一扫描状态栏、顶部重新扫描按钮及搜索空态。",
-        "控制器扫描窗口统一为 15 秒，保留原有品牌协议识别、设备选择及连接记忆；切换分类及进入设置时停止扫描，保持扫描器互斥。",
-        "已连接控制器实时数据详情保留；Apple Pro 视觉、仪表联动、设备通信协议、MFi 打包规则及上游版本保持不变。真机连接与视觉验收仍待验证。"
+        "轨迹回放 3D 模式不再退化成蓝点：车型模型缺失时使用内置立体踏板车，蓝点仅保留给 2D。",
+        "追车镜头从全览尺度收到街区尺度，并沿前方路线取瞄准点，弯道提前入画；暂停时保持近景。",
+        "3D 回放新增「全览 / 跟车」切换和可选夜景底图，其他地图页面不受影响。",
+        "速度着色轨迹、速度曲线、时间轴、仪表联动、设备通信协议、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
   },
