@@ -173,6 +173,16 @@ print("Axilane product identity, bundle groups, update isolation and upstream pr
 device_view = read('Axilane/Features/Device/Views/DeviceTabView.swift')
 device_scan = read('Axilane/Features/Device/Views/DeviceSharedViews.swift')
 device_sheets = read('Axilane/Customizations/Device/DeviceSheets.swift')
+device_lifecycle = read('Axilane/Customizations/Device/DeviceConnectionLifecycle.swift')
+require('AxilaneDeviceConnectionLifecycle(' in device_view
+        and 'deviceLifecycle.syncListPolling()' in device_view
+        and 'deviceLifecycle.leaveDeviceTab()' in device_view
+        and 'deviceLifecycle.clearAllBleCaches {' in device_view
+        and 'private func pauseStores()' not in device_view
+        and 'forgetNativeDevices()' in device_lifecycle
+        and 'ble.disconnectAndClearAll()' in device_lifecycle
+        and 'dashcamStore.stopLive()' in device_lifecycle,
+        'isolated device connection and polling lifecycle')
 require('.modifier(AxilaneDeviceSheets(' in device_view
         and 'struct DeviceSheets: ViewModifier' not in device_view
         and '.sheet(isPresented: $showScan, onDismiss:' in device_sheets

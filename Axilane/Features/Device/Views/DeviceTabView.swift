@@ -64,26 +64,25 @@ struct DeviceTabView: View {
         }
         .onChange(of: activeMainTab) { _, tab in
             if tab == .device {
-                syncListPolling()
+                deviceLifecycle.syncListPolling()
             } else {
                 // 多类同时连接：离开设备页只停扫描，保持已连接设备的轮询；
                 // 记录仪实时画面停掉（RTSP 常驻吃电，回详情页再开）
-                ble.stopScan()
-                dashcamStore.stopLive()
+                deviceLifecycle.leaveDeviceTab()
             }
         }
         .onChange(of: ble.powerState) { _, state in
-            if state == .poweredOn { ble.autoConnectSavedDevice() }
+            if state == .poweredOn { deviceLifecycle.reconnectSavedDevices() }
         }
         .onAppear {
-            ble.autoConnectSavedDevice()
-            syncListPolling()
+            deviceLifecycle.reconnectSavedDevices()
+            deviceLifecycle.syncListPolling()
         }
         .onChange(of: ble.connectedDevices) { _, _ in
-            syncListPolling()
+            deviceLifecycle.syncListPolling()
         }
         .onChange(of: path) { _, newPath in
-            if newPath.isEmpty { syncListPolling() }
+            if newPath.isEmpty { deviceLifecycle.syncListPolling() }
         }
     }
 
@@ -208,99 +207,29 @@ struct DeviceTabView: View {
         DeviceKind.allCases.filter { !DeviceKind.meterKinds.contains($0) }
     }
 
-    /// 已连接的每一类各自跑自己的 Store（多类可同时轮询）。
-    private func syncListPolling() {
-        let kinds = Set(ble.connectedDevices.keys)
-        if kinds.isEmpty {
-            pauseStores()
-            return
-        }
-
-        if kinds.contains(.bms) {
-            bmsStore.attach(ble)
-            bmsStore.startPolling()
-        } else {
-            bmsStore.stopPolling()
-            bmsStore.deactivate()
-        }
-
-        if kinds.contains(.shilanLight) {
-            headlightStore.attach(ble, handlerKey: "headlight")
-            if !headlightStore.paramsLoaded { headlightStore.loadParams() }
-        } else {
-            headlightStore.deactivate()
-        }
-
-        if kinds.contains(.charger) {
-            chargerStore.attach(ble)
-            chargerStore.startPolling()
-        } else {
-            chargerStore.deactivate()
-        }
-
-        if kinds.contains(.dianjingMeter) {
-            dianjingStore.attach(ble)
-            dianjingStore.startPolling()
-        } else {
-            dianjingStore.deactivate()
-        }
-
-        if kinds.contains(.lamp) {
-            lampStore.attach(ble)
-        } else {
-            lampStore.deactivate()
-        }
-
-        if kinds.contains(.meterBlueBabe) {
-            blueBabeStore.attach(ble)
-            blueBabeStore.startPolling()
-        } else {
-            blueBabeStore.deactivate()
-        }
-
-        if kinds.contains(.meterZX) {
-            zxStore.attach(ble)
-            zxStore.startPolling()
-        } else {
-            zxStore.deactivate()
-        }
-
-        if kinds.contains(.meterDL) {
-            dlStore.attach(ble)
-            dlStore.startPolling()
-        } else {
-            dlStore.deactivate()
-        }
+    /// Retain the original view-owned stores; the coordinator never creates new instances.
+    private var deviceLifecycle: AxilaneDeviceConnectionLifecycle {
+        AxilaneDeviceConnectionLifecycle(
+            ble: ble,
+            bmsStore: bmsStore,
+            headlightStore: headlightStore,
+            chargerStore: chargerStore,
+            dianjingStore: dianjingStore,
+            lampStore: lampStore,
+            blueBabeStore: blueBabeStore,
+            zxStore: zxStore,
+            dlStore: dlStore,
+            dashcamStore: dashcamStore
+        )
     }
 
-    /// 停掉全部 Store 的轮询与回调（连接状态不动）；回到设备页由 syncListPolling 恢复
-    private func pauseStores() {
-        bmsStore.stopPolling()
-        headlightStore.deactivate()
-        chargerStore.deactivate()
-        dianjingStore.deactivate()
-        lampStore.deactivate()
-        blueBabeStore.stopPolling()
-        zxStore.stopPolling()
-        dlStore.stopPolling()
-    }
-
-    /// 清除全部蓝牙缓存并断开：BLE 记忆/扫描/日志 + 各设备 Store 缓存
     private func clearAllBleCaches() {
+        deviceLifecycle.clearAllBleCaches {
         #if AXILANE_FULL_RUNTIME
         instrumentRuntime.session?.forgetController()
         instrumentRuntime.session?.forgetBattery()
         #endif
-        ble.disconnectAndClearAll()
-        bmsStore.clearCache()
-        headlightStore.clearCache()
-        chargerStore.clearCache()
-        dianjingStore.clearCache()
-        lampStore.clearCache()
-        blueBabeStore.clearCache()
-        zxStore.clearCache()
-        dlStore.clearCache()
-        syncListPolling()
+        }
     }
 
     /// 标题右侧圆形图标按钮（扫描 / 日志 / 断开）

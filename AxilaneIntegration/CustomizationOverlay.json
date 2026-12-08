@@ -99,6 +99,11 @@
       "path": "Axilane/Customizations/Device/DeviceSheets.swift",
       "owner": "local",
       "role": "device scanner presentation, dismissal handoff and auxiliary sheet lifecycle"
+    },
+    {
+      "path": "Axilane/Customizations/Device/DeviceConnectionLifecycle.swift",
+      "owner": "local",
+      "role": "existing host device polling, reconnect, tab-exit and cache-clear lifecycle coordination"
     }
   ]
 }
