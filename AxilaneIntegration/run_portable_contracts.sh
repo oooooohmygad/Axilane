@@ -33,3 +33,7 @@ swiftc -swift-version 5 Axilane/Customizations/Device/DeviceIconCatalog.swift Ax
 # Phone navigation symbol identities remain stable across design refactors.
 swiftc -swift-version 5 Axilane/Customizations/Design/MainTabIconCatalog.swift AxilaneIntegration/Tests/MainTabIconCatalogTests.swift -o "$WORK/tab_icons"
 "$WORK/tab_icons"
+
+# Foreground charging request single-flight and vehicle-switch cancellation.
+swiftc -swift-version 5 Axilane/Customizations/Charging/ChargeRefreshCoordinator.swift AxilaneIntegration/Tests/ChargeRefreshTests.swift -o "$WORK/charge_refresh"
+"$WORK/charge_refresh"

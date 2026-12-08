@@ -38,6 +38,8 @@ final class AppModel: ObservableObject {
             WidgetSnapshot.persistSelectedVin(selectedVin)
             guard oldValue != selectedVin else { return }
             seedWidgetSnap(for: selectedVin)
+            chargeRefresh.cancel()
+            ChargeLiveActivityController.endAll()
             // 换车后旧电池数据必须清掉，否则详情页会显示上一台车的电压温度/充电态
             batteries = []
             batteriesVin = nil
@@ -250,6 +252,8 @@ final class AppModel: ObservableObject {
     }
 
     func logout() {
+        chargeRefresh.cancel()
+        ChargeLiveActivityController.endAll()
         client.clearSession()
         prefetchTask?.cancel()
         prefetchTask = nil
@@ -375,40 +379,19 @@ final class AppModel: ObservableObject {
 
     // MARK: - 电池
 
-    /// 充电灵动岛节拍（进程级）：不挂在页面视图上——系统 TabView 切走车辆页会取消页面的
-    /// .task（b361 教训：统一节拍循环随 tab 切换死亡，灵动岛停更），放 AppModel 保证
-    /// App 活着就跑。充电期间 10s 一拍：拉电池 → 喂灵动岛；不充电自动退出。
-    private var chargeIslandTask: Task<Void, Never>?
+    private let chargeRefresh = AxilaneChargeRefreshCoordinator()
 
-    /// 灵动岛同步统一入口：先同步一帧，再确保充电节拍活着/停止。
-    func chargeIslandHeartbeat(vehicle: Vehicle, battery: BatteryInfo?) {
-        ChargeLiveActivityController.sync(vehicle: vehicle, battery: battery)
-        let charging = battery?.isLiveCharging == true
-        if charging, chargeIslandTask == nil {
-            chargeIslandTask = Task {
-                while !Task.isCancelled {
-                    try? await Task.sleep(nanoseconds: 10_000_000_000)
-                    guard !Task.isCancelled else { break }
-                    guard liveBatteryOfSelected?.isLiveCharging == true else { break }
-                    guard let vin = selectedVehicle?.vinNo else { continue }
-                    await loadBattery(vin: vin, quiet: true)
-                    if let vehicle = selectedVehicle {
-                        ChargeLiveActivityController.sync(vehicle: vehicle, battery: liveBatteryOfSelected)
-                    }
-                }
-                chargeIslandTask = nil
-            }
-        }
-        if !charging, let task = chargeIslandTask {
-            task.cancel()
-            chargeIslandTask = nil
+    func loadBattery(vin: String, quiet: Bool = false) async {
+        guard isLoggedIn, WidgetSnapshot.sameVin(selectedVehicle?.vinNo, vin) else { return }
+        if !quiet { batteryLoading = true }
+        defer { if !quiet { batteryLoading = false } }
+        await chargeRefresh.refresh(vin: vin) { [weak self] in
+            await self?.fetchBattery(vin: vin)
         }
     }
 
-    func loadBattery(vin: String, quiet: Bool = false) async {
-        if !quiet { batteryLoading = true }
+    private func fetchBattery(vin: String) async {
         batteryError = nil
-        defer { if !quiet { batteryLoading = false } }
 
         do {
             // V2 给充电骨架（功率/充满文案），batteryInfo 覆盖 soc/电压/电流
@@ -432,11 +415,18 @@ final class AppModel: ObservableObject {
                 if let detail = try? await client.get("/v1.0/app/cfmotoserverapp/batteryInfo/detail/\(encoded)"),
                    let extra = BatteryInfo.parse(detail).first,
                    let base = items.first {
-                    items = [base.merged(with: extra)]
+                    // Detail enriches missing fields; it must not overwrite the live endpoint's SOC/status.
+                    items = [extra.merged(with: base)]
                 }
             }
 
-            guard selectedVin == nil || WidgetSnapshot.sameVin(selectedVin, vin) else { return }
+            guard !Task.isCancelled, isLoggedIn, WidgetSnapshot.sameVin(selectedVehicle?.vinNo, vin) else { return }
+            let freshBattery = items.first
+            // A failed poll must not replace a known charging reading or renew its activity timestamp.
+            if freshBattery == nil, liveBatteryOfSelected != nil {
+                batteryError = "云端暂未返回电池数据"
+                return
+            }
             items = chargeHeldItems(vin: vin, fresh: items)
             if let seat {
                 if detailVehicle?.vinNo == vin {
@@ -462,6 +452,11 @@ final class AppModel: ObservableObject {
                     vehicles[index] = vehicles[index].withBattery(battery)
                 }
                 WidgetSnapshot.publish(from: self)
+                // Only committed, non-held cloud observations can refresh Live Activity freshness.
+                if let freshBattery, freshBattery == battery,
+                   !battery.id.hasPrefix("vehicle-"), !battery.isLiveCharging || battery.levelKnown {
+                    ChargeLiveActivityController.sync(vehicle: patched, battery: battery)
+                }
             }
             if items.isEmpty {
                 batteryError = "云端暂未返回电池数据"
@@ -480,6 +475,7 @@ final class AppModel: ObservableObject {
     }
 
     func clearBattery() {
+        chargeRefresh.cancel()
         batteries = []
         batteriesVin = nil
         batteryError = nil

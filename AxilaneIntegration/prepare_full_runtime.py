@@ -113,6 +113,8 @@ def adapt_content(text):
     a = text.index("    @ViewBuilder\n    private var logsRows: some View {")
     b = text.index("    // MARK: Bottom primary action", a)
     logs = text[a:b]
+    # The dedicated logs screen has its own viewport, not the old inline 200pt panel.
+    logs = replace_once(logs, "                    .frame(height: 200)", "                    .frame(minHeight: 240, maxHeight: .infinity)")
     text = text[:a] + text[b:]
     diagnostic_view = """
 /// Original upstream diagnostic controls, hosted by Axilane's Mine tab.
@@ -122,10 +124,10 @@ struct AxilaneNativeDiagnosticLogs: View {
     @State private var copiedLogHint = false
     @State private var exportedShareItem: ShareableURL?
     var body: some View {
-        ScrollView {
-            VStack(spacing: 0) { logsRows }
-                .padding(.horizontal, 16)
-        }
+        VStack(spacing: 0) { logsRows }
+            .padding(.horizontal, 12)
+            .padding(.top, 8)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .background(DS.bg)
         .navigationTitle("诊断日志")
         .navigationBarTitleDisplayMode(.inline)

@@ -149,6 +149,26 @@
       "path": "Axilane/Customizations/Vehicle/VehicleSettingsSectionHeader.swift",
       "owner": "local",
       "role": "vehicle settings group header presentation and semantic icon selection"
+    },
+    {
+      "path": "Axilane/Customizations/Device/ControllerDeviceDetail.swift",
+      "owner": "local",
+      "role": "controller overview using existing session, host metric cards and original configuration sheet"
+    },
+    {
+      "path": "Axilane/Customizations/Charging/ChargeRefreshCoordinator.swift",
+      "owner": "local",
+      "role": "single-flight selected-vehicle charging refresh coordination"
+    },
+    {
+      "path": "Axilane/Customizations/Charging/ChargeRefreshModifier.swift",
+      "owner": "local",
+      "role": "foreground charging refresh independent of tab lifetime"
+    },
+    {
+      "path": "Axilane/Customizations/Charging/ChargeActivitySync.swift",
+      "owner": "local",
+      "role": "ActivityKit synchronization and stale-data policy"
     }
   ]
 }

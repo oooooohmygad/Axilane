@@ -207,7 +207,7 @@ require('.modifier(AxilaneDeviceSheets(' in device_view
         and 'onOpenCompatibleBattery?()' in device_sheets,
         'isolated device sheet lifecycle and dismissal handoff')
 controller_views = read('Axilane/Customizations/Device/ControllerDeviceViews.swift')
-require('AxilaneControllerDeviceDetail(session: session, scanOnEntry: route == .controllerScan)' in device_view,
+require('AxilaneControllerOverview(session: session, scanOnEntry: route == .controllerScan)' in device_view,
         'controller device destination and scanner route')
 require('onOpenController: controllerScanAction' in device_view and 'path.append(InstrumentDeviceRoute.controller)' in device_view
         and 'ble.stopScan()\n        onOpenController()' in device_scan, 'controller discovery handoff')
@@ -268,6 +268,18 @@ require('AxilaneVehicleSideActionCard(' in vehicle_view
         and 'private func sectionIcon' not in vehicle_settings
         and 'private func sectionIcon' in vehicle_section_header,
         'vehicle presentation isolated without moving vehicle commands or permission checks')
+require('AxilaneControllerDeviceDetail(session: session, scanOnEntry: scanSettings)' in read('Axilane/Customizations/Device/ControllerDeviceDetail.swift')
+        and 'session.controllerReadings(now: timeline.date)' in read('Axilane/Customizations/Device/ControllerDeviceDetail.swift'),
+        'controller overview retains original configuration and telemetry')
+require('.presentationDetents([.large])' in settings_entries and '.frame(minHeight: 240, maxHeight: .infinity)' in runtime_adapter,
+        'dedicated full-height diagnostic log viewport')
+charge_model = read('Axilane/Core/AppModel.swift')
+require('chargeRefresh.refresh(vin: vin)' in charge_model and 'extra.merged(with: base)' in charge_model
+        and 'freshBattery == battery' in charge_model and 'chargeIslandTask' not in charge_model
+        and '.modifier(AxilaneChargeRefreshModifier(model: model))' in read('Axilane/App/RootView.swift')
+        and 'context.isStale' in read('AxilaneWidget/ChargeLiveActivity.swift')
+        and 'addingTimeInterval(90)' in read('Axilane/Customizations/Charging/ChargeActivitySync.swift'),
+        'root-scoped single-flight charging and stale presentation')
 require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
 main_tab = read('Axilane/App/MainTabView.swift')
 tab_bar = read('Axilane/Customizations/Design/BentoMainTabBar.swift')

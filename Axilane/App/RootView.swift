@@ -25,6 +25,7 @@ struct RootView: View {
                     .transition(.opacity)
             }
         }
+        .modifier(AxilaneChargeRefreshModifier(model: model))
         .environmentObject(model)
         .environmentObject(themeStore)
         .environmentObject(wallpaperStore)

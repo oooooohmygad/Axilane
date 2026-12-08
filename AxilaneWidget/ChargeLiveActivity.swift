@@ -5,7 +5,7 @@ import WidgetKit
 struct ChargeLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: ChargeActivityAttributes.self) { context in
-            lockBanner(context.state)
+            lockBanner(context.state, stale: context.isStale)
                 .padding(.horizontal, 18)
                 .padding(.vertical, 16)
                 .activityBackgroundTint(Color.black.opacity(0.88))
@@ -14,7 +14,7 @@ struct ChargeLiveActivity: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     VStack(alignment: .leading, spacing: 3) {
-                        Label("充电中", systemImage: "bolt.fill")
+                        Label(context.isStale ? "待刷新" : "充电中", systemImage: "bolt.fill")
                             .font(.system(size: 12, weight: .semibold))
                             .foregroundStyle(.green)
                         Text(context.state.vehicleName)
@@ -29,7 +29,7 @@ struct ChargeLiveActivity: Widget {
                         Text("\(context.state.soc)%")
                             .font(.system(size: 26, weight: .bold, design: .rounded))
                             .monospacedDigit()
-                        etaText(context.state)
+                        (context.isStale ? Text("数据待刷新") : etaText(context.state))
                             .font(.system(size: 11, weight: .medium))
                             .foregroundStyle(.green.opacity(0.9))
                             .lineLimit(1)
@@ -61,7 +61,7 @@ struct ChargeLiveActivity: Widget {
                 Image(systemName: "bolt.fill")
                     .foregroundStyle(.green)
             } compactTrailing: {
-                Text("\(context.state.soc)%")
+                Text(context.isStale ? "--" : "\(context.state.soc)%")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
                     .monospacedDigit()
                     .foregroundStyle(.green)
@@ -98,10 +98,10 @@ struct ChargeLiveActivity: Widget {
         return Text(state.etaText)
     }
 
-    private func lockBanner(_ state: ChargeActivityAttributes.ContentState) -> some View {
+    private func lockBanner(_ state: ChargeActivityAttributes.ContentState, stale: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Label(state.charging ? "车辆充电中" : "充电结束", systemImage: "bolt.car.fill")
+                Label(stale ? "充电数据待刷新" : (state.charging ? "车辆充电中" : "充电结束"), systemImage: "bolt.car.fill")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(.green)
                 Spacer(minLength: 8)
@@ -122,7 +122,7 @@ struct ChargeLiveActivity: Widget {
                     .font(.system(size: 30, weight: .bold, design: .rounded))
                     .monospacedDigit()
                 VStack(alignment: .leading, spacing: 3) {
-                    etaText(state)
+                    (stale ? Text("上次更新 ") + Text(state.updatedAt, style: .time) : etaText(state))
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(.white.opacity(0.78))
                         .lineLimit(1)

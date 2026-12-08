@@ -57,7 +57,7 @@ struct DeviceTabView: View {
                 #if AXILANE_FULL_RUNTIME
                 .navigationDestination(for: InstrumentDeviceRoute.self) { route in
                     if let session = instrumentRuntime.session {
-                        AxilaneControllerDeviceDetail(session: session, scanOnEntry: route == .controllerScan)
+                        AxilaneControllerOverview(session: session, scanOnEntry: route == .controllerScan)
                     }
                 }
                 #endif
