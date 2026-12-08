@@ -15,7 +15,19 @@ final class CPVideoTranscoder {
         case crop   // 居中裁出横幅窗口填满仪表（竖屏导航信息区）
     }
 
-    var scaleMode: ScaleMode = .fit
+    private var storedScaleMode: ScaleMode = .fit
+    var scaleMode: ScaleMode {
+        get {
+            encodeLock.lock()
+            defer { encodeLock.unlock() }
+            return storedScaleMode
+        }
+        set {
+            encodeLock.lock()
+            storedScaleMode = newValue
+            encodeLock.unlock()
+        }
+    }
     /// 解码失效时由上层请求系统重发关键帧（恢复闭环）。
     var onKeyframeNeeded: (() -> Void)?
     /// 新解码帧入库后的通知（解码线程调用）：画中画推帧用（display link 回后台会停摆）
@@ -56,8 +68,11 @@ final class CPVideoTranscoder {
     /// 按协商结果切换输出尺寸（如极核其他尺寸仪表）。下一次编码前生效，
     /// 旧编码器即刻废弃，新会话按新尺寸创建。
     func setOutputSize(width newWidth: Int, height newHeight: Int) {
-        guard newWidth != width || newHeight != height else { return }
         encodeLock.lock()
+        guard newWidth != width || newHeight != height else {
+            encodeLock.unlock()
+            return
+        }
         width = newWidth
         height = newHeight
         let stale = encoder
@@ -71,20 +86,16 @@ final class CPVideoTranscoder {
         MirrorLogStore.append("投屏输出尺寸切换为 \(newWidth)×\(newHeight)")
     }
 
-    /// 异步废弃编码会话：Invalidate 同步等待回调收尾，绝不持锁调用。
-    /// 且必须延迟一拍：摘引用发生在 encodeLatest 取出旧 session 之后，喂帧线程
-    /// 可能正用旧 session 做 EncodeFrame——立即 Invalidate 会与 EncodeFrame
-    /// 并发命中同一 VideoToolbox 会话（不保证线程安全），偶发闪退。
-    /// 延迟 0.5s 后喂帧线程早已换用新 session，旧的一定无人使用。
-    /// 强持有 self 到 Invalidate 结束：Invalidate 可能触发收尾输出回调，
-    /// 回调 refCon 是 passUnretained(self)，若此刻转码器已随投屏页销毁
-    /// （CPMirrorController 是 @StateObject）就是野指针闪退。
+    /// Retire off the main thread after the actual in-flight encode call exits.
+    /// Do not use a guessed delay, and never hold encodeLock during VT callbacks.
+    private let encoderRetirementQueue = DispatchQueue(label: "cp.transcode.encoder.retire", qos: .userInitiated)
+
     private func discardEncoder(_ session: VTCompressionSession?) {
         guard let session else { return }
-        DispatchQueue.global(qos: .userInitiated).asyncAfter(deadline: .now() + 0.5) { [self] in
-            // 先排空在途编码帧再失效：Invalidate 与 in-flight EncodeFrame 并发
-            // 属 VideoToolbox 未定义行为（直接闪退且无 Swift 日志）。
-            // CMTime.invalid = 不设截止时间戳，排空全部已提交帧
+        encoderRetirementQueue.async { [self] in
+            encodeSubmissionLock.lock()
+            defer { encodeSubmissionLock.unlock() }
+            // The callback's unretained self stays valid until all callbacks drain.
             VTCompressionSessionCompleteFrames(session, untilPresentationTimeStamp: .invalid)
             VTCompressionSessionInvalidate(session)
         }
@@ -130,8 +141,10 @@ final class CPVideoTranscoder {
     private static let renderColorSpace = CGColorSpaceCreateDeviceRGB()
     private static let blackCanvas = CIImage(color: .black)
     private var lastCodecFailure: TimeInterval = -1000
-    /// BMS 叠画合成目标缓冲（尺寸不变时逐帧复用，避免 1080P@60 逐帧分配）
-    private var overlayBuffer: CVPixelBuffer?
+    // Separate bounded pools for instrument encoding and PiP composition.
+    // Core Video reuses a buffer only after its previous consumer releases it.
+    private let scaledPool = RenderBufferPool()
+    private let overlayPool = RenderBufferPool()
 
     // MARK: - 输入：CarPlay Annex-B 访问单元
 
@@ -193,8 +206,16 @@ final class CPVideoTranscoder {
         let session: VTCompressionSession
         let force: Bool
         let ticket: UInt
+        let targetWidth: Int
+        let targetHeight: Int
+        let targetFPS: Double
+        let targetScaleMode: ScaleMode
         do {
             session = try ensureEncoder()
+            targetWidth = width
+            targetHeight = height
+            targetFPS = fps
+            targetScaleMode = storedScaleMode
             force = forceKeyframe || encoderParamSets == nil
             encodedResult = nil
             ticket = encodeTickets.begin()
@@ -217,16 +238,21 @@ final class CPVideoTranscoder {
 
         let scaled: CVPixelBuffer
         do {
-            scaled = try fittedBuffer(image)
+            scaled = try fittedBuffer(image, width: targetWidth, height: targetHeight,
+                                      scaleMode: targetScaleMode)
         } catch {
             return nil
         }
+        encodeLock.lock()
+        let stillCurrent = encodeTickets.accepts(ticket)
+        encodeLock.unlock()
+        guard stillCurrent else { return nil }
         let presentation = CMTime(seconds: now, preferredTimescale: 1_000)
         let status = VTCompressionSessionEncodeFrame(
             session,
             imageBuffer: scaled,
             presentationTimeStamp: presentation,
-            duration: CMTime(value: 1, timescale: CMTimeScale(fps)),
+            duration: CMTime(value: 1, timescale: CMTimeScale(targetFPS)),
             frameProperties: force
                 ? [kVTEncodeFrameOptionKey_ForceKeyFrame: true] as CFDictionary
                 : nil,
@@ -312,24 +338,13 @@ final class CPVideoTranscoder {
     }
 
     /// BMS 叠画烧进像素缓冲（没有叠画时返回 nil，调用方用原缓冲）。
-    /// 目标缓冲复用上一次的分配（1080P@60 逐帧新建缓冲会产生可观分配开销）。
+    /// Core Video 池复用已释放的缓冲，避免覆盖其他消费者仍持有的画面。
     private func bufferWithBurnIn(_ image: CVPixelBuffer) -> CVPixelBuffer? {
         let snap = BMSOverlayBurnIn.shared.currentSnapshot()
         guard snap != nil else { return nil }
         let w = CVPixelBufferGetWidth(image)
         let h = CVPixelBufferGetHeight(image)
-        if overlayBuffer == nil || CVPixelBufferGetWidth(overlayBuffer!) != w
-            || CVPixelBufferGetHeight(overlayBuffer!) != h {
-            var buffer: CVPixelBuffer?
-            let status = CVPixelBufferCreate(
-                kCFAllocatorDefault, w, h,
-                kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                [kCVPixelBufferIOSurfacePropertiesKey: [:] ] as CFDictionary,
-                &buffer)
-            guard status == kCVReturnSuccess, let buffer else { return nil }
-            overlayBuffer = buffer
-        }
-        guard let buffer = overlayBuffer else { return nil }
+        guard let buffer = try? overlayPool.acquire(width: w, height: h) else { return nil }
         var composed = CIImage(cvPixelBuffer: image)
         composed = Self.burnIn(composed, snapshot: snap,
                                canvasWidth: CGFloat(w), canvasHeight: CGFloat(h))
@@ -370,10 +385,8 @@ final class CPVideoTranscoder {
             self.jpegLock.lock()
             self.cachedJPEG = nil
             self.jpegLock.unlock()
-            self.scaledBufferLock.lock()
-            self.scaledSlots = (nil, nil)
-            self.scaledBufferLock.unlock()
-            self.overlayBuffer = nil
+            self.scaledPool.reset()
+            self.overlayPool.reset()
         }
     }
 
@@ -593,37 +606,53 @@ final class CPVideoTranscoder {
 
     // MARK: - 缩放
 
-    /// 缩放缓冲双缓冲轮换池：每帧新建 IOSurface（1024×488 约 2MB/帧，25fps ≈ 50MB/s 分配churn）
-    /// 是长时投屏内存压力的主嫌疑。编码非严格同步（输出短轮询最长 200ms），
-    /// 单缓冲有 in-flight 被覆写的风险，双缓冲轮换保证安全。
-    private var scaledSlots: (a: CVPixelBuffer?, b: CVPixelBuffer?) = (nil, nil)
-    private var scaledToggle = false
-    private let scaledBufferLock = NSLock()
+    /// One size-specific pool per render consumer. A bounded allocation threshold
+    /// prevents backlog growth without ever overwriting a retained pixel buffer.
+    private final class RenderBufferPool {
+        private let lock = NSLock()
+        private var pool: CVPixelBufferPool?
+        private var size: (width: Int, height: Int)?
 
-    private func scaledSlot() throws -> CVPixelBuffer {
-        scaledBufferLock.lock()
-        defer { scaledBufferLock.unlock() }
-        let useA = !scaledToggle
-        scaledToggle.toggle()
-        let current = useA ? scaledSlots.a : scaledSlots.b
-        if let buffer = current,
-           CVPixelBufferGetWidth(buffer) == width,
-           CVPixelBufferGetHeight(buffer) == height {
+        func acquire(width: Int, height: Int) throws -> CVPixelBuffer {
+            lock.lock()
+            defer { lock.unlock() }
+            if pool == nil || size?.width != width || size?.height != height {
+                let attributes: [CFString: Any] = [
+                    kCVPixelBufferWidthKey: width,
+                    kCVPixelBufferHeightKey: height,
+                    kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
+                    kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary
+                ]
+                var replacement: CVPixelBufferPool?
+                let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil,
+                                                      attributes as CFDictionary, &replacement)
+                guard status == kCVReturnSuccess, let replacement else {
+                    throw CPError.malformed("创建缩放缓冲池失败（\(status)）")
+                }
+                pool = replacement
+                size = (width, height)
+            }
+            guard let pool else { throw CPError.malformed("缩放缓冲池不可用") }
+            var buffer: CVPixelBuffer?
+            let limits = [kCVPixelBufferPoolAllocationThresholdKey: 4] as CFDictionary
+            let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
+                kCFAllocatorDefault, pool, limits, &buffer)
+            guard status == kCVReturnSuccess, let buffer else {
+                throw CPError.malformed("获取缩放画面失败（\(status)）")
+            }
             return buffer
         }
-        var buffer: CVPixelBuffer?
-        let status = CVPixelBufferCreate(kCFAllocatorDefault, width, height,
-                                         kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                                         [kCVPixelBufferIOSurfacePropertiesKey: [:] ] as CFDictionary,
-                                         &buffer)
-        guard status == kCVReturnSuccess, let buffer else {
-            throw CPError.malformed("分配缩放画面失败（\(status)）")
+
+        func reset() {
+            lock.lock()
+            pool = nil
+            size = nil
+            lock.unlock()
         }
-        if useA { scaledSlots.a = buffer } else { scaledSlots.b = buffer }
-        return buffer
     }
 
-    private func fittedBuffer(_ image: CVPixelBuffer) throws -> CVPixelBuffer {
+    private func fittedBuffer(_ image: CVPixelBuffer, width: Int, height: Int,
+                              scaleMode: ScaleMode) throws -> CVPixelBuffer {
         let sourceWidth = CVPixelBufferGetWidth(image)
         let sourceHeight = CVPixelBufferGetHeight(image)
         let snap = BMSOverlayBurnIn.shared.currentSnapshot()
@@ -631,7 +660,7 @@ final class CPVideoTranscoder {
         if sourceWidth == width, sourceHeight == height, snap == nil {
             return image
         }
-        let buffer = try scaledSlot()
+        let buffer = try scaledPool.acquire(width: width, height: height)
         let source = CIImage(cvPixelBuffer: image)
         let transformed: CIImage
         if sourceWidth == width, sourceHeight == height {

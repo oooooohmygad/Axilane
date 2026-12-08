@@ -235,3 +235,17 @@ require("DashboardDecodeBacklog(limit: 45)" in transcoder
         and "guard decodeBacklog.accepts(generation)" in transcoder
         and "backlogCount = 0" not in transcoder,
         "bounded CarPlay decode backlog and generation isolation")
+
+# Retirement must follow the actual encoder-use critical section, not a guessed timer.
+# Pixel buffer reuse must be owned by Core Video and bounded separately per consumer.
+require("encoderRetirementQueue.async { [self] in" in transcoder
+        and "encodeSubmissionLock.lock()" in transcoder
+        and "defer { encodeSubmissionLock.unlock() }" in transcoder
+        and "asyncAfter(deadline: .now() + 0.5)" not in transcoder
+        and "CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(" in transcoder
+        and "kCVPixelBufferPoolAllocationThresholdKey: 4" in transcoder
+        and "private let scaledPool = RenderBufferPool()" in transcoder
+        and "private let overlayPool = RenderBufferPool()" in transcoder
+        and "scaledSlots" not in transcoder
+        and "scaled = try fittedBuffer(image, width: targetWidth, height: targetHeight" in transcoder,
+        "CarPlay encoder retirement and bounded render buffer ownership")
