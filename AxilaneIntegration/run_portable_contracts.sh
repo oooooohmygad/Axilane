@@ -8,10 +8,13 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 sources=(
   Axilane/Features/Dashboard/DashboardTelemetry.swift
+  Axilane/Customizations/Projection/ProjectionPerformanceContracts.swift
+  Axilane/Customizations/Dashboard/BatteryRelay.swift
   Axilane/Features/Dashboard/ProjectionSessionGate.swift
   Axilane/Features/Dashboard/InstrumentPeripheralOwnership.swift
   AxilaneIntegration/Tests/DashboardContractsTests.swift
 )
+python3 AxilaneIntegration/test_customization_overlay.py
 swiftc --version
 for source in "${sources[@]}"; do
   printf '%s %s\n' "$(git hash-object "$source")" "$source"

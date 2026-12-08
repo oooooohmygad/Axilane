@@ -250,19 +250,10 @@ require("encoderRetirementQueue.async { [self] in" in transcoder
         and "scaled = try fittedBuffer(image, width: targetWidth, height: targetHeight" in transcoder,
         "CarPlay encoder retirement and bounded render buffer ownership")
 
-# Build exactly the reviewed local projection replacements; keep original base files
-# separately tracked. A changed base requires a deliberate compatibility review.
-import hashlib
-overlay_manifest = json.loads(read("AxilaneIntegration/CustomizationOverlay.json"))
-require(overlay_manifest["local_root"] in cfg["protected_paths"], "protected customization root")
-require(cfg["customization_isolation"]["manifest"] == "AxilaneIntegration/CustomizationOverlay.json", "customization manifest binding")
-require(len(overlay_manifest["replacements"]) == 4, "reviewed projection replacement set")
-for mapping in overlay_manifest["replacements"]:
-    original, replacement = mapping["base_path"], mapping["local_path"]
-    require(original.startswith("Axilane/") and replacement.startswith(overlay_manifest["local_root"]), "disjoint source ownership")
-    require(original != replacement and (root / replacement).is_file(), "local replacement present")
-    relative = original.removeprefix("Axilane/")
-    require(project.count('          - "' + relative + '"') == 1, "exclude original from XcodeGen: " + original)
-    data = (root / original).read_bytes()
-    blob = hashlib.sha1(b"blob " + str(len(data)).encode("ascii") + b"\0" + data).hexdigest()
-    require(blob == mapping["reviewed_base_blob"], "base drift; review and port upstream changes before updating lock: " + original)
+# Validate source ownership, base drift and the exact active XcodeGen replacement set.
+from customization_overlay import validate_overlay
+try:
+    validate_overlay(root, json.loads(read("AxilaneIntegration/CustomizationOverlay.json")), cfg, project)
+except ValueError as exc:
+    require(False, str(exc))
+print("Axilane physical customization boundaries verified.")

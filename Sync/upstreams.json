@@ -116,7 +116,8 @@
     "Axilane/Core/CarPlayMirror/MirrorCrashCatcher.swift",
     "AxilaneIntegration/validate_full_runtime.sh",
     ".gitignore",
-    ".github/workflows/axilane-ios-release-candidate.yml"
+    ".github/workflows/axilane-ios-release-candidate.yml",
+    "Axilane/Core/CarPlayMirror/CPVideoTranscoder.swift"
   ],
   "review_required": [
     "license",
@@ -328,7 +329,7 @@
     "jihe": "reviewed product base and physically separate local build replacements; private source remains paused",
     "ninebot": "pinned source plus generated adapter, no direct upstream repository edits",
     "upstream_drift": "block build until mapped base changes are reviewed and ported; do not silently mask upstream functionality",
-    "scope": "projection optimization lane first; older direct customizations require separate migration"
+    "scope": "projection replacement lane plus independent performance contracts and native battery relay; older direct customizations require separate migration"
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"
 }

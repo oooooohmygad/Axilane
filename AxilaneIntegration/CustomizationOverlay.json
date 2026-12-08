@@ -41,5 +41,17 @@
     "AxilaneIntegration/",
     "Sync/"
   ],
-  "policy": "Keep originals separately tracked, compile exactly one local implementation, fail closed on base drift; review upstream changes and ports explicitly. Do not claim full project isolation until remaining inherited seams are migrated."
+  "policy": "Keep originals separately tracked, compile exactly one local implementation, fail closed on base drift; review upstream changes and ports explicitly. Do not claim full project isolation until remaining inherited seams are migrated.",
+  "local_modules": [
+    {
+      "path": "Axilane/Customizations/Projection/ProjectionPerformanceContracts.swift",
+      "owner": "local",
+      "role": "pure projection cache identities and codec queue contracts"
+    },
+    {
+      "path": "Axilane/Customizations/Dashboard/BatteryRelay.swift",
+      "owner": "local",
+      "role": "native instrument host battery relay deduplication"
+    }
+  ]
 }
