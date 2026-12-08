@@ -13,3 +13,7 @@ Owner confirmed the app is their own development and explicitly requested the or
 ## Axilane 1.0.1 (build 371)
 
 Identity import uses Files > On My iPhone > Axilane > IdentityImport. Donation and partner content is removed. Application and Widget source directories now use Axilane names. Updates and version history use only the Axilane GitHub Releases repository. The first release v1.0.0 is published; this patch will be released after cloud validation. Existing storage/protocol compatibility is preserved where required. No accessory private keys in the IPA.
+
+## Axilane 1.0.4 (build 374)
+
+Release candidate for the customization isolation and projection optimization merged in PR #28 at `2f757eaf5be330829c31b50704d72a4d50fa7583`. The reviewed source passed all six PR checks. The app and widget use 1.0.4 / 374; release tag and filename are v1.0.4 and Axilane-1.0.4.ipa. The previous public v1.0.3 is immutable. This is a metadata-only version advancement; preserve existing Main cloud build, publication prerequisites, identity handling, and upstream pins. New IPA publication and hardware acceptance are not yet verified.
