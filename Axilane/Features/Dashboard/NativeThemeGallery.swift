@@ -31,15 +31,18 @@ struct NativeThemeGallery: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: AppleProPageLayout.sectionSpacing) {
+            AppleProSectionLabel(title: "主题预览")
             if let theme = focused { hero(theme) }
+            AppleProSectionLabel(title: "主题选择")
             HStack(spacing: 14) {
                 ForEach(NativeThemeSelection.Category.allCases, id: \.self) { value in
                     Button { category = value } label: {
                         VStack(spacing: 5) {
                             Text(value.rawValue).font(.subheadline.weight(category == value ? .semibold : .regular))
-                            Capsule().fill(category == value ? BentoTokens.accentFill : Color.clear).frame(height: 3)
-                        }.fixedSize(horizontal: true, vertical: false).foregroundStyle(BentoTokens.text)
+                            Capsule().fill(category == value ? AppleProColors.action : Color.clear).frame(height: 3)
+                        }.fixedSize(horizontal: true, vertical: false).foregroundStyle(category == value ? AppleProColors.action : Theme.secondary)
+                            .frame(minHeight: 44)
                     }.buttonStyle(.plain).accessibilityAddTraits(category == value ? .isSelected : [])
                 }
                 Spacer(minLength: 2)
@@ -163,7 +166,7 @@ struct NativeThemeGallery: View {
                     .font(.caption2).foregroundStyle(BentoTokens.secondary).lineLimit(2)
                 Spacer(minLength: 2)
                 Toggle("模拟骑行", isOn: $simulated).font(.caption2).fixedSize()
-                    .tint(BentoTokens.accentFill)
+                    .tint(AppleProColors.action)
             }
             HStack(spacing: 6) {
                 HStack(spacing: 2) {
@@ -176,8 +179,8 @@ struct NativeThemeGallery: View {
                         } label: {
                             Text(value.rawValue).font(.caption2.weight(.medium)).lineLimit(1)
                                 .minimumScaleFactor(0.75).frame(maxWidth: .infinity, minHeight: 34)
-                                .foregroundStyle(mode == value ? BentoTokens.coloredInk : BentoTokens.text)
-                                .background(mode == value ? BentoTokens.accentFill : Color.clear, in: RoundedRectangle(cornerRadius: 8))
+                                .foregroundStyle(mode == value ? AppleProColors.selectionInk : Theme.secondary)
+                                .background(mode == value ? AppleProColors.selectionFill : Color.clear, in: RoundedRectangle(cornerRadius: 8))
                         }.buttonStyle(.plain)
                     }
                 }.padding(3).background(BentoTokens.elevated, in: RoundedRectangle(cornerRadius: 12))
@@ -188,7 +191,7 @@ struct NativeThemeGallery: View {
             Text(modeDescription).font(.caption2).foregroundStyle(BentoTokens.secondary)
                 .onTapGesture { if mode == .navigation && !simulated { showingNavigation = true } }
                 .accessibilityAddTraits(mode == .navigation ? .isButton : [])
-        }.padding(10).background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: BentoTokens.cardRadius))
+        }.padding(12).appleProCardSurface(radius: BentoTokens.cardRadius)
     }
 
     private func overlayButton(_ icon: String, label: String, action: @escaping () -> Void) -> some View {
@@ -225,17 +228,16 @@ struct NativeThemeGallery: View {
                         .font(.caption2).foregroundStyle(BentoTokens.secondary).lineLimit(1)
                 }.foregroundStyle(BentoTokens.text)
             }.buttonStyle(.plain)
-        }.padding(8).background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: 16))
+        }.padding(8).appleProCardSurface(radius: 16)
             .overlay(RoundedRectangle(cornerRadius: 16)
-                .strokeBorder(store.activeTheme == theme ? BentoTokens.accentFill : focused == theme ? BentoAccent.lavender.fill : .clear, lineWidth: 2))
+                .strokeBorder(store.activeTheme == theme ? AppleProColors.action : focused == theme ? AppleProColors.selectionInk : .clear, lineWidth: 2))
     }
 
     private func filterButton(_ label: String, value: ThemeStyleTag?) -> some View {
         Button { style = value } label: {
-            Text(label).font(.caption).padding(.horizontal, 10).padding(.vertical, 7)
-                .foregroundStyle(style == value ? BentoTokens.coloredInk : BentoTokens.text)
-                .background(style == value ? BentoAccent.lavender.fill : BentoTokens.surface, in: Capsule())
-        }.buttonStyle(.plain)
+            Text(label).font(.footnote.weight(.medium))
+                .appleProSelection(style == value)
+        }.buttonStyle(.plain).accessibilityAddTraits(style == value ? .isSelected : [])
     }
 
     private func step(_ direction: Int) {

@@ -127,7 +127,9 @@
     "Axilane/Features/Device/Views/DLMeterDetailView.swift",
     "Axilane/Features/Device/Views/DianjingDetailView.swift",
     "Axilane/Features/Device/Views/ZxMeterDetailView.swift",
-    "Axilane/Features/Device/Dashcam/DashcamDetailView.swift"
+    "Axilane/Features/Device/Dashcam/DashcamDetailView.swift",
+    "Axilane/Features/Device/Dashcam/DashcamSettingsView.swift",
+    "Axilane/Features/Device/Dashcam/DashcamFilesView.swift"
   ],
   "review_required": [
     "license",

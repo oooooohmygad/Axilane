@@ -31,3 +31,11 @@ def native_phone_colors(root: Path):
         "cardRadius: CGFloat = 20": "cardRadius: CGFloat = 20",
         "innerRadius: CGFloat = 14": "innerRadius: CGFloat = 13",
     }
+
+
+def native_gallery_layout():
+    """Exact pinned phone layout anchors. Preview sizing, artwork and gestures are untouched."""
+    return {
+        "                        VStack(spacing: 8) {\n                            filterSection(horizontalPadding: 0)": "                        VStack(spacing: 12) {\n                            filterSection(horizontalPadding: 0)",
+        "                    VStack(spacing: 8) {\n                        previewStage(maxPreviewHeight: geo.size.height * 0.27)": "                    VStack(spacing: 12) {\n                        previewStage(maxPreviewHeight: geo.size.height * 0.27)",
+    }

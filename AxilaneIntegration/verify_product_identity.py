@@ -394,3 +394,10 @@ for path in ["Axilane/Features/Device/Views/BMSDetailView.swift","Axilane/Featur
     require("AppleProDeviceDetailStack" in read(path), "shared device detail layout: " + path)
     require("AppleProDeviceSection(" in read(path), "device detail hierarchy: " + path)
 require("AppleProColors.selectionInk" in read("Axilane/Features/Dashboard/DashboardEntryView.swift"), "fallback dashboard chrome")
+
+require("native_gallery_layout().items()" in runtime_adapter
+        and "appleProSelection(style == value)" in read("Axilane/Features/Dashboard/NativeThemeGallery.swift")
+        and "AppleProSectionLabel(title: \"连接与投屏\")" in read("Axilane/Customizations/Projection/MirrorView+Settings.swift")
+        and "appleProSelection(filter == option)" in read("Axilane/Features/Device/Dashcam/DashcamFilesView.swift")
+        and "AppleProPalette.accentDark" in read("Axilane/Branding/StartupAnimation.swift"),
+        "Apple Pro instrument, auxiliary settings and launch chrome")

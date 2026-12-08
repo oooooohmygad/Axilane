@@ -168,7 +168,7 @@ struct NativeDashboardSettings: View {
             }
             .background(BentoTokens.canvas)
             .foregroundStyle(BentoTokens.text)
-            .tint(BentoTokens.text)
+            .tint(AppleProColors.action)
             .navigationTitle("设置")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -180,7 +180,7 @@ struct NativeDashboardSettings: View {
     private func settingSwitch(_ title: String, _ detail: String, _ icon: String,
                                _ accent: BentoAccent, _ value: Binding<Bool>) -> some View {
         DashboardReferenceRow(title: title, subtitle: detail, symbol: icon, accent: accent) {
-            Toggle(title, isOn: value).labelsHidden().tint(BentoTokens.accentFill)
+            Toggle(title, isOn: value).labelsHidden().tint(AppleProColors.action)
         }
     }
 
@@ -193,11 +193,11 @@ struct NativeDashboardSettings: View {
 
     private func group<Content: View>(_ title: String, @ViewBuilder content: () -> Content) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.footnote.weight(.medium)).foregroundStyle(BentoTokens.secondary).padding(.leading, 4)
+            AppleProSectionLabel(title: title)
             VStack(alignment: .leading, spacing: 10, content: content)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(BentoTokens.cardInset)
-                .background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: BentoTokens.cardRadius))
+                .appleProCardSurface(radius: BentoTokens.cardRadius)
         }
     }
 

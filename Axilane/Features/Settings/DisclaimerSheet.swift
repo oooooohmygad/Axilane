@@ -47,7 +47,7 @@ struct DisclaimerSheet: View {
                 .foregroundStyle(Theme.brand)
                 .padding(.top, 2)
             markdownText(DisclaimerContent.intro)
-                .font(.system(size: 13))
+                .font(.body)
                 .foregroundStyle(Theme.label)
                 .fixedSize(horizontal: false, vertical: true)
         }
@@ -60,13 +60,13 @@ struct DisclaimerSheet: View {
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(section.highlight ? Theme.orange : Theme.brand)
                 Text(section.title)
-                    .font(.system(size: 15, weight: .bold))
+                    .font(.headline)
                     .foregroundStyle(section.highlight ? Theme.orange : Theme.label)
             }
 
             ForEach(section.lines, id: \.self) { line in
                 markdownText(line)
-                    .font(.system(size: 12.5))
+                    .font(.footnote)
                     .foregroundStyle(Theme.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }

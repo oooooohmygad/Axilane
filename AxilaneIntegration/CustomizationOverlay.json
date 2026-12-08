@@ -204,6 +204,11 @@
       "path": "Axilane/Customizations/Device/AppleProDeviceDetailLayout.swift",
       "owner": "local",
       "role": "shared device detail spacing and section hierarchy; no protocol, store or action ownership"
+    },
+    {
+      "path": "Axilane/Customizations/Design/AppleProSelectionStyle.swift",
+      "owner": "local",
+      "role": "Apple Pro reusable selection filters and accessible touch target"
     }
   ]
 }

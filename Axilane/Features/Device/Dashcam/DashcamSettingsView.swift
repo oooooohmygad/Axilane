@@ -313,12 +313,13 @@ struct DashcamSettingsView: View {
     @State private var passwordText = ""
     @State private var busy = false
 
-    private let accent = Color(hex: 0x8B5CF6)
+    private let accent = AppleProColors.action
     private var store: DashcamStore { DashcamStore.shared }
 
     var body: some View {
         ScrollView(showsIndicators: false) {
-            VStack(spacing: 14) {
+            AppleProDeviceDetailStack(bottom: 40) {
+                AppleProSectionLabel(title: "设备配置")
                 nameCard
                 if settings.loading && settings.rows.isEmpty {
                     ProgressView("正在读取设置…")
@@ -329,6 +330,7 @@ struct DashcamSettingsView: View {
                 } else if !settings.rows.isEmpty {
                     paramCard
                 }
+                AppleProSectionLabel(title: "设备信息")
                 infoCard
                 if !settings.message.isEmpty {
                     Text(settings.message)
@@ -336,12 +338,11 @@ struct DashcamSettingsView: View {
                         .foregroundStyle(Theme.orange)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
+                AppleProSectionLabel(title: "存储与重置")
                 formatButton
                 resetButton
             }
-            .padding(.horizontal, 14)
-            .padding(.top, 10)
-            .padding(.bottom, 40)
+
         }
         .background(Theme.groupedBackground)
         .navigationTitle("设置")

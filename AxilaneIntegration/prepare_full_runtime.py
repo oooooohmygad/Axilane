@@ -11,7 +11,7 @@ import shutil
 import subprocess
 import tempfile
 from apply_transport_overlay import apply as apply_transport_overlay
-from apple_pro_design import native_phone_colors
+from apple_pro_design import native_phone_colors, native_gallery_layout
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -324,6 +324,8 @@ def adapt_gallery(text):
     # Present above the host's entire tab shell, not inside its clipped content.
     text = replace_once(text, "        .overlay {\n            if isZoomed {\n                zoomOverlay\n                    .transition(.opacity)\n            }\n        }\n        .animation(.easeInOut(duration: 0.18), value: isZoomed)", "        .fullScreenCover(isPresented: $isZoomed) {\n            zoomOverlay\n                .frame(maxWidth: .infinity, maxHeight: .infinity)\n                .background(Color.black.ignoresSafeArea())\n        }")
     text = replace_once(text, "            } else {\n                previewEngine.pauseSimulation()\n            }\n        }\n        .onChange(of: scenePhase)", "            } else {\n                isZoomed = false\n                previewEngine.pauseSimulation()\n            }\n        }\n        .onChange(of: scenePhase)")
+    for before, after in native_gallery_layout().items():
+        text = replace_once(text, before, after)
     return text
 
 def adapt_credentials(text):

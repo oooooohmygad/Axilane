@@ -107,15 +107,14 @@ extension MirrorView {
             onClose: { showSettings = false }
         ) {
             ScrollView(showsIndicators: false) {
-                VStack(spacing: 14) {
+                AppleProDeviceDetailStack(bottom: 36) {
+                    AppleProSectionLabel(title: "连接与投屏")
                     wifiSetupCard
                     outputSettingsCard
+                    AppleProSectionLabel(title: "画面与叠画")
                     displayConfigCard
                     bmsOverlaySettingsCard
                 }
-                .padding(.horizontal, Theme.page)
-                .padding(.top, 4)
-                .padding(.bottom, 36)
             }
             .background(Theme.groupedBackground)
         }
@@ -329,7 +328,7 @@ extension MirrorView {
                                 } label: {
                                     Text(item.title)
                                         .font(.system(size: 12, weight: .semibold))
-                                        .foregroundStyle(bmsOverlaySize == item ? Color.white : Theme.label)
+                                        .foregroundStyle(bmsOverlaySize == item ? AppleProColors.onAction : Theme.label)
                                         .frame(maxWidth: .infinity)
                                         .frame(height: 32)
                                         .background(
