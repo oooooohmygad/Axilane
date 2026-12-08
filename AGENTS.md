@@ -58,3 +58,5 @@ The independent-history branch descends from the original target main and import
 - ProjectionRenderResources.swift owns the reusable GPU context, color space, background and bounded Core Video pools without depending on the upstream codec error type. Both full-runtime and native-preview generators must validate customization ownership and base drift before modifying disposable upstream checkout or generating a project.
 
 - Keep the HUD view, refresh lifecycle, and immutable placement/cache implementation separate. `OverlayPlacementCache.swift` depends on the local pure geometry contract, not the upstream configuration or transport types. Preserve positioning semantics with portable regression tests.
+
+- Golden lithium captured-frame decoder is now compiled from the local Device customization path; the pre-isolation file is retained for comparison only. Preserve the original protocol bytes and run the captured DD03/DD04 tests against the active local implementation. Do not change request scope or device ownership as part of a path migration.

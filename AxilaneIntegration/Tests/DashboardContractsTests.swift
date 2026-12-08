@@ -129,14 +129,17 @@ struct DashboardContractsTests {
             AxilaneOverlayPlacement.resolve(imageSize: imageSize, canvasSize: canvas,
                 corner: corner, widthRatio: 0.2, marginRatio: 0.05, point: point)
         }
+        func matchesOrigin(_ placement: AxilaneOverlayPlacement, _ x: CGFloat, _ y: CGFloat) -> Bool {
+            placement.origin.x == x && placement.origin.y == y
+        }
         precondition(position(.topLeading).scale == 0.5)
-        precondition(position(.topLeading).origin == CGPoint(x: 50, y: 375))
-        precondition(position(.topTrailing).origin == CGPoint(x: 750, y: 375))
-        precondition(position(.bottomLeading).origin == CGPoint(x: 50, y: 25))
-        precondition(position(.bottomTrailing).origin == CGPoint(x: 750, y: 25))
-        precondition(position(.topLeading, CGPoint(x: 0.5, y: 0.5)).origin == CGPoint(x: 400, y: 200))
-        precondition(position(.topLeading, .zero).origin == CGPoint(x: 4, y: 4))
-        precondition(position(.bottomTrailing, CGPoint(x: 1, y: 1)).origin == CGPoint(x: 796, y: 396))
+        precondition(matchesOrigin(position(.topLeading), 50, 375))
+        precondition(matchesOrigin(position(.topTrailing), 750, 375))
+        precondition(matchesOrigin(position(.bottomLeading), 50, 25))
+        precondition(matchesOrigin(position(.bottomTrailing), 750, 25))
+        precondition(matchesOrigin(position(.topLeading, CGPoint(x: 0.5, y: 0.5)), 400, 200))
+        precondition(matchesOrigin(position(.topLeading, .zero), 4, 4))
+        precondition(matchesOrigin(position(.bottomTrailing, CGPoint(x: 1, y: 1)), 796, 396))
         precondition(position(.topLeading, .zero) == position(.bottomTrailing, .zero))
         let gate = ProjectionSessionGate()
         guard let first = gate.acquire(.carPlay) else { fatalError("first lease denied") }

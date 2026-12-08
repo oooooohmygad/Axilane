@@ -31,6 +31,13 @@
       "reviewed_base_blob": "89d3b084753e56d3b5bfbc7d33746e07536aac05",
       "upstream_family": "jihe",
       "strategy": "explicit_build_replacement"
+    },
+    {
+      "base_path": "Axilane/Features/Device/BLE/HuangjinProtocol.swift",
+      "local_path": "Axilane/Customizations/Device/HuangjinProtocol.swift",
+      "reviewed_base_blob": "74a344410819bef5b81fc2bbc31adde766553bfb",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
     }
   ],
   "local_owned_roots": [

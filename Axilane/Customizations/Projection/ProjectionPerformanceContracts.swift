@@ -84,6 +84,12 @@ struct AxilaneOverlayPlacement: Equatable {
     let scale: CGFloat
     let origin: CGPoint
 
+    // Explicit scalar equality also works in Foundation-only macOS CLI builds,
+    // where CoreGraphics overlay conformances may not be imported.
+    static func == (lhs: Self, rhs: Self) -> Bool {
+        lhs.scale == rhs.scale && lhs.origin.x == rhs.origin.x && lhs.origin.y == rhs.origin.y
+    }
+
     static func resolve(imageSize: CGSize, canvasSize: CGSize, corner: AxilaneOverlayCorner,
                         widthRatio: CGFloat, marginRatio: CGFloat, point: CGPoint?) -> Self {
         let targetW = canvasSize.width * widthRatio
