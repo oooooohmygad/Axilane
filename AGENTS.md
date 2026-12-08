@@ -60,3 +60,5 @@ The independent-history branch descends from the original target main and import
 - Keep the HUD view, refresh lifecycle, and immutable placement/cache implementation separate. `OverlayPlacementCache.swift` depends on the local pure geometry contract, not the upstream configuration or transport types. Preserve positioning semantics with portable regression tests.
 
 - Golden lithium captured-frame decoder is now compiled from the local Device customization path; the pre-isolation file is retained for comparison only. Preserve the original protocol bytes and run the captured DD03/DD04 tests against the active local implementation. Do not change request scope or device ownership as part of a path migration.
+
+- Keep Golden lithium discovery and host telemetry conversion in the registered Device customization files. BMSBrand, DeviceBLEManager and BMSStore are existing host seams; preserve their dispatch and ownership logic and use the local adapters for the extracted policy. Do not infer battery direction from current sign.

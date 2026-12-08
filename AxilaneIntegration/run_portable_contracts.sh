@@ -23,5 +23,5 @@ swiftc -swift-version 5 "${sources[@]}" -o "$WORK/contracts"
 "$WORK/contracts"
 
 # Golden lithium captured-frame regression; no CoreBluetooth or hardware required.
-swiftc -swift-version 5 Axilane/Customizations/Device/HuangjinProtocol.swift AxilaneIntegration/Tests/HuangjinProtocolTests.swift -o "$WORK/huangjin"
+swiftc -swift-version 5 Axilane/Customizations/Device/HuangjinProtocol.swift Axilane/Customizations/Device/HuangjinDiscovery.swift AxilaneIntegration/Tests/HuangjinProtocolTests.swift -o "$WORK/huangjin"
 "$WORK/huangjin"

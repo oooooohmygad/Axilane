@@ -138,9 +138,9 @@ struct DashboardContractsTests {
         precondition(matchesOrigin(position(.bottomLeading), 50, 25))
         precondition(matchesOrigin(position(.bottomTrailing), 750, 25))
         precondition(matchesOrigin(position(.topLeading, CGPoint(x: 0.5, y: 0.5)), 400, 200))
-        precondition(matchesOrigin(position(.topLeading, .zero), 4, 4))
+        precondition(matchesOrigin(position(.topLeading, CGPoint(x: 0, y: 0)), 4, 4))
         precondition(matchesOrigin(position(.bottomTrailing, CGPoint(x: 1, y: 1)), 796, 396))
-        precondition(position(.topLeading, .zero) == position(.bottomTrailing, .zero))
+        precondition(position(.topLeading, CGPoint(x: 0, y: 0)) == position(.bottomTrailing, CGPoint(x: 0, y: 0)))
         let gate = ProjectionSessionGate()
         guard let first = gate.acquire(.carPlay) else { fatalError("first lease denied") }
         precondition(gate.acquire(.nativeDashboard) == nil)

@@ -74,6 +74,16 @@
       "path": "Axilane/Customizations/Projection/OverlayPlacementCache.swift",
       "owner": "local",
       "role": "transport-independent immutable overlay placement cache"
+    },
+    {
+      "path": "Axilane/Customizations/Device/HuangjinDiscovery.swift",
+      "owner": "local",
+      "role": "independent Golden lithium discovery and GATT compatibility policy"
+    },
+    {
+      "path": "Axilane/Customizations/Device/HuangjinTelemetryAdapter.swift",
+      "owner": "local",
+      "role": "Golden lithium reading to host telemetry mapping"
     }
   ]
 }

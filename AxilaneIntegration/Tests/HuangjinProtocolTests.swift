@@ -7,6 +7,16 @@ struct HuangjinProtocolTests {
         return Data(stride(from:0,to:chars.count,by:2).map { UInt8(String(chars[$0...$0+1]),radix:16)! })
     }
     static func main() {
+        precondition(AxilaneHuangjinDiscovery.matchesName(" 03hj123 "))
+        precondition(AxilaneHuangjinDiscovery.matchesName("hjeb-01"))
+        precondition(AxilaneHuangjinDiscovery.matchesName("黄金锂电-01"))
+        precondition(!AxilaneHuangjinDiscovery.matchesName("JBD-HJEB"))
+        precondition(AxilaneHuangjinDiscovery.matchesService("ff04"))
+        precondition(AxilaneHuangjinDiscovery.matchesService("0000FF04-0000-1000-8000-00805f9b34fb"))
+        precondition(!AxilaneHuangjinDiscovery.matchesService("FF00"))
+        precondition(AxilaneHuangjinDiscovery.isCompatibleNotifyError(NSError(domain: "CBATTErrorDomain", code: 10)))
+        precondition(!AxilaneHuangjinDiscovery.isCompatibleNotifyError(NSError(domain: "CBATTErrorDomain", code: 3)))
+        precondition(!AxilaneHuangjinDiscovery.isCompatibleNotifyError(nil))
         let p = HuangjinProtocol()
         precondition(p.nextRequest(now:0) == HuangjinProtocol.basicRequest)
         let main = data("DD03002D1F320000176517700014348800000000000033640318030B980B8B0B970000001770176500BB00001800000040F90977")
