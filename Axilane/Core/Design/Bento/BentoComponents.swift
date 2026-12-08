@@ -7,7 +7,15 @@ enum BentoAccent: UInt32 {
     case pink = 0xF2A6D8
     case sage = 0x97AD7B
     case sky = 0xA8CCF8
-    var fill: Color { Color(hex: rawValue) }
+    var fill: Color {
+        switch self {
+        case .lavender: return AppleProColors.adaptive(AppleProPalette.lavender, AppleProPalette.lavenderDark)
+        case .amber: return AppleProColors.adaptive(AppleProPalette.amber, AppleProPalette.amberDark)
+        case .lime, .sage: return AppleProColors.adaptive(AppleProPalette.sage, AppleProPalette.sageDark)
+        case .pink: return AppleProColors.adaptive(AppleProPalette.pink, AppleProPalette.pinkDark)
+        case .sky: return AppleProColors.adaptive(AppleProPalette.sky, AppleProPalette.skyDark)
+        }
+    }
 }
 
 struct BentoIconBadge: View {
@@ -48,7 +56,7 @@ struct BentoActionRow: View {
             }
             .frame(minHeight: BentoTokens.controlHeight)
             .padding(BentoTokens.cardInset)
-            .background(BentoTokens.surface, in: RoundedRectangle(cornerRadius: BentoTokens.cardRadius))
+            .appleProCardSurface(radius: BentoTokens.cardRadius)
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)

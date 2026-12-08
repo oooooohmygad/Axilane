@@ -303,8 +303,16 @@ require('BentoMainTabBar(tab: tab) { tab = $0 }' in main_tab
 require(all('static let ' + name + ' = BentoPhoneTheme.' + name in theme_bridge
             for name in ["groupedBackground","surface","surfaceAlt","elevated","canvasTop","label","secondary","ink","page","cardRadius","buttonRadius","tap","cardShadow","softShadow","largeTitle","title2","headline","callout","footnote","caption","captionStrong"])
         and 'enum BentoPhoneTheme' in phone_theme
-        and 'static let brand = Color(uiColor: .systemBlue)' in theme_bridge,
+        and 'static let brand = AppleProColors.action' in theme_bridge,
         'isolated phone theme values and host semantic color bridge')
+require('AppleProColors.canvas' in phone_theme and 'AppleProColors.selectionFill' in tab_bar
+        and 'native_phone_colors(ROOT)' in runtime_adapter
+        and 'Axilane/Customizations/Design/AppleProPalette.swift' in project
+        and 'Axilane/Customizations/Design/AppleProColors.swift' in project
+        and 'AppleProColors.canvas, AppleProColors.surface' in read('AxilaneWidget/AxilaneWidget.swift')
+        and 'appleProCardSurface' in read('Axilane/Core/Design/AppleUI.swift')
+        and 'appleProCardSurface' in read('Axilane/Features/Device/Views/DeviceSharedViews.swift'),
+        'Apple Pro shared phone, widget and native phone chrome design')
 require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'battery conflict guard')
 require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Customizations/Projection/BMSOverlayBurnIn.swift')
         and 'controller: projectionController(now: now)' in read('Axilane/Features/Dashboard/DashboardTelemetryAdapter.swift'),

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Color Bento shell with one continuously moving Liquid Glass selection lens.
+/// Apple Pro adaptive shell with one continuously moving Liquid Glass selection lens.
 struct BentoMainTabBar: View {
     let tab: MainTab
     let onSelect: (MainTab) -> Void
@@ -32,7 +32,7 @@ struct BentoMainTabBar: View {
                             .font(.caption2.weight(selected ? .semibold : .medium))
                             .lineLimit(1)
                     }
-                    .foregroundStyle(selected ? BentoTokens.coloredInk : Color.white.opacity(0.8))
+                    .foregroundStyle(selected ? AppleProColors.selectionInk : AppleProColors.secondary)
                     .frame(maxWidth: .infinity)
                     .frame(minHeight: 48)
                     .contentShape(Rectangle())
@@ -58,8 +58,8 @@ struct BentoMainTabBar: View {
             .accessibilityHidden(true)
         }
         .padding(6)
-        .background(Color(hex: BentoTokens.ink), in: Capsule())
-        .shadow(color: .black.opacity(0.15), radius: 12, y: 5)
+        .background { navigationShell }
+        .shadow(color: .black.opacity(0.10), radius: 10, y: 4)
         .padding(.horizontal, 14)
         .padding(.bottom, 8)
     }
@@ -67,14 +67,12 @@ struct BentoMainTabBar: View {
     @ViewBuilder
     private var selectionLens: some View {
         if reduceTransparency {
-            Capsule().fill(Color.white)
+            Capsule().fill(AppleProColors.selectionFill)
         } else {
             #if compiler(>=6.2)
             if #available(iOS 26.0, *) {
-                // The explicit light material keeps dark Bento labels legible on the black shell.
                 Color.clear
-                    .glassEffect(.regular.tint(.white.opacity(0.88)), in: Capsule())
-                    .environment(\.colorScheme, .light)
+                    .glassEffect(.regular.tint(AppleProColors.selectionFill), in: Capsule())
             } else {
                 legacyLens
             }
@@ -84,14 +82,31 @@ struct BentoMainTabBar: View {
         }
     }
 
-    /// Older OS/SDK fallback: same moving lens geometry, not a claim of native Liquid Glass.
-    private var legacyLens: some View {
-        Capsule()
-            .fill(LinearGradient(colors: [.white, Color.white.opacity(0.88)],
-                                 startPoint: .topLeading, endPoint: .bottomTrailing))
-            .overlay {
-                Capsule().strokeBorder(.white.opacity(0.8), lineWidth: 0.8)
+    @ViewBuilder
+    private var navigationShell: some View {
+        if reduceTransparency {
+            Capsule().fill(AppleProColors.surface)
+                .overlay { Capsule().strokeBorder(AppleProColors.line, lineWidth: 0.5) }
+        } else {
+            #if compiler(>=6.2)
+            if #available(iOS 26.0, *) {
+                Color.clear.glassEffect(.regular, in: Capsule())
+            } else {
+                legacyShell
             }
-            .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+            #else
+            legacyShell
+            #endif
+        }
+    }
+
+    private var legacyShell: some View {
+        Capsule().fill(.regularMaterial)
+            .overlay { Capsule().strokeBorder(AppleProColors.line.opacity(0.8), lineWidth: 0.5) }
+    }
+
+    /// Older OS fallback, same geometry without native glass.
+    private var legacyLens: some View {
+        Capsule().fill(AppleProColors.selectionFill)
     }
 }

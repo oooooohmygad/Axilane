@@ -3,7 +3,7 @@ import UIKit
 
 /// Axilane 手机界面视觉桥接：保留业务状态语义色与原有排版。
 enum Theme {
-    // MARK: - Axilane Color Bento phone surfaces
+    // MARK: - Axilane Apple Pro phone surfaces
     // Keep semantic warning/control colors and original vehicle/theme artwork unchanged.
     static let groupedBackground = BentoPhoneTheme.groupedBackground
     static let surface = BentoPhoneTheme.surface
@@ -13,17 +13,17 @@ enum Theme {
 
     static let label = BentoPhoneTheme.label
     static let secondary = BentoPhoneTheme.secondary
-    static let tertiary = Color(uiColor: .tertiaryLabel)
+    static let tertiary = AppleProColors.secondary
     static let ink = BentoPhoneTheme.ink
 
     // MARK: - 分隔
 
-    static let separator = Color(uiColor: .separator)
-    static let opaqueSeparator = Color(uiColor: .opaqueSeparator)
+    static let separator = AppleProColors.line
+    static let opaqueSeparator = AppleProColors.line
 
     // MARK: - 强调色（语义，系统会随深浅微调）
 
-    static let brand = Color(uiColor: .systemBlue)
+    static let brand = AppleProColors.action
     static let green = Color(uiColor: .systemGreen)
     static let orange = Color(uiColor: .systemOrange)
     static let red = Color(uiColor: .systemRed)

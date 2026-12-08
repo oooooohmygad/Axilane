@@ -143,7 +143,7 @@ struct MetricCard: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Theme.surface, in: RoundedRectangle(cornerRadius: Theme.buttonRadius, style: .continuous))
+        .appleProCardSurface(radius: Theme.buttonRadius)
     }
 }
 

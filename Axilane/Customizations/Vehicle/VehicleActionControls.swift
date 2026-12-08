@@ -44,7 +44,8 @@ struct AxilaneVehiclePowerButton: View {
     let action: () -> Void
 
     var body: some View {
-        let accent = locked ? BentoTokens.accentFill : BentoAccent.amber.fill
+        let accent = locked ? AppleProColors.action : BentoAccent.amber.fill
+        let foreground = locked ? AppleProColors.onAction : BentoTokens.coloredInk
 
         return Button {
             action()
@@ -53,17 +54,17 @@ struct AxilaneVehiclePowerButton: View {
                 HStack {
                     ZStack {
                         Circle()
-                            .fill(BentoTokens.coloredInk.opacity(0.10))
+                            .fill(foreground.opacity(0.12))
                             .frame(width: 40, height: 40)
                         if loading {
                             ProgressView()
                                 .progressViewStyle(.circular)
-                                .tint(BentoTokens.coloredInk)
+                                .tint(foreground)
                                 .scaleEffect(0.85)
                         } else {
                             Image(systemName: locked ? "lock.fill" : "lock.open.fill")
                                 .font(.system(size: 18, weight: .bold))
-                                .foregroundStyle(BentoTokens.coloredInk)
+                                .foregroundStyle(foreground)
                                 .contentTransition(.symbolEffect(.replace))
                         }
                     }
@@ -73,11 +74,11 @@ struct AxilaneVehiclePowerButton: View {
                 VStack(spacing: 2) {
                     Text(loading ? "请求中…" : (locked ? "开机" : "关机"))
                         .font(.system(size: 16, weight: .heavy))
-                        .foregroundStyle(BentoTokens.coloredInk)
+                        .foregroundStyle(foreground)
                         .lineLimit(1)
                     Text(online ? (locked ? "车辆已关机" : "车辆已开机") : "离线 · 指令将排队")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(BentoTokens.coloredInk.opacity(0.82))
+                        .foregroundStyle(foreground.opacity(0.85))
                         .multilineTextAlignment(.center)
                         .fixedSize(horizontal: false, vertical: true)
                 }

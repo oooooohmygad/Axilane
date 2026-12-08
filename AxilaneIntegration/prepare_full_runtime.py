@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import tempfile
 from apply_transport_overlay import apply as apply_transport_overlay
+from apple_pro_design import native_phone_colors
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
@@ -142,22 +143,7 @@ struct AxilaneNativeDiagnosticLogs: View {
     text = replace_once(text, "添加「打开 NinebotDash」操作并保存", "添加「打开 Axilane」操作并保存")
     text = replace_once(text, "打开 App → NinebotDash", "打开 App → Axilane")
     text = replace_once(text, "本软件完全免费开源，不收取任何费用！", "NinebotDash 原项目免费开源，不收取任何费用！")
-    colors = {
-        "0xF3F5FA, dark: 0x0B0E14": "0xE8E8E6, dark: 0x121214",
-        "0xFFFFFF, dark: 0x151A23": "0xFFFFFF, dark: 0x242426",
-        "0xE9EDF7, dark: 0x1D2330": "0xDCDCD8, dark: 0x303032",
-        "0xD3DAE7, dark: 0x292E37": "0xDCDCD8, dark: 0x363638",
-        "0xE0E5EF, dark: 0x252A32": "0xE8E8E6, dark: 0x363638",
-        "0x22D3EE": "0xD8EE2E",
-        "0x874EFE, dark: nightAccent": "0xD8EE2E, dark: nightAccent",
-        "0x713BD8, dark: nightAccent": "0x51438B, dark: 0xA79CF4",
-        "0x192634, dark: 0xF1F5F9": "0x121214, dark: 0xF5F5F2",
-        "0x435469, dark: 0xA1B0C3": "0x686866, dark: 0xB6B6B2",
-        "0x536275, dark: 0x8B9BB0": "0x686866, dark: 0xB6B6B2",
-        "0xFFFFFF, dark: 0x04141A": "0x121214, dark: 0x121214",
-        "cardRadius: CGFloat = 20": "cardRadius: CGFloat = 24",
-        "innerRadius: CGFloat = 14": "innerRadius: CGFloat = 15",
-    }
+    colors = native_phone_colors(ROOT)
     for before, after in colors.items():
         text = replace_once(text, before, after)
     return text

@@ -16,7 +16,7 @@ struct ChargeLiveActivity: Widget {
                     VStack(alignment: .leading, spacing: 3) {
                         Label(context.isStale ? "待刷新" : "充电中", systemImage: "bolt.fill")
                             .font(.system(size: 12, weight: .semibold))
-                            .foregroundStyle(.green)
+                            .foregroundStyle(AppleProColors.chargeOnDark)
                         Text(context.state.vehicleName)
                             .font(.system(size: 10))
                             .foregroundStyle(.white.opacity(0.5))
@@ -31,7 +31,7 @@ struct ChargeLiveActivity: Widget {
                             .monospacedDigit()
                         (context.isStale ? Text("数据待刷新") : etaText(context.state))
                             .font(.system(size: 11, weight: .medium))
-                            .foregroundStyle(.green.opacity(0.9))
+                            .foregroundStyle(AppleProColors.chargeOnDark.opacity(0.9))
                             .lineLimit(1)
                             .monospacedDigit()
                     }
@@ -59,15 +59,15 @@ struct ChargeLiveActivity: Widget {
                 }
             } compactLeading: {
                 Image(systemName: "bolt.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(AppleProColors.chargeOnDark)
             } compactTrailing: {
                 Text(context.isStale ? "--" : "\(context.state.soc)%")
                     .font(.system(size: 12, weight: .bold, design: .rounded))
                     .monospacedDigit()
-                    .foregroundStyle(.green)
+                    .foregroundStyle(AppleProColors.chargeOnDark)
             } minimal: {
                 Image(systemName: "bolt.fill")
-                    .foregroundStyle(.green)
+                    .foregroundStyle(AppleProColors.chargeOnDark)
             }
         }
     }
@@ -80,7 +80,7 @@ struct ChargeLiveActivity: Widget {
             Text(value)
                 .font(.system(size: 12, weight: .semibold))
                 .monospacedDigit()
-                .foregroundStyle(.green.opacity(0.92))
+                .foregroundStyle(AppleProColors.chargeOnDark.opacity(0.92))
         }
     }
 
@@ -103,7 +103,7 @@ struct ChargeLiveActivity: Widget {
             HStack(alignment: .firstTextBaseline, spacing: 8) {
                 Label(stale ? "充电数据待刷新" : (state.charging ? "车辆充电中" : "充电结束"), systemImage: "bolt.car.fill")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(.green)
+                    .foregroundStyle(AppleProColors.chargeOnDark)
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 2) {
                     Text(state.batteryName)
@@ -131,13 +131,13 @@ struct ChargeLiveActivity: Widget {
                         if let text = powerText(state.powerWatts) {
                             Text(text)
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.green.opacity(0.9))
+                                .foregroundStyle(AppleProColors.chargeOnDark.opacity(0.9))
                                 .monospacedDigit()
                         }
                         if let amps = state.currentAmps {
                             Text(String(format: "电流 %.1f A", abs(amps)))
                                 .font(.system(size: 12, weight: .semibold))
-                                .foregroundStyle(.green.opacity(0.9))
+                                .foregroundStyle(AppleProColors.chargeOnDark.opacity(0.9))
                                 .monospacedDigit()
                         }
                     }
@@ -163,7 +163,7 @@ struct ChargeLiveActivity: Widget {
                         Capsule()
                             .fill(
                                 LinearGradient(
-                                    colors: [Color.green.opacity(0.75 + 0.2 * pulse), Color.green],
+                                    colors: [AppleProColors.chargeOnDark.opacity(0.75 + 0.2 * pulse), AppleProColors.chargeOnDark],
                                     startPoint: .leading,
                                     endPoint: .trailing
                                 )
