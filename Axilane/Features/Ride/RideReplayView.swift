@@ -219,13 +219,21 @@ struct RideReplayView: View {
             replayScene = ReplayMapModel.prepared(from: cached, vin: vin)
             return
         }
-        guard replayScene == nil, let remote = vehicle.model3DURL, !vehicle.isGLBModel else { return }
-        var local = ResourceCache.existingFile(for: remote, folder: "models")
-        if local == nil {
-            local = await ResourceCache.file(for: remote, folder: "models")
+        if replayScene == nil, let remote = vehicle.model3DURL, !vehicle.isGLBModel {
+            var local = ResourceCache.existingFile(for: remote, folder: "models")
+            if local == nil {
+                local = await ResourceCache.file(for: remote, folder: "models")
+            }
+            if let local, let scene = ReplayMapModel.scene(from: local, vin: vin) {
+                replayScene = scene
+                return
+            }
         }
-        if let local, let scene = ReplayMapModel.scene(from: local, vin: vin) {
-            replayScene = scene
+        // 官方接口没有 3D（例如 AE4i Pro+ 只有立绘）：用首页选中的内置车模。
+        // 首页和回放共用同一份缓存文件，这里只补一次兜底，不再重复下载。
+        let model = ReplayVehicleStore.selected(modelName: vehicle.modelName)
+        if let file = await ReplayVehicleStore.file(for: model) {
+            replayGLB = file
         }
     }
 

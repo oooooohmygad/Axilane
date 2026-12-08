@@ -17,6 +17,12 @@ struct VehicleView: View {
     @State private var glbLoadFailed = false
     @State private var loadedModelVin: String?
     @State private var readyGLBVins: Set<String> = []
+    /// 内置车模目录当前选中的车型；官方接口没有 3D 时用它兜底
+    @State private var catalogModel: ReplayVehicleCatalog.Model?
+    /// 内置车模本地文件，下载完成后才有值
+    @State private var catalogGLB: URL?
+    /// 车模选择面板
+    @State private var showModelPicker = false
 
     @State private var busy: String?
     @State private var toast: String?
@@ -113,7 +119,9 @@ struct VehicleView: View {
                             if model.vehicles.count > 1 {
                                 showPicker = true
                             } else {
-                                showToast("当前账号只有一台车辆")
+                                // 只有一台车时，这里改成挑 3D 车模：
+                                // 官方接口不一定给 3D 地址，用户仍能看到立体的车
+                                showModelPicker = true
                             }
                         },
                         onOpenTheme: {
@@ -158,6 +166,19 @@ struct VehicleView: View {
             }
         }
         .sheet(isPresented: $showPicker) { VehiclePickerSheet() }
+        .sheet(isPresented: $showModelPicker, onDismiss: {
+            Task { await loadCatalogModel() }
+        }) {
+            ReplayVehiclePickerSheet(
+                selection: Binding(
+                    get: { catalogModel?.id ?? ReplayVehicleCatalog.defaultModelID },
+                    set: { newID in
+                        catalogGLB = nil
+                        catalogModel = ReplayVehicleCatalog.model(id: newID)
+                    }
+                )
+            )
+        }
         .sheet(isPresented: $showTheme, onDismiss: { themeFocus = .none }) {
             ThemeSheet(focus: themeFocus)
         }
@@ -211,6 +232,7 @@ struct VehicleView: View {
             rideExtra = nil
             resolvedAddress = nil
             async let modelTask: Void = loadHeroModel()
+            async let catalogTask: Void = loadCatalogModel()
             async let photo: Void = cacheSelectedPhoto()
             async let ride: Void = loadRideSummary(vin: vin)
             async let battery: Void = model.loadBattery(vin: vin)
@@ -219,7 +241,7 @@ struct VehicleView: View {
             async let sign: Void = signin.refresh()
             async let addr: Void = resolveAddressIfNeeded()
             async let inbox: Void = messages.refresh()
-            _ = await (modelTask, photo, ride, battery, detail, tire, sign, addr, inbox)
+            _ = await (modelTask, catalogTask, photo, ride, battery, detail, tire, sign, addr, inbox)
             await signin.syncWidget(model: model, ride: rideExtra)
             model.markUpdated()
 
@@ -316,7 +338,8 @@ struct VehicleView: View {
             modelScene: model3D.scene,
             modelGLBFile: resolvedGLB(vehicle),
             modelGLBCached: resolvedGLB(vehicle) != nil,
-            prefers3D: vehicle.model3DURL != nil,
+            // 有官方 3D 或内置车模都按 3D 出，下载完成前不要先闪 2D 车图
+            prefers3D: vehicle.model3DURL != nil || catalogModel != nil,
             modelGLBFailed: glbLoadFailed,
             onRetryModel: {
                 glbLoadFailed = false
@@ -340,7 +363,7 @@ struct VehicleView: View {
                 if model.vehicles.count > 1 {
                     showPicker = true
                 } else {
-                    showToast("当前账号只有一台车辆")
+                    showModelPicker = true
                 }
             },
             onOpenDashboardWallpaper: {
@@ -388,10 +411,13 @@ struct VehicleView: View {
     }
 
     /// 磁盘上已有的 GLB：第一帧就交给舞台，不等 task / 详情接口。
+    /// 官方接口没有 3D 地址时，用内置车模目录的本地文件兜底，
+    /// 所以首页始终有 3D 车可看，与骑行回放共用同一份文件。
     private func resolvedGLB(_ vehicle: Vehicle) -> URL? {
         if let heroGLB { return heroGLB }
         return HeroAssetCache.glb(for: vehicle.vinNo)
             ?? GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL)
+            ?? catalogGLB
     }
 
     /// 切车时先用这份 VIN 缓存，避免 3D / 车图重新下载闪一下
@@ -414,6 +440,22 @@ struct VehicleView: View {
         if VehicleModelLoader.cachedScene(vin: vin) == nil {
             model3D.clear()
         }
+    }
+
+    /// 内置车模目录：选中山型 → 本地缓存命中直接用，否则下载。
+    /// 官方接口没给 `model3DURL` 时，这一份就是首页和回放唯一的 3D 来源。
+    private func loadCatalogModel() async {
+        let model = ReplayVehicleStore.selected(modelName: model.selectedVehicle?.modelName)
+        catalogModel = model
+        if let file = ReplayVehicleStore.cachedFile(for: model) {
+            catalogGLB = file
+            ModelViewerWebView.warmVehicle(vin: model.id, glbFile: file)
+            return
+        }
+        catalogGLB = nil
+        guard let file = await ReplayVehicleStore.file(for: model) else { return }
+        catalogGLB = file
+        ModelViewerWebView.warmVehicle(vin: model.id, glbFile: file)
     }
 
     /// glb 走 model-viewer，其余格式交给 SceneKit；同一 VIN 命中磁盘/内存缓存就不再请求
