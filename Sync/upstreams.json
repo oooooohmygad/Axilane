@@ -325,19 +325,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.5",
-      "build": 375,
-      "tag": "v1.0.5",
-      "name": "Axilane v1.0.5",
-      "ipa": "Axilane-1.0.5.ipa",
-      "state": "Apple Pro UI and charging refresh candidate; v1.0.4 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 375\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.6",
+      "build": 376,
+      "tag": "v1.0.6",
+      "name": "Axilane v1.0.6",
+      "ipa": "Axilane-1.0.6.ipa",
+      "state": "Controller protocol entry and unified scan candidate; v1.0.5 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 376\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "全新 Apple Pro 视觉系统：苹果式页面层级、钛绿色浅色模式、石墨灰深色模式、自适应液态玻璃导航。",
-        "统一车辆、设备、仪表、我的、登录及辅助页面布局、原生图标、公共控件和品牌启动资源，保留现有业务及通信协议。",
-        "控制器详情统一为实时数据与连接设置，诊断日志使用可扩展显示区域。",
-        "充电刷新独立于页面生命周期，合并同车请求、绕过本地缓存、实时 SOC 优先；灵动岛明确标记过期数据。锁屏持续刷新仍受 iOS 后台限制。",
-        "统一 Widget 与充电、投屏 Live Activity 外观；保持独立定制层及双上游冲突保护。实际车辆、CarPlay 和全页面真机视觉验收仍待验证。"
+        "控制器品牌协议卡片直接打开完整原有设置，包括品牌、连接、实时车速、延迟补偿、投屏自动连接、目标设备、测速校准及使用说明。",
+        "删除扫描页重复的控制器设置入口，恢复统一扫描状态栏、顶部重新扫描按钮及搜索空态。",
+        "控制器扫描窗口统一为 15 秒，保留原有品牌协议识别、设备选择及连接记忆；切换分类及进入设置时停止扫描，保持扫描器互斥。",
+        "已连接控制器实时数据详情保留；Apple Pro 视觉、仪表联动、设备通信协议、MFi 打包规则及上游版本保持不变。真机连接与视觉验收仍待验证。"
       ]
     }
   },

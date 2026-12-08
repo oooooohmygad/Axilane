@@ -210,15 +210,20 @@ require('.modifier(AxilaneDeviceSheets(' in device_view
 controller_views = read('Axilane/Customizations/Device/ControllerDeviceViews.swift')
 require('AxilaneControllerOverview(session: session, scanOnEntry: route == .controllerScan)' in device_view,
         'controller device destination and scanner route')
-require('onOpenController: controllerScanAction' in device_view and 'path.append(InstrumentDeviceRoute.controller)' in device_view
-        and 'ble.stopScan()\n        onOpenController()' in device_scan, 'controller discovery handoff')
+require('onOpenController: controllerScanAction' in device_view
+        and 'showInstrumentControllerSettings = true' in device_view
+        and 'AxilaneControllerDeviceDetail(session: session, scanOnEntry: false)' in device_view
+        and 'onOpenController()' in device_scan
+        and 'instrumentRuntime.session?.stopControllerDiscovery()' in device_scan, 'controller protocol direct settings handoff')
 require('filterChip(.controller, title: "控制器"' in device_scan
-        and 'AxilaneControllerDiscoveryPanel(onSelected: handoffController)' in device_scan
+        and 'AxilaneControllerDiscoveryPanel(scanning: $controllerScanActive' in device_scan
+        and 'AxilaneControllerProtocolEntry(disabled: handingOff, onSelect: handoffController)' in device_scan
         and 'AxilaneControllerScanPanel(session: session' in controller_views
         and 'AxilaneControllerDeviceCard(onOpenSettings:' in device_view
         and 'AxilaneControllerScanEntry(visible:' in device_scan
         and 'instrumentRuntime.session?.stopControllerDiscovery()' in device_scan
-        and 'scanReady = false\n            ble.stopScan()' in device_scan,
+        and 'scanReady = false\n            controllerScanActive = false\n            ble.stopScan()' in device_scan
+        and 'instrumentRuntime.session?.stopControllerDiscovery()\n            #endif\n            scanReady = true\n            ble.startScan()' in device_scan,
         'unified controller filter and mutually exclusive scanner lifecycle')
 require('requestScan(filter: nil, controllerOnly: true)' in device_view
         and 'if controllerOnly && onOpenController != nil:' not in device_scan
@@ -421,3 +426,13 @@ require("AppleProBatteryStyle.barGradient" in read("Axilane/Features/Vehicle/Bat
         "Apple Pro vehicle auxiliary surfaces and native device symbols")
 
 subprocess.run(["python3", str(root / "branding/make_icon.py"), "--check"], check=True)
+
+controller_scan_bridge = runtime_adapter.split("public struct AxilaneControllerScanPanel<", 1)[1].split("public struct AxilaneInstrumentDiagnosticLogs", 1)[0]
+require('Label("控制器设置"' not in controller_scan_bridge
+        and 'emptyContent()' in controller_scan_bridge
+        and '.task(id: refreshID)' in controller_scan_bridge
+        and '15_000_000_000' in controller_scan_bridge
+        and 'controllerRefreshID = UUID()' in device_scan
+        and 'scanIsActive' in device_scan
+        and 'Text("品牌协议")' in controller_views,
+        'single controller protocol entry, common scan status and timed native scanner')

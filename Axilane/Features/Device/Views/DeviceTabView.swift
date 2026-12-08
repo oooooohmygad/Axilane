@@ -39,6 +39,7 @@ struct DeviceTabView: View {
     #if AXILANE_FULL_RUNTIME
     @EnvironmentObject private var instrumentRuntime: SharedInstrumentDeviceRuntime
     @State private var showInstrumentBatterySettings = false
+    @State private var showInstrumentControllerSettings = false
     private enum InstrumentDeviceRoute: Hashable { case controller, controllerScan }
     #endif
 
@@ -96,6 +97,14 @@ struct DeviceTabView: View {
         #if AXILANE_FULL_RUNTIME
         .sheet(isPresented: $showInstrumentBatterySettings) {
             if let session = instrumentRuntime.session { AxilaneBatteryDeviceSettings(session: session) }
+        }
+        .sheet(isPresented: $showInstrumentControllerSettings) {
+            if let session = instrumentRuntime.session {
+                NavigationStack {
+                    AxilaneControllerDeviceDetail(session: session, scanOnEntry: false)
+                }
+                .presentationDetents([.large])
+            }
         }
         #endif
         .animation(nil, value: appearance.resolvedScheme)
@@ -171,7 +180,7 @@ struct DeviceTabView: View {
         #if AXILANE_FULL_RUNTIME
         return {
             instrumentRuntime.ensureSession()
-            path.append(InstrumentDeviceRoute.controller)
+            showInstrumentControllerSettings = true
         }
         #else
         return nil

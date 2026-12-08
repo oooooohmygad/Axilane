@@ -219,6 +219,8 @@ struct DeviceScanSheet: View {
     var onOpenController: (() -> Void)? = nil
 
     @State private var scanReady = false
+    @State private var controllerScanActive = false
+    @State private var controllerRefreshID = UUID()
     @State private var handingOff = false
     @State private var activeFilter: DeviceScanFilter = .all
     /// 正在连接的设备：按钮转 spinner、其余行禁点，避免「点了没反应」的卡顿感
@@ -303,7 +305,7 @@ struct DeviceScanSheet: View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
                 VStack(spacing: 12) {
-                    if activeFilter != .controller { scanStatusBar }
+                    scanStatusBar
                     if activeFilter != .controller, let error = ble.lastError {
                         Label(error, systemImage: "exclamationmark.triangle.fill")
                             .font(Theme.footnote)
@@ -314,6 +316,7 @@ struct DeviceScanSheet: View {
                     }
                     filterChips
                     if activeFilter == .controller {
+                        AxilaneControllerProtocolEntry(disabled: handingOff, onSelect: handoffController)
                         controllerScanPanel
                     } else {
                     compatibleBatteryEntry
@@ -349,13 +352,17 @@ struct DeviceScanSheet: View {
                     }
                 }
                 ToolbarItem(placement: .topBarTrailing) {
-                    if activeFilter != .controller {
-                        Button {
+                    Button {
+                        if activeFilter == .controller {
+                            controllerRefreshID = UUID()
+                        } else {
                             ble.startScan()
-                        } label: {
-                            Image(systemName: "arrow.clockwise")
                         }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
                     }
+                    .disabled(handingOff || connectingID != nil)
+                    .accessibilityLabel("重新扫描")
                 }
             }
             .task {
@@ -398,7 +405,11 @@ struct DeviceScanSheet: View {
         guard let onOpenController, connectingID == nil, !handingOff else { return }
         handingOff = true
         scanReady = false
+        controllerScanActive = false
         ble.stopScan()
+        #if AXILANE_FULL_RUNTIME
+        instrumentRuntime.session?.stopControllerDiscovery()
+        #endif
         onOpenController()
     }
 
@@ -406,8 +417,10 @@ struct DeviceScanSheet: View {
         guard connectingID == nil, !handingOff, activeFilter != item else { return }
         if item == .controller {
             scanReady = false
+            controllerScanActive = false
             ble.stopScan()
         } else if activeFilter == .controller {
+            controllerScanActive = false
             #if AXILANE_FULL_RUNTIME
             instrumentRuntime.session?.stopControllerDiscovery()
             #endif
@@ -420,7 +433,8 @@ struct DeviceScanSheet: View {
     @ViewBuilder
     private var controllerScanPanel: some View {
         #if AXILANE_FULL_RUNTIME
-        AxilaneControllerDiscoveryPanel(onSelected: handoffController)
+        AxilaneControllerDiscoveryPanel(scanning: $controllerScanActive, refreshID: controllerRefreshID,
+            onSelected: handoffController, emptyContent: { emptyState })
         #else
         EmptyView()
         #endif
@@ -434,12 +448,14 @@ struct DeviceScanSheet: View {
 
     // MARK: 扫描状态条
 
+    private var scanIsActive: Bool { activeFilter == .controller ? controllerScanActive : ble.isScanning }
+
     private var scanStatusBar: some View {
         HStack(spacing: 10) {
             ZStack {
                 Circle()
-                    .fill(ble.isScanning ? Theme.brand.opacity(0.14) : Theme.surfaceAlt)
-                if ble.isScanning {
+                    .fill(scanIsActive ? Theme.brand.opacity(0.14) : Theme.surfaceAlt)
+                if scanIsActive {
                     ProgressView()
                         .tint(Theme.brand)
                 } else {
@@ -451,10 +467,10 @@ struct DeviceScanSheet: View {
             .frame(width: 30, height: 30)
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(ble.isScanning ? "正在搜索附近设备" : "扫描已暂停")
+                Text(scanIsActive ? "正在搜索附近设备" : "扫描已暂停")
                     .font(.system(size: 13, weight: .semibold))
-                    .foregroundStyle(ble.isScanning ? Theme.brand : Theme.secondary)
-                Text(ble.isScanning
+                    .foregroundStyle(scanIsActive ? Theme.brand : Theme.secondary)
+                Text(scanIsActive
                      ? "约 15 秒后自动停止，可随时手动重扫"
                      : "点右上角重新扫描")
                     .font(Theme.caption)
@@ -489,7 +505,7 @@ struct DeviceScanSheet: View {
                 }
                 filterChip(.meterGroup, title: "计量模块", icon: AxilaneDeviceIconCatalog.meterGroup, tint: Color(hex: 0x2BD1A0))
                 if onOpenController != nil {
-                    filterChip(.controller, title: "控制器", icon: DeviceKind.controllerIcon, tint: .indigo)
+                    filterChip(.controller, title: "控制器", icon: DeviceKind.controllerIcon, tint: Theme.green)
                         .disabled(connectingID != nil || handingOff)
                 }
             }
@@ -746,17 +762,17 @@ struct DeviceScanSheet: View {
                             startPoint: .topLeading, endPoint: .bottomTrailing
                         )
                     )
-                Image(systemName: ble.isScanning ? "iphone.radiowaves.left.and.right" : "bluetooth.slash")
+                Image(systemName: scanIsActive ? "iphone.radiowaves.left.and.right" : "bluetooth.slash")
                     .font(.system(size: 26, weight: .semibold))
                     .foregroundStyle(Theme.brand)
             }
             .frame(width: 72, height: 72)
 
             VStack(spacing: 5) {
-                Text(ble.isScanning ? "正在搜索附近的车辆设备…" : "没有发现设备")
+                Text(scanIsActive ? "正在搜索附近的车辆设备…" : "没有发现设备")
                     .font(.system(size: 14, weight: .semibold))
                     .foregroundStyle(Theme.label)
-                Text(ble.isScanning
+                Text(scanIsActive
                      ? "请确认设备已上电并在附近，首次搜索可能需要几秒"
                      : "点右上角重新扫描，或确认设备已上电")
                     .font(Theme.footnote)

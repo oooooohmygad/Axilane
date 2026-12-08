@@ -33,3 +33,6 @@ Vehicle battery detail uses adaptive solid card and semantic progress color inst
 
 ## Stage 7
 Recolor the original AX polygons using canvasDark, accentDark and chargeDark from AppleProPalette. Generate identical opaque 1024px RGB icon and active BrandMark, retain exact original contour coordinates, and verify raster, vector and launch background consistency via the portable identity audit. Historical imported artwork is not modified. Real-device appearance and all-page visual acceptance remain unverified.
+
+## Controller scan correction (post 1.0.5)
+The controller category shares the host scan status and empty card, with a refresh token and a 15-second native scan window; no simultaneous host and controller discovery. The single controller brand protocol card opens the entire original controller settings form directly after scan dismissal, including original controls, brand selection, device name, connection, speed calibration and guide. Native results retain protocol matching and selection; the separate settings row is removed from discovery. The connected-device overview remains available from Devices. No protocol or MFi changes. Physical controller and scan lifecycle acceptance pending.
