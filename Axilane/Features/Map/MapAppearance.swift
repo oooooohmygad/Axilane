@@ -42,6 +42,25 @@ enum MapAppearance {
             : UIColor(red: 0.93, green: 0.94, blue: 0.96, alpha: 1)
     }
 
+    /// 3D 回放夜景：低亮街区底图，只用于回放页，不改 App 其他地图。
+    /// 深色下用更深的夜蓝，浅色下压成低饱和灰蓝，保证速度彩色轨迹和车模仍然跳出来。
+    static func applyCinematicNight(to map: MKMapView) {
+        map.mapType = .standard
+        map.overrideUserInterfaceStyle = .dark
+        map.showsCompass = false
+        map.showsScale = false
+        map.showsBuildings = true
+        map.showsTraffic = false
+        map.pointOfInterestFilter = .includingAll
+        let config = MKStandardMapConfiguration(elevationStyle: .realistic, emphasisStyle: .muted)
+        config.pointOfInterestFilter = .includingAll
+        config.showsTraffic = false
+        map.preferredConfiguration = config
+        map.isPitchEnabled = true
+        map.isRotateEnabled = true
+        map.backgroundColor = UIColor(red: 0.055, green: 0.075, blue: 0.115, alpha: 1)
+    }
+
     private static var currentDark: Bool {
         if let style = UIApplication.shared.connectedScenes
             .compactMap({ $0 as? UIWindowScene })

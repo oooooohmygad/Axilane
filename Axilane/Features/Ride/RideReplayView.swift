@@ -16,6 +16,10 @@ struct RideReplayView: View {
     @State private var playing = false
     @State private var rate: Double = 1
     @State private var follow = false
+    /// 3D 夜景底图（只影响回放页，默认按系统深浅色）
+    @State private var nightMode = false
+    /// 3D 下临时切回全览看整段轨迹
+    @State private var overview = false
     @State private var showFullMap = false
     @State private var prefer3D: Bool
     @State private var liveAddress: String?
@@ -616,8 +620,11 @@ struct RideReplayView: View {
             times: clock.times,
             duration: clock.duration,
             progress: progress,
-            follow: playing,
+            // 暂停后仍停在近景追车镜头：图 2 里 3D 不播放时看不出效果，
+            // 现在只要进 3D 就跟着车，需要看整段轨迹时用顶栏「全览」回到全览。
+            follow: (follow || cinematic) && !overview,
             cinematic: cinematic,
+            night: cinematic && nightMode,
             modelScene: prefer3D ? replayScene : nil,
             glbFile: prefer3D ? replayGLB : nil,
             use3D: prefer3D,
@@ -658,6 +665,35 @@ struct RideReplayView: View {
             }
 
             Spacer(minLength: 8)
+
+            // 3D 下切回整段轨迹全览；再点一次回到追车
+            if prefer3D {
+                Button {
+                    overview.toggle()
+                } label: {
+                    Image(systemName: overview ? "car.fill" : "map.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.label)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color.white.opacity(0.92)))
+                        .shadow(color: Color.black.opacity(0.08), radius: 8, y: 2)
+                }
+                .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
+                .accessibilityLabel(overview ? "返回跟车视角" : "查看整段轨迹")
+
+                Button {
+                    nightMode.toggle()
+                } label: {
+                    Image(systemName: nightMode ? "moon.fill" : "sun.max.fill")
+                        .font(.system(size: 13, weight: .bold))
+                        .foregroundStyle(Theme.label)
+                        .frame(width: 36, height: 36)
+                        .background(Circle().fill(Color.white.opacity(0.92)))
+                        .shadow(color: Color.black.opacity(0.08), radius: 8, y: 2)
+                }
+                .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
+                .accessibilityLabel(nightMode ? "切换为日间底图" : "切换为夜景底图")
+            }
 
             Button {
                 prefer3D.toggle()
