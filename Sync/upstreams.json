@@ -329,7 +329,7 @@
     "jihe": "reviewed product base and physically separate local build replacements; private source remains paused",
     "ninebot": "pinned source plus generated adapter, no direct upstream repository edits",
     "upstream_drift": "block build until mapped base changes are reviewed and ported; do not silently mask upstream functionality",
-    "scope": "projection replacement lane plus independent performance contracts and native battery relay; older direct customizations require separate migration"
+    "scope": "five reviewed file-level replacements and registered independent projection, device, design, settings and vehicle modules; remaining historical host seams require review; no pristine Jihe source comparison"
   },
   "integration_strategy": "full upstream functional runtime migration first; preserve behavior, adapt host boundaries only"
 }

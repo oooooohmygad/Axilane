@@ -37,10 +37,21 @@ def validate_overlay(root, manifest, config, project):
     fail(all(rule in rules for rule in manifest["local_owned_roots"]), "unprotected local-owned root")
     fail(local in rules, "unprotected local customization root")
     # Scope exclusions to the Axilane app source stanza, not the Widget target or comments.
-    match = re.search(r'(?m)^      - path: Axilane\n        excludes:\n((?:          - "[^"\n]+"\n|          #[^\n]*\n)+)', project)
-    fail(match is not None, "missing Axilane app source/exclusion stanza")
-    excluded = re.findall(r'(?m)^          - "([^"]+)"$', match.group(1))
+    # The reviewed host template has one app source root and only explicit exclusions.
+    # Reject an unexpected stanza shape, directory/glob exclusions or duplicate source
+    # entries rather than accidentally compiling two copies or omitting local modules.
+    match = re.search(r'(?m)^    sources:\n      - path: Axilane\n        excludes:\n((?:          [^\n]*\n)+)    settings:', project)
+    fail(match is not None, "missing or unexpected Axilane app source/exclusion stanza")
+    excluded = []
+    for line in match.group(1).splitlines():
+        if line.startswith("          #"):
+            continue
+        entry = re.fullmatch(r'          - "([^"]+)"', line)
+        fail(entry is not None, "unexpected app source exclusion syntax")
+        excluded.append(entry.group(1))
     fail(len(excluded) == len(set(excluded)), "duplicate app source exclusion")
+    fail(all(x.endswith(".swift") or x in ("Info.plist", "Axilane.entitlements") for x in excluded),
+         "unexpected app source exclusion; directory or glob exclusions are not permitted")
     mappings = manifest["replacements"]
     fail(bool(mappings), "empty customization replacement set")
     bases, replacements = set(), set()

@@ -30,7 +30,7 @@ class OverlayTests(unittest.TestCase):
         }
         self.config = {"protected_paths": [self.prefix, self.base],
                        "customization_isolation": {"manifest": "AxilaneIntegration/CustomizationOverlay.json"}}
-        self.project = '      - path: Axilane\n        excludes:\n          - "Info.plist"\n          - "Core/Original.swift"\n    settings:\n'
+        self.project = '    sources:\n      - path: Axilane\n        excludes:\n          - "Info.plist"\n          - "Core/Original.swift"\n    settings:\n'
 
     def check(self, manifest=None, project=None):
         validate_overlay(self.root, manifest or self.manifest, self.config, project or self.project)
@@ -56,6 +56,30 @@ class OverlayTests(unittest.TestCase):
     def test_unmapped_exclusion(self):
         with self.assertRaisesRegex(ValueError, "unmapped"):
             self.check(project=self.project.replace("    settings:", '          - "Core/Other.swift"\n    settings:'))
+
+    def test_directory_and_glob_exclusions(self):
+        for path in ("Customizations", "Customizations/**", "**/Customizations/**", "Core"):
+            with self.subTest(path=path):
+                with self.assertRaisesRegex(ValueError, "unexpected app source exclusion"):
+                    self.check(project=self.project.replace("    settings:", f'          - "{path}"\n    settings:'))
+
+    def test_unquoted_exclusion(self):
+        with self.assertRaisesRegex(ValueError, "unexpected app source exclusion syntax"):
+            self.check(project=self.project.replace("    settings:", "          - Customizations\n    settings:"))
+
+    def test_duplicate_source_root(self):
+        with self.assertRaisesRegex(ValueError, "unexpected Axilane app source"):
+            self.check(project=self.project.replace("    settings:", "      - path: Axilane/Core/Original.swift\n    settings:"))
+
+    def test_removed_or_renamed_original(self):
+        (self.root / self.base).rename(self.root / "Axilane/Core/Renamed.swift")
+        with self.assertRaisesRegex(ValueError, "original missing"):
+            self.check()
+
+    def test_removed_replacement(self):
+        (self.root / self.local).unlink()
+        with self.assertRaisesRegex(ValueError, "replacement missing"):
+            self.check()
 
     def test_unregistered_source(self):
         (self.root / self.prefix / "Extra.swift").write_text("extra")
