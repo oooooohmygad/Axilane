@@ -94,6 +94,11 @@
       "path": "Axilane/Customizations/Device/BatteryDeviceViews.swift",
       "owner": "local",
       "role": "shared protection board and meter native battery presentation and compatible scan entry"
+    },
+    {
+      "path": "Axilane/Customizations/Device/DeviceSheets.swift",
+      "owner": "local",
+      "role": "device scanner presentation, dismissal handoff and auxiliary sheet lifecycle"
     }
   ]
 }

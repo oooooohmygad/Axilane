@@ -172,6 +172,15 @@ print("Axilane product identity, bundle groups, update isolation and upstream pr
 
 device_view = read('Axilane/Features/Device/Views/DeviceTabView.swift')
 device_scan = read('Axilane/Features/Device/Views/DeviceSharedViews.swift')
+device_sheets = read('Axilane/Customizations/Device/DeviceSheets.swift')
+require('.modifier(AxilaneDeviceSheets(' in device_view
+        and 'struct DeviceSheets: ViewModifier' not in device_view
+        and '.sheet(isPresented: $showScan, onDismiss:' in device_sheets
+        and 'DispatchQueue.main.asyncAfter(deadline: .now() + 0.6)' in device_sheets
+        and 'onConnectedKind(device.kind)' in device_sheets
+        and 'onOpenController?()' in device_sheets
+        and 'onOpenCompatibleBattery?()' in device_sheets,
+        'isolated device sheet lifecycle and dismissal handoff')
 controller_views = read('Axilane/Customizations/Device/ControllerDeviceViews.swift')
 require('AxilaneControllerDeviceDetail(session: session, scanOnEntry: route == .controllerScan)' in device_view,
         'controller device destination and scanner route')
