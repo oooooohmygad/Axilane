@@ -363,13 +363,11 @@ struct ReplayMap: UIViewRepresentable {
                 return
             }
             let pose = applyPose(progress: progress, on: map)
-            refreshCursor(on: map)
             if !didZoomFollow {
                 didZoomFollow = true
                 lerpUntil = now + (cinematic ? 0.28 : 0.12)
                 if cinematicEnabled {
-                    let shot = chaseShot(at: pose, speed: marker?.speed ?? 0, snap: true)
-                    map.setCamera(shot, animated: false)
+                    snapChase(on: map, at: pose)
                 } else {
                     let camera = MKMapCamera(
                         lookingAtCenter: pose,
@@ -443,7 +441,7 @@ struct ReplayMap: UIViewRepresentable {
 
         private func snapChase(on map: MKMapView, at pose: CLLocationCoordinate2D) {
             displayHeading = lastCourse
-            let shot = chaseShot(at: pose, speed: marker?.speed ?? 0, snap: true)
+            let shot = chaseShot(at: pose, progress: progress, speed: marker?.speed ?? 0, snap: true)
             map.setCamera(shot, animated: false)
             didZoomFollow = true
         }
@@ -546,6 +544,7 @@ struct ReplayMap: UIViewRepresentable {
         /// 后上方追车：镜头看向车前方路面，车落在画面偏下，距离/俯仰随车速拉开。
         private func chaseShot(
             at vehicle: CLLocationCoordinate2D,
+            progress: Double,
             speed: Double,
             snap: Bool,
             blend: Double = 1
@@ -554,8 +553,8 @@ struct ReplayMap: UIViewRepresentable {
             let t = capped / 72
             // 近景追车：镜头压在车后上方，街区和路口要占满画面；
             // 之前 980–1340m 更像全览，车模只剩一个小点。
-            let wantDistance = 300 + 180 * t
-            let wantPitch = 61 - 5 * t
+            let wantDistance = 420 + 180 * t
+            let wantPitch = 55 - 5 * t
             if snap {
                 displayDistance = wantDistance
                 displayPitch = wantPitch
@@ -566,7 +565,8 @@ struct ReplayMap: UIViewRepresentable {
             // 瞄准点沿前方路线走，不按车头直线延伸：弯道能提前进画，
             // 车留在可见地图的中下部，下方留给底部面板。
             let lookAhead = 32 + 38 * t
-            let focus = routeAhead(from: vehicle, distance: lookAhead) ?? shift(vehicle, heading: displayHeading, meters: lookAhead)
+            let heading = lookAheadHeading(from: vehicle, progress: progress, distance: lookAhead) ?? displayHeading
+            let focus = shift(vehicle, heading: heading, meters: lookAhead)
             return MKMapCamera(
                 lookingAtCenter: focus,
                 fromDistance: displayDistance,
@@ -575,15 +575,15 @@ struct ReplayMap: UIViewRepresentable {
             )
         }
 
-        /// 从当前进度沿轨迹向前取一个点：距离不足取终点，轨迹缺失返回 nil 走直线兜底。
-        private func routeAhead(
+        /// 用前方轨迹确定镜头朝向，偏移距离由 chaseShot 限制。
+        /// 短行程和稀疏采样都不能把镜头直接跳到几百米外的采样点或终点。
+        private func lookAheadHeading(
             from vehicle: CLLocationCoordinate2D,
+            progress: Double,
             distance: CLLocationDistance
-        ) -> CLLocationCoordinate2D? {
-            guard allPoints.count > 1 else { return nil }
+        ) -> CLLocationDirection? {
             let here = CLLocation(latitude: vehicle.latitude, longitude: vehicle.longitude)
             var cursor = progress
-            // 按进度每次往前推一点，直到累计距离达到目标或到终点
             for _ in 0..<24 {
                 cursor = min(1, cursor + 0.004)
                 let sample = ReplayClock.interpolate(
@@ -592,18 +592,14 @@ struct ReplayMap: UIViewRepresentable {
                     times: times,
                     duration: duration,
                     progress: cursor
-                )
-                let point = CLLocation(latitude: sample.point.latitude, longitude: sample.point.longitude)
+                ).point
+                let point = CLLocation(latitude: sample.latitude, longitude: sample.longitude)
                 if here.distance(from: point) >= distance {
-                    return CLLocationCoordinate2D(latitude: sample.point.latitude, longitude: sample.point.longitude)
+                    return bearing(from: vehicle, to: point.coordinate)
                 }
                 if cursor >= 1 { break }
             }
-            guard let last = allPoints.last else { return nil }
-            let end = CLLocation(latitude: last.latitude, longitude: last.longitude)
-            // 终点太近（只剩几米）就按车头方向补足，避免镜头贴在车上
-            if here.distance(from: end) < 6 { return nil }
-            return last
+            return nil
         }
 
         private func shift(
@@ -662,7 +658,7 @@ struct ReplayMap: UIViewRepresentable {
                 let turnK = min(1, 1 - exp(-frame / 0.18))
                 let zoomK = min(1, 1 - exp(-frame / 0.36))
                 _ = blendHeading(to: lastCourse, k: turnK)
-                let camera = chaseShot(at: target, speed: displaySpeed, snap: false, blend: zoomK)
+                let camera = chaseShot(at: target, progress: predicted, speed: displaySpeed, snap: false, blend: zoomK)
                 let moved = hypot(map.camera.centerCoordinate.latitude - camera.centerCoordinate.latitude,
                                   map.camera.centerCoordinate.longitude - camera.centerCoordinate.longitude)
                 var turned = abs(map.camera.heading - camera.heading)
