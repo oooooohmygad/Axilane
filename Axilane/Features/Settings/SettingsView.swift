@@ -78,14 +78,7 @@ struct SettingsView: View {
                 AuthorRewardSheet()
             #if AXILANE_FULL_RUNTIME
             case .diagnosticLogs:
-                NavigationStack {
-                    if let session = instrumentRuntime.session {
-                        AxilaneInstrumentDiagnosticLogs(session: session)
-                            .toolbar { ToolbarItem(placement: .cancellationAction) {
-                                Button("关闭") { pageSheet = nil }
-                            } }
-                    }
-                }
+                AxilaneDiagnosticLogsSheet { pageSheet = nil }
             #endif
             }
         }
@@ -219,32 +212,10 @@ struct SettingsView: View {
     // MARK: - 调试与日志
     #if AXILANE_FULL_RUNTIME
     private var diagnosticLogsSection: some View {
-        Button {
+        AxilaneDiagnosticLogsEntry {
             instrumentRuntime.ensureSession()
             pageSheet = .diagnosticLogs
-        } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "doc.text.magnifyingglass")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(BentoTokens.actionInk)
-                    .frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("诊断日志")
-                        .font(.system(size: 17))
-                        .foregroundStyle(Theme.label)
-                    Text("仪表投屏 · 查看、脱敏与导出")
-                        .font(.system(size: 12))
-                        .foregroundStyle(Theme.secondary)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.tertiary)
-            }
-            .contentShape(Rectangle())
-            .padding(.vertical, 14)
         }
-        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
     }
     #endif
 
@@ -363,25 +334,7 @@ struct SettingsView: View {
     }
 
     private var authorRewardSection: some View {
-        Button { pageSheet = .authorReward } label: {
-            HStack(spacing: 12) {
-                Image(systemName: "heart")
-                    .font(.system(size: 15, weight: .medium))
-                    .foregroundStyle(BentoTokens.actionInk)
-                    .frame(width: 28, height: 28)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("赞赏作者").font(.system(size: 17)).foregroundStyle(Theme.label)
-                    Text("自愿支持 · 微信赞赏").font(.system(size: 12)).foregroundStyle(Theme.secondary)
-                }
-                Spacer(minLength: 4)
-                Image(systemName: "chevron.right")
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(Theme.tertiary)
-            }
-            .contentShape(Rectangle())
-            .padding(.vertical, 14)
-        }
-        .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
+        AxilaneAuthorRewardEntry { pageSheet = .authorReward }
     }
 
     // MARK: - 免责声明

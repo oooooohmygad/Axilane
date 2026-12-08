@@ -129,6 +129,16 @@
       "path": "Axilane/Customizations/Design/BentoPhoneTheme.swift",
       "owner": "local",
       "role": "phone-only Color Bento surfaces, spacing, typography and shadows with preserved host compatibility bridge"
+    },
+    {
+      "path": "Axilane/Customizations/Settings/SettingsCustomEntries.swift",
+      "owner": "local",
+      "role": "owner reward and native instrument diagnostic entry rows and sheet presentation"
+    },
+    {
+      "path": "Axilane/Customizations/Settings/AuthorRewardContent.swift",
+      "owner": "local",
+      "role": "owner-supplied WeChat-only voluntary support UI and missing-resource state"
     }
   ]
 }

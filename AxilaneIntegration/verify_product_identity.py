@@ -142,7 +142,8 @@ require("CPAccessoryIdentity.prepareImportDirectory()" in read("Axilane/App/Axil
 require(not (root / "Axilane/Features/Settings/DonateView.swift").exists(), "donation view removed")
 require(not list((root / "Axilane/Assets.xcassets").glob("Donate*QR.imageset")), "donation and partner QR resources removed")
 require("DonateEntryCard" not in read("Axilane/Features/Settings/SettingsView.swift"), "legacy donation entry removed")
-reward = read("Axilane/Features/Settings/AuthorRewardSheet.swift")
+reward = read("Axilane/Customizations/Settings/AuthorRewardContent.swift")
+require('typealias AuthorRewardSheet = AxilaneAuthorRewardContent' in read("Axilane/Features/Settings/AuthorRewardSheet.swift"), "isolated owner reward compatibility name")
 require('UIImage(named: "AuthorWeChatReward")' in reward and '微信赞赏码暂不可用' in reward
         and '支付宝' not in reward and 'Alipay' not in reward, "WeChat-only owner reward with honest missing-image state")
 require('case .authorReward:' in read("Axilane/Features/Settings/SettingsView.swift"), "owner reward entry")
@@ -238,7 +239,18 @@ require('controller.selectExternalControllerDevice(device)' in runtime_adapter
         'native controller brand matching and selection')
 mine = read('Axilane/Features/Settings/SettingsView.swift')
 require('modelSection\n                HairLine()\n                #if AXILANE_FULL_RUNTIME\n                diagnosticLogsSection' in mine
-        and 'AxilaneInstrumentDiagnosticLogs(session: session)' in mine, 'diagnostic log migration below seat linkage')
+        and 'AxilaneDiagnosticLogsEntry {' in mine
+        and 'instrumentRuntime.ensureSession()' in mine
+        and 'AxilaneDiagnosticLogsSheet { pageSheet = nil }' in mine,
+        'diagnostic log migration below seat linkage')
+settings_entries = read('Axilane/Customizations/Settings/SettingsCustomEntries.swift')
+require('AxilaneInstrumentDiagnosticLogs(session: session)' in settings_entries
+        and 'Button("关闭") { onClose() }' in settings_entries
+        and 'AxilaneAuthorRewardEntry { pageSheet = .authorReward }' in mine
+        and 'Text("自愿支持 · 微信赞赏")' in settings_entries
+        and mine.count('.sheet(item: $pageSheet)') == 1
+        and 'disclaimerSection\n                HairLine()\n                authorRewardSection' in mine,
+        'isolated settings entries, single sheet router and reviewed row order')
 require('SharedInstrumentDeviceRuntime' in read('Axilane/App/MainTabView.swift'), 'shared instrument session')
 main_tab = read('Axilane/App/MainTabView.swift')
 tab_bar = read('Axilane/Customizations/Design/BentoMainTabBar.swift')
