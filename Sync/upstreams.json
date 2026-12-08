@@ -325,17 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.8",
-      "build": 378,
-      "tag": "v1.0.8",
-      "name": "Axilane v1.0.8",
-      "ipa": "Axilane-1.0.8.ipa",
-      "state": "3D replay framing and controller telemetry candidate; v1.0.7 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 378\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.9",
+      "build": 379,
+      "tag": "v1.0.9",
+      "name": "Axilane v1.0.9",
+      "ipa": "Axilane-1.0.9.ipa",
+      "state": "Built-in 3D vehicle catalog candidate; v1.0.8 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 379\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "3D 轨迹回放继续打磨：短行程下车辆保持在画面内，不再被顶出可视区。",
-        "新增街景路线视图，回放地图与立体车模渲染优化。",
-        "设备页展示控制器遥测数据。",
+        "车辆首页默认展示极核官方 3D 车模（AE8），点击车辆名可切换车模（AE8 / AE6 Pro / AE4 MAX2+ / AE3 Pro / AE2 Pro）。",
+        "骑行记录 3D 回放复用同一车模，官方接口没有 3D 地址的车型也能看到立体车模加街景路线。",
+        "车模首次使用时下载并缓存到本机，之后离线可用；车模本体不进仓库。",
         "速度着色轨迹、速度曲线、时间轴、仪表联动、设备通信协议、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
