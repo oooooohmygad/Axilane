@@ -226,3 +226,12 @@ require("private let encodeLock = NSCondition()" in transcoder
         and transcoder.count("encodeTickets.cancel()") == 4
         and "Thread.sleep(forTimeInterval: 0.005)" not in transcoder,
         "CarPlay encoder callback identity and wakeup")
+
+# Queue admission and reset ordering are guarded; old callbacks cannot publish into new sessions.
+require("DashboardDecodeBacklog(limit: 45)" in transcoder
+        and "self.decodeBacklog.finish()" in transcoder
+        and "self.isDecodeGenerationCurrent(generation)" in transcoder
+        and "decodeBacklog.reset()" in transcoder
+        and "guard decodeBacklog.accepts(generation)" in transcoder
+        and "backlogCount = 0" not in transcoder,
+        "bounded CarPlay decode backlog and generation isolation")

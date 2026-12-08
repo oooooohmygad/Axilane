@@ -126,3 +126,38 @@ struct DashboardEncodeTickets {
 
     mutating func cancel() { active = nil }
 }
+
+/// Queue accounting counts actual queued/running work, including retired generations.
+/// The caller serializes admission, enqueue, reset and completion under one lock.
+struct DashboardDecodeBacklog {
+    let limit: Int
+    private(set) var pending = 0
+    private(set) var generation: UInt = 0
+    private(set) var needsKeyframe = false
+
+    mutating func admit(isKeyframe: () -> Bool) -> UInt? {
+        guard pending < limit else {
+            needsKeyframe = true
+            return nil
+        }
+        if needsKeyframe {
+            guard isKeyframe() else { return nil }
+            needsKeyframe = false
+        }
+        pending += 1
+        return generation
+    }
+
+    func accepts(_ value: UInt) -> Bool { generation == value }
+
+    mutating func finish() {
+        precondition(pending > 0, "Unbalanced decoder queue completion")
+        pending -= 1
+    }
+
+    mutating func reset() {
+        generation &+= 1
+        // Old queued jobs still occupy capacity until they actually exit.
+        needsKeyframe = false
+    }
+}

@@ -141,43 +141,35 @@ final class CPVideoTranscoder {
     // 数 MB 压缩帧，几分钟内内存超限被系统直接杀——正是「投屏一会闪退且
     // 无崩溃日志」的元凶（Jetsam 不进崩溃报告）。正常追得上时零丢帧。
     private let backlogLock = NSLock()
-    private var backlogCount = 0
-    private var dropUntilKey = false
-    private static let maxDecodeBacklog = 45 // ≈1.5 秒 @30fps 余量
-
-    /// 背压闸门：返回 true 表示放行入队。关闸后只放关键帧。
-    private func admitToDecode(_ accessUnit: Data, codec: CPVideoCodec) -> Bool {
-        backlogLock.lock()
-        if backlogCount >= Self.maxDecodeBacklog {
-            dropUntilKey = true
-        }
-        if dropUntilKey {
-            let units = (try? CPAnnexB.units(in: accessUnit)) ?? []
-            let hasKeyframe = units.contains { codec.isRandomAccess($0) }
-            guard hasKeyframe else {
-                backlogLock.unlock()
-                return false
-            }
-            dropUntilKey = false
-        }
-        backlogCount += 1
-        backlogLock.unlock()
-        return true
-    }
+    private var decodeBacklog = DashboardDecodeBacklog(limit: 45)
 
     func appendAnnexB(_ accessUnit: Data, codec: CPVideoCodec = .h264) {
-        guard admitToDecode(accessUnit, codec: codec) else { return }
+        backlogLock.lock()
+        defer { backlogLock.unlock() }
+        guard let generation = decodeBacklog.admit(isKeyframe: {
+            let units = (try? CPAnnexB.units(in: accessUnit)) ?? []
+            return units.contains { codec.isRandomAccess($0) }
+        }) else { return }
+        // Enqueue under the same lock as reset so new-generation work cannot
+        // overtake decoder teardown.
         decodeQueue.async { [weak self] in
             guard let self else { return }
-            // 解码全程自释放对象很多（CMBlockBuffer/CMSampleBuffer/CIImage），
-            // 显式排水防长驻队列堆积（喂帧线程同款问题，2026-12-01 内存击杀）
-            autoreleasepool {
-                self.decodeAnnexB(accessUnit, codec: codec)
+            defer {
+                self.backlogLock.lock()
+                self.decodeBacklog.finish()
+                self.backlogLock.unlock()
             }
-            self.backlogLock.lock()
-            self.backlogCount -= 1
-            self.backlogLock.unlock()
+            guard self.isDecodeGenerationCurrent(generation) else { return }
+            autoreleasepool {
+                self.decodeAnnexB(accessUnit, codec: codec, generation: generation)
+            }
         }
+    }
+
+    private func isDecodeGenerationCurrent(_ generation: UInt) -> Bool {
+        backlogLock.lock()
+        defer { backlogLock.unlock() }
+        return decodeBacklog.accepts(generation)
     }
 
     // MARK: - 输出：拉帧时同步重编码
@@ -351,9 +343,19 @@ final class CPVideoTranscoder {
 
     func invalidate() {
         backlogLock.lock()
-        backlogCount = 0
-        dropUntilKey = false
+        enqueueDecodeResetLocked()
         backlogLock.unlock()
+        invalidateEncoder()
+    }
+
+    /// Caller holds backlogLock. Retire callbacks immediately and put teardown
+    /// before every newly admitted generation in the serial queue.
+    private func enqueueDecodeResetLocked() {
+        decodeBacklog.reset()
+        bufferLock.lock()
+        latestBuffer = nil
+        bufferFresh = false
+        bufferLock.unlock()
         decodeQueue.async { [weak self] in
             guard let self else { return }
             if let decoder = self.decoder { VTDecompressionSessionInvalidate(decoder) }
@@ -364,10 +366,6 @@ final class CPVideoTranscoder {
             self.pps = nil
             self.inputCodec = .h264
             self.formatDirty = true
-            self.bufferLock.lock()
-            self.latestBuffer = nil
-            self.bufferFresh = false
-            self.bufferLock.unlock()
             // Never acquire the JPEG lock while holding bufferLock.
             self.jpegLock.lock()
             self.cachedJPEG = nil
@@ -377,7 +375,6 @@ final class CPVideoTranscoder {
             self.scaledBufferLock.unlock()
             self.overlayBuffer = nil
         }
-        invalidateEncoder()
     }
 
     // MARK: - 解码
@@ -385,7 +382,7 @@ final class CPVideoTranscoder {
     /// 当前解码编码（CarPlay 可能给 H.264 或 H.265；输出给极核始终重编码为 H.264）
     private var inputCodec: CPVideoCodec = .h264
 
-    private func decodeAnnexB(_ accessUnit: Data, codec: CPVideoCodec) {
+    private func decodeAnnexB(_ accessUnit: Data, codec: CPVideoCodec, generation: UInt) {
         if codec != inputCodec {
             inputCodec = codec
             vps = nil; sps = nil; pps = nil
@@ -444,7 +441,8 @@ final class CPVideoTranscoder {
                                         sampleSizeArray: &sampleSize,
                                         sampleBufferOut: &sampleBuffer) == noErr,
               let sample = sampleBuffer else { return }
-        decode(sampleBuffer: sample, format: format)
+        guard isDecodeGenerationCurrent(generation) else { return }
+        decode(sampleBuffer: sample, format: format, generation: generation)
     }
 
     private enum CodecRole { case vps, sps, pps }
@@ -533,7 +531,7 @@ final class CPVideoTranscoder {
         return true
     }
 
-    private func decode(sampleBuffer: CMSampleBuffer, format: CMVideoFormatDescription) {
+    private func decode(sampleBuffer: CMSampleBuffer, format: CMVideoFormatDescription, generation: UInt) {
         guard let decoder = self.decoder else { return }
         // kVTDecodeFrame_EnableAsynchronousDecompression = 1 << 0
         let infoFlags = VTDecodeFrameFlags(rawValue: 1 << 0)
@@ -546,19 +544,23 @@ final class CPVideoTranscoder {
             completionHandler: { [weak self] status, _, imageBuffer, _, _, _ in
                 guard let self else { return }
                 guard status == noErr, let imageBuffer else {
-                    self.handleDecodeFailure(status)
+                    self.handleDecodeFailure(status, generation: generation)
                     return
                 }
-                self.store(imageBuffer: imageBuffer)
+                self.store(imageBuffer: imageBuffer, generation: generation)
             })
         if status != noErr {
-            handleDecodeFailure(status)
+            handleDecodeFailure(status, generation: generation)
         }
     }
 
-    private func handleDecodeFailure(_ status: OSStatus) {
+    private func handleDecodeFailure(_ status: OSStatus, generation: UInt) {
         let now = ProcessInfo.processInfo.systemUptime
-        guard now - lastCodecFailure >= 0.5 else { return }
+        backlogLock.lock()
+        guard decodeBacklog.accepts(generation), now - lastCodecFailure >= 0.5 else {
+            backlogLock.unlock()
+            return
+        }
         lastCodecFailure = now
         // 硬解连续失败（锁屏/切后台被回收的典型表现）就永久降到软解，避免反复黑屏
         hardwareDecodeFailures += 1
@@ -566,17 +568,26 @@ final class CPVideoTranscoder {
             preferHardwareDecode = false
             MirrorLogStore.append("硬解连续失败，降级软解")
         }
+        enqueueDecodeResetLocked()
+        backlogLock.unlock()
         MirrorLogStore.append("解码失败（\(status)），等待关键帧重建")
-        invalidate()
+        invalidateEncoder()
         onKeyframeNeeded?()
     }
 
-    private func store(imageBuffer: CVBuffer) {
+    private func store(imageBuffer: CVBuffer, generation: UInt) {
+        // Retiring a generation and publishing its last frame are mutually exclusive.
+        backlogLock.lock()
+        guard decodeBacklog.accepts(generation) else {
+            backlogLock.unlock()
+            return
+        }
         bufferLock.lock()
         latestBuffer = imageBuffer as CVPixelBuffer
         bufferFresh = true
         frameCounter &+= 1
         bufferLock.unlock()
+        backlogLock.unlock()
         onFrameAvailable?()
     }
 
