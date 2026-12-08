@@ -17,6 +17,8 @@ struct ReplayMap: UIViewRepresentable {
     let follow: Bool
     /// 回放时切 3D 地形 + 追车相机
     var cinematic: Bool = false
+    /// 3D 回放用夜景底图（低亮街区，参考图风格）；2D 不受影响
+    var night: Bool = false
     /// SceneKit 立体车模（USDZ / 能转的 GLB）
     var modelScene: SCNScene? = nil
     /// GLB 本地文件，SceneKit 吃不了时用 model-viewer 铺到地图上
@@ -48,6 +50,7 @@ struct ReplayMap: UIViewRepresentable {
         context.coordinator.modelScene = modelScene
         context.coordinator.glbFile = glbFile
         context.coordinator.use3D = use3D
+        context.coordinator.night = night
         context.coordinator.configure(map: map, points: points, speeds: speeds, breaks: breaks)
         return map
     }
@@ -59,6 +62,7 @@ struct ReplayMap: UIViewRepresentable {
         context.coordinator.modelScene = modelScene
         context.coordinator.glbFile = glbFile
         context.coordinator.use3D = use3D
+        context.coordinator.night = night
         context.coordinator.update(map: map, progress: progress, follow: follow, cinematic: cinematic)
     }
 
@@ -97,11 +101,15 @@ struct ReplayMap: UIViewRepresentable {
         var modelScene: SCNScene?
         var glbFile: URL?
         var use3D = false
+        /// 3D 夜景底图开关，由 `ReplayMap.night` 同步
+        var night = false
         private var modelPoints: [Coordinate] = []
         private var progress: Double = 0
         private var progressVelocity: Double = 0
         private var lastProgressStamp: CFTimeInterval = 0
         private var cinematicEnabled = false
+        /// 已应用的夜景开关状态，避免样式重复刷
+        private var appliedNight = false
         private var displayHeading: CLLocationDirection = 0
         private var displayDistance: CLLocationDistance = 1100
         private var displayPitch: CGFloat = 52
@@ -301,8 +309,16 @@ struct ReplayMap: UIViewRepresentable {
                 followEnabled = false
                 progressVelocity = 0
                 stopLink()
-                _ = applyPose(progress: progress, on: map)
+                let pose = applyPose(progress: progress, on: map)
                 refreshCursor(on: map)
+                // 3D 暂停也停在近景：保持追车机位只更新位置，不回全览。
+                // 只有 2D 或播放归零时才退回全览。
+                if cinematicEnabled {
+                    didZoomFollow = true
+                    snapChase(on: map, at: pose)
+                    syncTrackWidth(on: map, force: false)
+                    return
+                }
                 // 播完会把进度清零：拉回全览。中途暂停仍停在当前镜头。
                 if didZoomFollow, progress <= 0.001 {
                     didZoomFollow = false
@@ -343,18 +359,28 @@ struct ReplayMap: UIViewRepresentable {
         }
 
         private func applyStyle(map: MKMapView, cinematic: Bool) {
-            if cinematic == cinematicEnabled { return }
+            let styleChanged = cinematic != cinematicEnabled
+            let nightChanged = appliedNight != night
+            guard styleChanged || nightChanged else { return }
             cinematicEnabled = cinematic
-            didZoomFollow = false
+            appliedNight = night
             if cinematic {
-                displayHeading = lastCourse
-                displayDistance = 1100
-                displayPitch = 52
-                MapAppearance.applyCinematic(to: map)
-                if followEnabled {
+                // 只在 2D→3D 时重置跟车状态；仅切夜景不应把近景镜头打回全览
+                if styleChanged {
+                    didZoomFollow = false
+                    displayHeading = lastCourse
+                    displayDistance = 520
+                    displayPitch = 58
+                }
+                if night {
+                    MapAppearance.applyCinematicNight(to: map)
+                } else {
+                    MapAppearance.applyCinematic(to: map)
+                }
+                if followEnabled, !didZoomFollow {
                     let pose = applyPose(progress: progress, on: map)
                     snapChase(on: map, at: pose)
-                } else {
+                } else if !followEnabled {
                     // 默认 3D：立刻框住整段轨迹；切地形/未布局时补几次，避免全国窗口
                     scheduleOverview(map: map, pitched: true)
                 }
@@ -496,9 +522,10 @@ struct ReplayMap: UIViewRepresentable {
         ) -> MKMapCamera {
             let capped = min(max(speed, 0), 72)
             let t = capped / 72
-            // 后上方拉开：380m 会把车模顶满屏幕，全览感也没了
-            let wantDistance = 980 + 360 * t
-            let wantPitch = 52 - 6 * t
+            // 近景追车：镜头压在车后上方，街区和路口要占满画面；
+            // 之前 980–1340m 更像全览，车模只剩一个小点。
+            let wantDistance = 330 + 190 * t
+            let wantPitch = 58 - 4 * t
             if snap {
                 displayDistance = wantDistance
                 displayPitch = wantPitch
@@ -506,14 +533,47 @@ struct ReplayMap: UIViewRepresentable {
                 displayDistance += (wantDistance - displayDistance) * blend
                 displayPitch += (wantPitch - displayPitch) * blend
             }
-            let lookAhead = 40 + 72 * t
-            let focus = shift(vehicle, heading: displayHeading, meters: lookAhead)
+            // 瞄准点沿前方路线走，不按车头直线延伸：弯道能提前进画，
+            // 车留在可见地图的中下部，下方留给底部面板。
+            let lookAhead = 26 + 34 * t
+            let focus = routeAhead(from: vehicle, distance: lookAhead) ?? shift(vehicle, heading: displayHeading, meters: lookAhead)
             return MKMapCamera(
                 lookingAtCenter: focus,
                 fromDistance: displayDistance,
                 pitch: displayPitch,
                 heading: displayHeading
             )
+        }
+
+        /// 从当前进度沿轨迹向前取一个点：距离不足取终点，轨迹缺失返回 nil 走直线兜底。
+        private func routeAhead(
+            from vehicle: CLLocationCoordinate2D,
+            distance: CLLocationDistance
+        ) -> CLLocationCoordinate2D? {
+            guard allPoints.count > 1 else { return nil }
+            let here = CLLocation(latitude: vehicle.latitude, longitude: vehicle.longitude)
+            var cursor = progress
+            // 按进度每次往前推一点，直到累计距离达到目标或到终点
+            for _ in 0..<24 {
+                cursor = min(1, cursor + 0.004)
+                let sample = ReplayClock.interpolate(
+                    points: modelPoints,
+                    speeds: speeds,
+                    times: times,
+                    duration: duration,
+                    progress: cursor
+                )
+                let point = CLLocation(latitude: sample.point.latitude, longitude: sample.point.longitude)
+                if here.distance(from: point) >= distance {
+                    return CLLocationCoordinate2D(latitude: sample.point.latitude, longitude: sample.point.longitude)
+                }
+                if cursor >= 1 { break }
+            }
+            guard let last = allPoints.last else { return nil }
+            let end = CLLocation(latitude: last.latitude, longitude: last.longitude)
+            // 终点太近（只剩几米）就按车头方向补足，避免镜头贴在车上
+            if here.distance(from: end) < 6 { return nil }
+            return last
         }
 
         private func shift(
@@ -905,6 +965,8 @@ final class ReplayCursorView: MKAnnotationView {
     private var web: ReplayMapGLBView?
     private var yawNode: SCNNode?
     private var attachedScene: SCNScene?
+    /// 当前挂的是内置兜底车模（朝向基准与官方模型不同）
+    private var attachedSceneIsPlaceholder = false
     private var shownHeading: CLLocationDirection?
     private var idleSince: CFTimeInterval?
 
@@ -987,7 +1049,9 @@ final class ReplayCursorView: MKAnnotationView {
         let textSize = bubble.sizeThatFits(CGSize(width: 120, height: 20))
         let width = max(44, textSize.width + 14)
 
-        let live3D = use3D && (modelScene != nil || glbFile != nil)
+        // 3D 模式始终有立体车：车型 GLB 优先，其次 SceneKit 模型，最后内置兜底车模。
+        // 蓝点只留给 2D，避免模型缺失时回放退化成圆点。
+        let live3D = use3D
         dot.isHidden = live3D
         sceneView.rendersContinuously = live3D && modelScene != nil
 
@@ -1000,8 +1064,9 @@ final class ReplayCursorView: MKAnnotationView {
                 web?.isHidden = false
                 web?.frame = bounds
                 pointGLB(heading: heading, mapHeading: mapHeading, lock: lockHeading)
-            } else if let modelScene {
-                attachScene(modelScene)
+            } else {
+                let scene = modelScene ?? ReplayVehiclePlaceholder.mapScene()
+                attachScene(scene)
                 sceneView.isHidden = false
                 sceneView.frame = bounds
                 web?.isHidden = true
@@ -1036,6 +1101,7 @@ final class ReplayCursorView: MKAnnotationView {
     private func attachScene(_ scene: SCNScene) {
         guard attachedScene !== scene else { return }
         attachedScene = scene
+        attachedSceneIsPlaceholder = scene.rootNode.childNode(withName: ReplayVehiclePlaceholder.rootNodeName, recursively: true) != nil
         sceneView.scene = scene
         yawNode = scene.rootNode.childNode(withName: "replay-yaw", recursively: false)
         sceneView.pointOfView = scene.rootNode.childNode(withName: "replay-cam", recursively: false)
@@ -1078,7 +1144,11 @@ final class ReplayCursorView: MKAnnotationView {
 
     /// 车头对准轨迹方向；气泡不转。追车时不再二次滤波，避免和镜头抢朝向。
     private func pointScene(heading: CLLocationDirection, mapHeading: CLLocationDirection, lock: Bool) {
-        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + Self.modelYawBias + Self.modelYawTrim
+        // 内置兜底车模按车头朝 -Z 生成，官方模型却按 +90° 偏置摆放，
+        // 两者朝向基准不同，这里按当前场景补各自的修正。
+        let trim = attachedSceneIsPlaceholder ? Self.modelYawBias + ReplayVehiclePlaceholder.yawTrim + Self.modelYawTrim
+                                              : Self.modelYawBias + Self.modelYawTrim
+        let wrapped = screenHeading(heading: heading, mapHeading: mapHeading, lock: lock) + trim
         SCNTransaction.begin()
         SCNTransaction.animationDuration = lock ? 0 : 0.08
         yawNode?.eulerAngles.y = -Float(wrapped * .pi / 180)
