@@ -264,9 +264,7 @@ extension MirrorView {
                     Toggle("", isOn: $bmsOverlayEnabled)
                         .labelsHidden()
                         .tint(Theme.green)
-                        .onChange(of: bmsOverlayEnabled) { _, value in
-                            BMSOverlayConfig.enabled = value
-                        }
+ 
                 }
 
                 if bmsOverlayEnabled {

@@ -199,3 +199,11 @@ require('acquireBattery' in read('AxilaneIntegration/AxilaneBLEHooks.swift'), 'b
 require('DashboardTelemetryAdapter.projectionSnapshot()' in read('Axilane/Features/Mirror/BMSOverlayCard.swift')
         and 'controller: projectionController(now: now)' in read('Axilane/Features/Dashboard/DashboardTelemetryAdapter.swift'),
         'CarPlay reads shared controller and battery snapshot')
+
+# Overlay refresh must not keep a timer running when disabled, or resurrect an old HUD.
+overlay = read("Axilane/Features/Mirror/BMSOverlayCard.swift")
+mirror = read("Axilane/Features/Mirror/MirrorView.swift")
+require("refreshTimer?.invalidate()" in overlay and "refreshTimer = nil" in overlay
+        and "guard BMSOverlayConfig.enabled else {\n            stopAutoRefresh()" in overlay
+        and "BMSOverlayConfig.enabled = value\n                overlaySource.synchronizeEnabled()" in mirror,
+        "CarPlay overlay enable/disable timer lifecycle")

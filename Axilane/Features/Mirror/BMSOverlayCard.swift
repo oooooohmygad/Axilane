@@ -223,7 +223,7 @@ struct BMSOverlayCard: View {
 // MARK: - 投屏烧录（JPEG / 极核 / 画中画）
 
 /// 把叠画卡片渲成位图，供转码器合成进输出帧。
-/// 自带 1s 定时刷新（直读 BMSStore / 配置），不依赖任何页面的 SwiftUI onChange——
+/// 仅在叠画启用时按 0.5s 刷新共享数据，不依赖页面的 SwiftUI onChange——
 /// 之前挂在 MirrorView onChange 上，投屏时切页/锁屏就停刷，仪表上的数据随之冻结。
 final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     static let shared = BMSOverlayBurnIn()
@@ -269,22 +269,58 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
     /// 缩到目标宽后的相对字号与预览层完全一致（所见即所得）。
     private static let renderBaseWidth: CGFloat = 300
 
+    private var refreshTimer: Timer?
+
     init() {
-        startAutoRefresh()
+        // The shared singleton may first be touched from a decoder queue.
+        // Install or remove the timer only on MainActor.
+        Task { @MainActor [weak self] in self?.synchronizeEnabled() }
     }
 
-    /// 主线程 0.5s 一拍：数据源直接读 BMSStore.shared（投屏保活下持续轮询），
-    /// 渲染仍受节流 + key 去重，静止时零开销
-    private func startAutoRefresh() {
-        let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
-            guard let card = self else { return }
-            Task { @MainActor in card.autoRefresh() }
+    /// User preference is the only gate: while enabled, keep refreshing even if
+    /// the page disappears or the device locks, so the external HUD remains live.
+    @MainActor
+    func synchronizeEnabled() {
+        guard BMSOverlayConfig.enabled else {
+            stopAutoRefresh()
+            return
         }
-        RunLoop.main.add(timer, forMode: .common)
+        if refreshTimer == nil {
+            let timer = Timer(timeInterval: 0.5, repeats: true) { [weak self] _ in
+                guard let card = self else { return }
+                Task { @MainActor in card.autoRefresh() }
+            }
+            // Allow the system to coalesce timer wakeups without lowering the cadence.
+            timer.tolerance = 0.05
+            refreshTimer = timer
+            RunLoop.main.add(timer, forMode: .common)
+        }
+        // Do not render a retained sample on re-enable; read the current source now.
+        autoRefresh()
+    }
+
+    @MainActor
+    private func stopAutoRefresh() {
+        refreshTimer?.invalidate()
+        refreshTimer = nil
+        previewKey = ""
+        if previewRealtime != nil { previewRealtime = nil }
+        if previewBattery != nil { previewBattery = nil }
+        if previewController != nil { previewController = nil }
+        if previewConnected { previewConnected = false }
+        cachedKey = nil
+        lock.lock()
+        lockedSnapshot = nil
+        lock.unlock()
     }
 
     @MainActor
     private func autoRefresh() {
+        // A tick already enqueued before disabling must never recreate the HUD.
+        guard BMSOverlayConfig.enabled else {
+            stopAutoRefresh()
+            return
+        }
         let snapshot = DashboardTelemetryAdapter.projectionSnapshot()
         let battery = snapshot.battery
         let controller = snapshot.controller
