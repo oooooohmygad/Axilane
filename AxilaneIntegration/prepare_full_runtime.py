@@ -712,6 +712,8 @@ def verify_source_only(upstream, acknowledged):
 def generate(upstream, acknowledged):
     if not acknowledged:
         raise ValueError("Explicit private evaluation acknowledgment required")
+    from customization_overlay import validated_project_spec
+    spec = validated_project_spec(ROOT)
     upstream = Path(upstream).resolve()
     if upstream == ROOT or ROOT in upstream.parents:
         raise ValueError("Separate upstream checkout required")
@@ -744,7 +746,6 @@ def generate(upstream, acknowledged):
 
     /// Submits a rendered BGRA pixel buffer using a latest-frame-wins policy.""")
     streamer_path.write_text(streamer_source, encoding="utf-8")
-    spec = (ROOT / "project.yml").read_text()
     anchor = "targets:\n  Axilane:"
     dep = "    dependencies:\n      - target: AxilaneWidget"
     if "\npackages:" in spec:

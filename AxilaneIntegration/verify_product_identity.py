@@ -210,9 +210,11 @@ require("refreshTimer?.invalidate()" in overlay and "refreshTimer = nil" in over
 
 # The shared CI context and immutable two-canvas placement cache avoid per-frame setup.
 transcoder = read("Axilane/Customizations/Projection/CPVideoTranscoder.swift")
-require("private static let sharedCompositor = CIContext(" in transcoder
+render_resources = read("Axilane/Customizations/Projection/ProjectionRenderResources.swift")
+require("static let compositor = CIContext(" in render_resources
+        and "AxilaneProjectionRenderResources.compositor" in transcoder
         and "private lazy var compositor" not in transcoder
-        and transcoder.count("colorSpace: Self.renderColorSpace") == 2
+        and transcoder.count("colorSpace: AxilaneProjectionRenderResources.colorSpace") == 2
         and "placements.count == 2" in overlay
         and "placedOverlay(canvasWidth: canvasWidth, canvasHeight: canvasHeight).composited(over: base)" in overlay,
         "bounded immutable CarPlay overlay placement cache")
@@ -242,10 +244,11 @@ require("encoderRetirementQueue.async { [self] in" in transcoder
         and "encodeSubmissionLock.lock()" in transcoder
         and "defer { encodeSubmissionLock.unlock() }" in transcoder
         and "asyncAfter(deadline: .now() + 0.5)" not in transcoder
-        and "CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(" in transcoder
-        and "kCVPixelBufferPoolAllocationThresholdKey: 4" in transcoder
-        and "private let scaledPool = RenderBufferPool()" in transcoder
-        and "private let overlayPool = RenderBufferPool()" in transcoder
+        and "CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(" in render_resources
+        and "kCVPixelBufferPoolAllocationThresholdKey: 4" in render_resources
+        and "private let scaledPool = AxilaneRenderBufferPool()" in transcoder
+        and "private let overlayPool = AxilaneRenderBufferPool()" in transcoder
+        and "CPError" not in render_resources
         and "scaledSlots" not in transcoder
         and "scaled = try fittedBuffer(image, width: targetWidth, height: targetHeight" in transcoder,
         "CarPlay encoder retirement and bounded render buffer ownership")

@@ -52,6 +52,11 @@
       "path": "Axilane/Customizations/Dashboard/BatteryRelay.swift",
       "owner": "local",
       "role": "native instrument host battery relay deduplication"
+    },
+    {
+      "path": "Axilane/Customizations/Projection/ProjectionRenderResources.swift",
+      "owner": "local",
+      "role": "transport-independent Core Image resources and bounded Core Video buffer pools"
     }
   ]
 }

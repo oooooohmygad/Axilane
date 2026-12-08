@@ -2,6 +2,7 @@
 No upstream fetch, code execution, credentials, or modification of source files.
 """
 import hashlib
+import json
 import re
 from pathlib import PurePosixPath
 
@@ -73,3 +74,11 @@ def validate_overlay(root, manifest, config, project):
         modules.add(path)
     actual = {p.relative_to(root).as_posix() for p in (root / local).rglob("*.swift")}
     fail(actual == replacements | modules, "unregistered local Swift source(s): " + ", ".join(sorted(actual ^ (replacements | modules))))
+
+def validated_project_spec(root):
+    """The canonical build entry points fail before touching the upstream checkout."""
+    project = (root / "project.yml").read_text(encoding="utf-8")
+    manifest = json.loads((root / "AxilaneIntegration/CustomizationOverlay.json").read_text(encoding="utf-8"))
+    config = json.loads((root / "Sync/upstreams.json").read_text(encoding="utf-8"))
+    validate_overlay(root, manifest, config, project)
+    return project

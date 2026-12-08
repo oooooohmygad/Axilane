@@ -136,15 +136,12 @@ final class CPVideoTranscoder {
     // 缩放走 GPU：软渲染下每帧整幅 CI 缩放会吃掉几十毫秒，直接导致录屏掉帧发卡。
     // Swift static initialization is synchronized; decoder, preview and encoder
     // share a thread-safe CIContext instead of racing the instance lazy initializer.
-    private static let sharedCompositor = CIContext(options: [.cacheIntermediates: false])
-    private var compositor: CIContext { Self.sharedCompositor }
-    private static let renderColorSpace = CGColorSpaceCreateDeviceRGB()
-    private static let blackCanvas = CIImage(color: .black)
+    private var compositor: CIContext { AxilaneProjectionRenderResources.compositor }
     private var lastCodecFailure: TimeInterval = -1000
     // Separate bounded pools for instrument encoding and PiP composition.
     // Core Video reuses a buffer only after its previous consumer releases it.
-    private let scaledPool = RenderBufferPool()
-    private let overlayPool = RenderBufferPool()
+    private let scaledPool = AxilaneRenderBufferPool()
+    private let overlayPool = AxilaneRenderBufferPool()
 
     // MARK: - 输入：CarPlay Annex-B 访问单元
 
@@ -352,7 +349,7 @@ final class CPVideoTranscoder {
             composed,
             to: buffer,
             bounds: CGRect(x: 0, y: 0, width: w, height: h),
-            colorSpace: Self.renderColorSpace)
+            colorSpace: AxilaneProjectionRenderResources.colorSpace)
         return buffer
     }
 
@@ -606,51 +603,6 @@ final class CPVideoTranscoder {
 
     // MARK: - 缩放
 
-    /// One size-specific pool per render consumer. A bounded allocation threshold
-    /// prevents backlog growth without ever overwriting a retained pixel buffer.
-    private final class RenderBufferPool {
-        private let lock = NSLock()
-        private var pool: CVPixelBufferPool?
-        private var size: (width: Int, height: Int)?
-
-        func acquire(width: Int, height: Int) throws -> CVPixelBuffer {
-            lock.lock()
-            defer { lock.unlock() }
-            if pool == nil || size?.width != width || size?.height != height {
-                let attributes: [CFString: Any] = [
-                    kCVPixelBufferWidthKey: width,
-                    kCVPixelBufferHeightKey: height,
-                    kCVPixelBufferPixelFormatTypeKey: kCVPixelFormatType_420YpCbCr8BiPlanarVideoRange,
-                    kCVPixelBufferIOSurfacePropertiesKey: [:] as CFDictionary
-                ]
-                var replacement: CVPixelBufferPool?
-                let status = CVPixelBufferPoolCreate(kCFAllocatorDefault, nil,
-                                                      attributes as CFDictionary, &replacement)
-                guard status == kCVReturnSuccess, let replacement else {
-                    throw CPError.malformed("创建缩放缓冲池失败（\(status)）")
-                }
-                pool = replacement
-                size = (width, height)
-            }
-            guard let pool else { throw CPError.malformed("缩放缓冲池不可用") }
-            var buffer: CVPixelBuffer?
-            let limits = [kCVPixelBufferPoolAllocationThresholdKey: 4] as CFDictionary
-            let status = CVPixelBufferPoolCreatePixelBufferWithAuxAttributes(
-                kCFAllocatorDefault, pool, limits, &buffer)
-            guard status == kCVReturnSuccess, let buffer else {
-                throw CPError.malformed("获取缩放画面失败（\(status)）")
-            }
-            return buffer
-        }
-
-        func reset() {
-            lock.lock()
-            pool = nil
-            size = nil
-            lock.unlock()
-        }
-    }
-
     private func fittedBuffer(_ image: CVPixelBuffer, width: Int, height: Int,
                               scaleMode: ScaleMode) throws -> CVPixelBuffer {
         let sourceWidth = CVPixelBufferGetWidth(image)
@@ -690,13 +642,13 @@ final class CPVideoTranscoder {
             }
         }
         // 画面先落在黑底上，再统一烧进 BMS 叠画
-        var composed = transformed.composited(over: Self.blackCanvas)
+        var composed = transformed.composited(over: AxilaneProjectionRenderResources.blackCanvas)
         composed = Self.burnIn(composed, snapshot: snap,
                                canvasWidth: CGFloat(width), canvasHeight: CGFloat(height))
         compositor.render(composed,
                           to: buffer,
                           bounds: CGRect(x: 0, y: 0, width: width, height: height),
-                          colorSpace: Self.renderColorSpace)
+                          colorSpace: AxilaneProjectionRenderResources.colorSpace)
         return buffer
     }
 

@@ -16,6 +16,8 @@ def git(path, *args):
 def generate(upstream, acknowledged, transport_overlay=False):
     if not acknowledged:
         raise ValueError("Explicit private-evaluation acknowledgement is required")
+    from customization_overlay import validated_project_spec
+    spec = validated_project_spec(ROOT)
     upstream = Path(upstream).resolve()
     if upstream == ROOT or ROOT in upstream.parents:
         raise ValueError("Use a separate upstream checkout, outside this repository")
@@ -39,7 +41,6 @@ def generate(upstream, acknowledged, transport_overlay=False):
     for name in ("Package.swift", "LICENSE", "NOTICE"):
         if not (upstream / name).is_file():
             raise ValueError("Missing upstream manifest or legal notice")
-    spec = (ROOT / "project.yml").read_text()
     anchor = "targets:\n  Axilane:"
     dep = "    dependencies:\n      - target: AxilaneWidget"
     if spec.count(anchor) != 1 or spec.count(dep) != 1 or "\npackages:" in spec:
