@@ -30,7 +30,7 @@
     "ninebot": {
       "source_repo": "zyfzsi/NinebotDash",
       "source_branch": "main",
-      "source_baseline": "b0044cc011259a944f7d490f93c77542aedfb5b4",
+      "source_baseline": "aa68e1ea78aa11292f2850ae5365c23989c77eb1",
       "release_repo": "zyfzsi/NinebotDash",
       "release_baseline_id": 471015289,
       "sync_enabled": true
