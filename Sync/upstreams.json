@@ -325,18 +325,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.11",
-      "build": 381,
-      "tag": "v1.0.11",
-      "name": "Axilane v1.0.11",
-      "ipa": "Axilane-1.0.11.ipa",
-      "state": "Bundled offline 3D models and replay route fix; v1.0.10 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 381\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.12",
+      "build": 382,
+      "tag": "v1.0.12",
+      "name": "Axilane v1.0.12",
+      "ipa": "Axilane-1.0.12.ipa",
+      "state": "Chinese documentation and release notes; v1.0.11 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 382\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "七款极核官方 3D 车模随 App 一起分发，车辆外观选择面板无需下载即可立即切换，离线可用。",
-        "修复点击车辆后车模不变化：选择结果即时同步到首页主视觉。",
-        "修复骑行记录 3D 回放路线滞后于车模：路线窗口与光标每帧刷新，前视范围扩大，镜头跟随时路线同步重绘。",
-        "速度着色轨迹、速度曲线、时间轴、仪表联动、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
+        "README 改为中文详细文档，补充功能介绍、构建方式、版本规则、目录结构与来源署名。",
+        "README 增加 App 主视觉图与七款内置 3D 车模一览图。",
+        "GitHub Release 描述去除英文段落，上游署名与授权信息改用中文表达。",
+        "本次仅更新文档与发布描述，App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
   },
