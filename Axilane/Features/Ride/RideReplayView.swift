@@ -25,6 +25,9 @@ struct RideReplayView: View {
     @State private var liveAddress: String?
     @State private var replayScene: SCNScene?
     @State private var replayGLB: URL?
+    @State private var modelRenderState = ReplayModelRenderState.loading
+    @State private var modelRetry = 0
+    private var canPlay: Bool { !prefer3D || modelRenderState == .ready }
 
     init(vehicle: Vehicle, track: RideTrack) {
         self.vehicle = vehicle
@@ -54,8 +57,9 @@ struct RideReplayView: View {
     }
 
     private static func cachedGLB(for vehicle: Vehicle) -> URL? {
-        if let file = HeroAssetCache.glb(for: vehicle.vinNo) { return file }
-        return GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL)
+        if let file = GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL) { return file }
+        guard vehicle.model3DURL == nil else { return nil }
+        return ReplayVehicleStore.cachedFile(for: ReplayVehicleStore.selected(modelName: vehicle.modelName))
     }
 
     /// 合并后的轨迹与派生数据只算一次：回放播放时每帧刷新 body，
@@ -167,7 +171,7 @@ struct RideReplayView: View {
     var body: some View {
         fullMap
         .task(id: playing) {
-            guard playing else { return }
+            guard playing, canPlay else { return }
             if progress >= 1 { progress = 0 }
             var last = Date()
             while playing && !Task.isCancelled {
@@ -190,7 +194,7 @@ struct RideReplayView: View {
         .task(id: Int(progress * 8)) {
             await refreshLiveAddress()
         }
-        .task {
+        .task(id: modelRetry) {
             await loadReplayAssets()
         }
     }
@@ -205,17 +209,16 @@ struct RideReplayView: View {
             replayGLB = Self.cachedGLB(for: vehicle)
         }
         if replayGLB == nil, let remote = vehicle.model3DURL, vehicle.isGLBModel {
-            replayGLB = try? await GLBModelStore.localFile(for: remote, vin: vin)
+            let file = try? await GLBModelStore.localFile(for: remote, vin: vin)
+            guard !Task.isCancelled else { return }
+            replayGLB = file
         }
-        if let file = replayGLB {
-            HeroAssetCache.rememberGLB(file, vin: vin)
-            return
-        }
+        if Task.isCancelled || replayGLB != nil { return }
         if replayScene == nil, let hit = ReplayMapModel.cached(vin: vin) {
             replayScene = hit
             return
         }
-        if replayScene == nil, let cached = await VehicleModelLoader.cachedScene(vin: vin) {
+        if replayScene == nil, let cached = VehicleModelLoader.cachedScene(vin: vin) {
             replayScene = ReplayMapModel.prepared(from: cached, vin: vin)
             return
         }
@@ -224,6 +227,7 @@ struct RideReplayView: View {
             if local == nil {
                 local = await ResourceCache.file(for: remote, folder: "models")
             }
+            guard !Task.isCancelled else { return }
             if let local, let scene = ReplayMapModel.scene(from: local, vin: vin) {
                 replayScene = scene
                 return
@@ -232,9 +236,10 @@ struct RideReplayView: View {
         // 官方接口没有 3D（例如 AE4i Pro+ 只有立绘）：用首页选中的内置车模。
         // 首页和回放共用同一份缓存文件，这里只补一次兜底，不再重复下载。
         let model = ReplayVehicleStore.selected(modelName: vehicle.modelName)
-        if let file = await ReplayVehicleStore.file(for: model) {
-            replayGLB = file
-        }
+        let file = await ReplayVehicleStore.file(for: model)
+        guard !Task.isCancelled else { return }
+        replayGLB = file
+        if file == nil { modelRenderState = .failed }
     }
 
     private var traveledKm: Double {
@@ -634,9 +639,16 @@ struct RideReplayView: View {
             glbFile: prefer3D ? replayGLB : nil,
             use3D: prefer3D,
             edgePadding: UIEdgeInsets(top: 120, left: 40, bottom: 280, right: 40),
-            breaks: trackBreaks
+            breaks: trackBreaks,
+            onModelRenderState: { state in
+                guard prefer3D, modelRenderState != state else { return }
+                modelRenderState = state
+                if state != .ready { playing = false }
+            }
         )
+        .id(modelRetry)
         .ignoresSafeArea()
+        .overlay { modelStatus }
         .safeAreaInset(edge: .top, spacing: 0) {
             fullMapChrome
         }
@@ -646,6 +658,30 @@ struct RideReplayView: View {
                     .padding(.trailing, 16)
                 fullMapBottomPanel
             }
+        }
+    }
+
+    @ViewBuilder
+    private var modelStatus: some View {
+        if prefer3D && modelRenderState != .ready {
+            Group {
+                if modelRenderState == .failed {
+                    Button {
+                        modelRenderState = .loading
+                        replayGLB = nil
+                        replayScene = nil
+                        modelRetry += 1
+                    } label: {
+                        Label("车模加载失败，点按重试", systemImage: "arrow.clockwise")
+                    }
+                } else {
+                    ProgressView("正在准备 3D 车模")
+                }
+            }
+            .font(Theme.caption)
+            .padding(.horizontal, 14)
+            .padding(.vertical, 10)
+            .background(.regularMaterial, in: Capsule())
         }
     }
 
@@ -702,6 +738,7 @@ struct RideReplayView: View {
 
             Button {
                 prefer3D.toggle()
+                if !canPlay { playing = false }
             } label: {
                 HStack(spacing: 0) {
                     Text("3D")
@@ -861,6 +898,8 @@ struct RideReplayView: View {
                         )
                 }
                 .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
+                .disabled(!canPlay)
+                .opacity(canPlay ? 1 : 0.45)
 
                 ReplayTimeline(
                     progress: $progress,

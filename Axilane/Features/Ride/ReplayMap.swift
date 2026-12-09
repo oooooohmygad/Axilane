@@ -5,6 +5,10 @@ import SwiftUI
 import UIKit
 import WebKit
 
+enum ReplayModelRenderState: Equatable {
+    case loading, ready, failed
+}
+
 /// 轨迹回放地图：按速度分段着色（低蓝 → 高红），无光环。
 /// 标记在两个采样点之间插值，回放时是平滑移动而不是逐点跳。
 struct ReplayMap: UIViewRepresentable {
@@ -30,6 +34,7 @@ struct ReplayMap: UIViewRepresentable {
     /// 多段合并回放时的分段断点（points 下标）：断点处不与上一段连线，
     /// 否则两段骑行的起终点之间会横穿城市画出一条假路线
     var breaks: [Int] = []
+    var onModelRenderState: ((ReplayModelRenderState) -> Void)? = nil
 
     func makeUIView(context: Context) -> MKMapView {
         let map = ReplayFitMapView()
@@ -50,6 +55,7 @@ struct ReplayMap: UIViewRepresentable {
         context.coordinator.modelScene = modelScene
         context.coordinator.glbFile = glbFile
         context.coordinator.use3D = use3D
+        context.coordinator.onModelRenderState = onModelRenderState
         context.coordinator.night = night
         context.coordinator.configure(map: map, points: points, speeds: speeds, breaks: breaks)
         return map
@@ -62,6 +68,7 @@ struct ReplayMap: UIViewRepresentable {
         context.coordinator.modelScene = modelScene
         context.coordinator.glbFile = glbFile
         context.coordinator.use3D = use3D
+        context.coordinator.onModelRenderState = onModelRenderState
         context.coordinator.night = night
         context.coordinator.update(map: map, progress: progress, follow: follow, cinematic: cinematic)
     }
@@ -102,11 +109,13 @@ struct ReplayMap: UIViewRepresentable {
         var modelScene: SCNScene?
         var glbFile: URL?
         var use3D = false
+        var onModelRenderState: ((ReplayModelRenderState) -> Void)?
         /// 3D 夜景底图开关，由 `ReplayMap.night` 同步
         var night = false
         private var modelPoints: [Coordinate] = []
         private var progress: Double = 0
         private var progressVelocity: Double = 0
+        private var renderedProgress: Double = 0
         private var lastProgressStamp: CFTimeInterval = 0
         private var cinematicEnabled = false
         /// 已应用的夜景开关状态，避免样式重复刷
@@ -449,6 +458,18 @@ struct ReplayMap: UIViewRepresentable {
         func refreshCursor(on map: MKMapView) {
             guard let marker else { return }
             if cinematicEnabled, let map = map as? ReplayFitMapView, let route = map.streetRoute {
+                let position = ReplayClock.position(count: allPoints.count, times: times,
+                                                    duration: duration, progress: renderedProgress)
+                route.showChase(edge: position.edge, fraction: position.fraction, following: followEnabled)
+                if route.cursor.onModelRenderState == nil {
+                    route.cursor.onModelRenderState = { [weak self, weak map] state in
+                        DispatchQueue.main.async { [weak self, weak map] in
+                            guard let self, let map, self.cinematicEnabled else { return }
+                            self.onModelRenderState?(state)
+                            self.refreshCursor(on: map)
+                        }
+                    }
+                }
                 applyCursor(route.cursor, speed: marker.speed, heading: marker.heading, map: map)
                 route.repositionCursor(at: marker.coordinate)
             } else if let view = map.view(for: marker) as? ReplayCursorView {
@@ -477,6 +498,7 @@ struct ReplayMap: UIViewRepresentable {
 
         @discardableResult
         private func applyPose(progress: Double, on map: MKMapView) -> CLLocationCoordinate2D {
+            renderedProgress = progress
             let sample = ReplayClock.interpolate(
                 points: modelPoints,
                 speeds: speeds,
@@ -1014,6 +1036,9 @@ final class ReplayCursorView: MKAnnotationView {
     private var requestedGLB: URL?
     private var shownHeading: CLLocationDirection?
     private var idleSince: CFTimeInterval?
+    private var showing3D = false
+    private var lastModelState: ReplayModelRenderState?
+    var onModelRenderState: ((ReplayModelRenderState) -> Void)?
 
     override init(annotation: MKAnnotation?, reuseIdentifier: String?) {
         super.init(annotation: annotation, reuseIdentifier: reuseIdentifier)
@@ -1094,8 +1119,7 @@ final class ReplayCursorView: MKAnnotationView {
         let textSize = bubble.sizeThatFits(CGSize(width: 120, height: 20))
         let width = max(44, textSize.width + 14)
 
-        // Only display the selected vehicle's assets. The marker remains visible
-        // until the first official model frame, or when an asset cannot be loaded.
+        showing3D = use3D
         let showModel = use3D && (glbFile != nil || modelScene != nil)
         sceneView.rendersContinuously = showModel && modelScene != nil && glbFile == nil
         if showModel {
@@ -1104,9 +1128,10 @@ final class ReplayCursorView: MKAnnotationView {
                 sceneView.isHidden = true
                 sceneView.isPlaying = false
                 attachGLB(glbFile)
-                web?.isHidden = false
+                let state = web?.renderState ?? .loading
+                web?.isHidden = state == .failed
                 web?.frame = bounds
-                updateModelVisibility(web?.isModelReady == true)
+                updateModelVisibility(state)
                 pointGLB(heading: heading, mapHeading: mapHeading, lock: lockHeading)
             } else if let modelScene {
                 attachScene(modelScene)
@@ -1114,7 +1139,7 @@ final class ReplayCursorView: MKAnnotationView {
                 sceneView.frame = bounds
                 web?.isHidden = true
                 sceneView.isPlaying = true
-                updateModelVisibility(true)
+                updateModelVisibility(.ready)
                 pointScene(heading: heading, mapHeading: mapHeading, lock: lockHeading)
             }
         } else {
@@ -1123,16 +1148,20 @@ final class ReplayCursorView: MKAnnotationView {
             sceneView.isPlaying = false
             web?.isHidden = true
             bounds = CGRect(x: 0, y: 0, width: Self.dotSize, height: Self.dotSize)
-            updateModelVisibility(false)
+            lastModelState = nil
+            updateModelVisibility(nil)
         }
         dot.frame = CGRect(x: bounds.midX - Self.dotSize / 2, y: bounds.midY - Self.dotSize / 2,
                            width: Self.dotSize, height: Self.dotSize)
         bubble.frame = CGRect(x: bounds.midX - width / 2, y: -24, width: width, height: 20)
     }
 
-    private func updateModelVisibility(_ isReady: Bool) {
-        dot.isHidden = isReady
-        centerOffset = isReady ? CGPoint(x: 0, y: -18) : .zero
+    private func updateModelVisibility(_ state: ReplayModelRenderState?) {
+        dot.isHidden = showing3D
+        centerOffset = state == .ready ? CGPoint(x: 0, y: -18) : .zero
+        guard showing3D, let state, state != lastModelState else { return }
+        lastModelState = state
+        onModelRenderState?(state)
     }
 
     private func attachScene(_ scene: SCNScene) {
@@ -1149,9 +1178,10 @@ final class ReplayCursorView: MKAnnotationView {
         web?.onRenderStateChange = nil
         web?.removeFromSuperview()
         let view = ReplayMapGLBPool.borrow(file)
-        view.onRenderStateChange = { [weak self, weak view] ready in
-            guard let self, let view, self.web === view, !view.isHidden else { return }
-            self.updateModelVisibility(ready)
+        view.onRenderStateChange = { [weak self, weak view] state in
+            guard let self, let view, self.web === view, self.showing3D else { return }
+            view.isHidden = state == .failed
+            self.updateModelVisibility(state)
         }
         insertSubview(view, belowSubview: bubble)
         web = view
@@ -1203,14 +1233,9 @@ enum ReplayMapGLBPool {
     private static var views: [String: ReplayMapGLBView] = [:]
     private static var order: [String] = []
 
-    static func prewarm(file: URL) {
-        guard views[file.path] == nil else { return }
-        _ = borrow(file)
-    }
-
     static func borrow(_ file: URL) -> ReplayMapGLBView {
         let key = file.path
-        if let existing = views[key], existing.superview == nil {
+        if let existing = views[key], existing.superview == nil, existing.renderState != .failed {
             return existing
         }
         let view = ReplayMapGLBView.make()
@@ -1235,11 +1260,12 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
     private var loadedFile: URL?
     private var lastYaw = Double.nan
     private var desiredYaw = 0.0
-    private(set) var isModelReady = false
-    var onRenderStateChange: ((Bool) -> Void)?
+    private var frameTimeout: DispatchWorkItem?
+    private(set) var renderState: ReplayModelRenderState = .loading
+    var onRenderStateChange: ((ReplayModelRenderState) -> Void)?
 
     static func make() -> ReplayMapGLBView {
-        let handler = ModelSchemeHandler.shared
+        let handler = ModelSchemeHandler()
         let config = WKWebViewConfiguration()
         config.setURLSchemeHandler(handler, forURLScheme: mapScheme)
         let listener = ModelListener()
@@ -1269,15 +1295,17 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
 
     func loadGLB(_ file: URL) {
         guard loadedFile != file else { return }
-        guard let data = try? Data(contentsOf: file), data.count > 1024 else { return }
-        guard let script = ModelViewerAsset.shared.scriptData else { return }
+        guard let data = try? Data(contentsOf: file, options: .mappedIfSafe),
+              GLBContainer.isValidHeader(Data(data.prefix(12)), fileSize: data.count) else {
+            setRenderState(.failed)
+            return
+        }
         loadedFile = file
         lastYaw = .nan
-        isModelReady = false
-        onRenderStateChange?(false)
+        setRenderState(.loading)
         // token 化路径：与车辆页同理，避免 WKWebView 共享缓存串台（换车后地图车模不变）
         let token = String(UUID().uuidString.prefix(8)).lowercased()
-        schemeHandler.replace(token: token, glb: data, script: script, extra: ModelViewerAsset.shared.webResources)
+        schemeHandler.replace(token: token, glb: data, extra: ModelViewerAsset.shared.webResources)
         let html = ModelViewerAsset.html(interactive: false, autoRotate: false, replay: true)
         let base = URL(string: "\(Self.mapScheme)://local/\(token)/index.html")!
         loadHTMLString(html, baseURL: base)
@@ -1285,15 +1313,34 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
 
     func setYaw(_ degrees: Double) {
         desiredYaw = degrees
-        guard isModelReady, lastYaw.isNaN || abs(degrees - lastYaw) > 0.6 else { return }
+        guard renderState == .ready, lastYaw.isNaN || abs(degrees - lastYaw) > 0.6 else { return }
         lastYaw = degrees
         evaluateJavaScript("window.jhSetYaw && window.jhSetYaw(\(degrees))", completionHandler: nil)
     }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        let paused = window == nil ? "true" : "false"
+        frameTimeout?.cancel()
+        let paused = window == nil
         evaluateJavaScript("window.jhSetPaused && window.jhSetPaused(\(paused))", completionHandler: nil)
+        if !paused { scheduleFrameTimeout() }
+    }
+
+    private func scheduleFrameTimeout() {
+        frameTimeout?.cancel()
+        guard window != nil, renderState == .loading else { return }
+        let check = DispatchWorkItem { [weak self] in
+            guard let self, self.renderState == .loading else { return }
+            self.setRenderState(.failed)
+        }
+        frameTimeout = check
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: check)
+    }
+
+    private func setRenderState(_ state: ReplayModelRenderState) {
+        renderState = state
+        if state == .loading { scheduleFrameTimeout() } else { frameTimeout?.cancel() }
+        onRenderStateChange?(state)
     }
 
     private final class ModelListener: NSObject, WKScriptMessageHandler {
@@ -1301,12 +1348,18 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
 
         func userContentController(_ userContentController: WKUserContentController,
                                    didReceive message: WKScriptMessage) {
-            guard let view, let state = message.body as? [String: Any],
-                  state["ready"] as? Bool == true else { return }
-            view.isModelReady = true
-            view.setYaw(view.desiredYaw)
-            view.onRenderStateChange?(true)
+            guard let view, view.renderState == .loading, let state = message.body as? [String: Any] else { return }
+            if state["ready"] as? Bool == true {
+                view.setRenderState(.ready)
+                view.setYaw(view.desiredYaw)
+            } else if state["failed"] as? Bool == true {
+                view.setRenderState(.failed)
+            }
         }
+    }
+
+    func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+        if (error as NSError).code != NSURLErrorCancelled { setRenderState(.failed) }
     }
 
     /// 挂后台 WebContent 进程被回收时，地图上的立体车会消失；回来立即重载

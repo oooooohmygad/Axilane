@@ -16,11 +16,11 @@ struct VehicleView: View {
     /// 3D 模型下载失败（仪表 Wi-Fi 等无互联网网络常见）：主视觉回落车图并提示
     @State private var glbLoadFailed = false
     @State private var loadedModelVin: String?
-    @State private var readyGLBVins: Set<String> = []
     /// 内置车模目录当前选中的车型；官方接口没有 3D 时用它兜底
     @State private var catalogModel: ReplayVehicleCatalog.Model?
     /// 内置车模本地文件，下载完成后才有值
     @State private var catalogGLB: URL?
+    @State private var catalogLoadFailed = false
     /// 车模选择面板
     @State private var showModelPicker = false
 
@@ -337,13 +337,15 @@ struct VehicleView: View {
             photo: wallpaperStore.image,
             modelScene: model3D.scene,
             modelGLBFile: resolvedGLB(vehicle),
-            modelGLBCached: resolvedGLB(vehicle) != nil,
-            // 有官方 3D 或内置车模都按 3D 出，下载完成前不要先闪 2D 车图
             prefers3D: vehicle.model3DURL != nil || catalogModel != nil,
-            modelGLBFailed: glbLoadFailed,
+            modelGLBFailed: catalogLoadFailed || glbLoadFailed,
             onRetryModel: {
                 glbLoadFailed = false
-                Task { await loadHeroModel() }
+                Task {
+                    async let official: Void = loadHeroModel()
+                    async let catalog: Void = loadCatalogModel()
+                    _ = await (official, catalog)
+                }
             },
             screenActive: activeMainTab == .vehicle,
             lightsOn: appearance.resolvedScheme == .dark,
@@ -410,52 +412,38 @@ struct VehicleView: View {
         }
     }
 
-    /// 磁盘上已有的 GLB：第一帧就交给舞台，不等 task / 详情接口。
-    /// 官方接口没有 3D 地址时，用内置车模目录的本地文件兜底，
-    /// 所以首页始终有 3D 车可看，与骑行回放共用同一份文件。
     private func resolvedGLB(_ vehicle: Vehicle) -> URL? {
-        if let heroGLB { return heroGLB }
-        return HeroAssetCache.glb(for: vehicle.vinNo)
-            ?? GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL)
-            ?? catalogGLB
+        if let official = GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL) {
+            return official
+        }
+        if loadedModelVin == vehicle.vinNo, let heroGLB { return heroGLB }
+        if model3D.scene != nil { return nil }
+        let selection = ReplayVehicleStore.selected(modelName: vehicle.modelName)
+        if catalogModel == selection, let catalogGLB { return catalogGLB }
+        return ReplayVehicleStore.cachedFile(for: selection)
     }
 
-    /// 切车时先用这份 VIN 缓存，避免 3D / 车图重新下载闪一下
     private func restoreCachedHero(vin: String) {
-        let vehicle = model.selectedVehicle
-        let remote = vehicle?.model3DURL
-        if let file = HeroAssetCache.glb(for: vin) ?? GLBModelStore.cached(vin: vin, remote: remote) {
-            heroGLB = file
-            readyGLBVins.insert(vin)
-            model3D.clear()
-            ModelViewerWebView.warmVehicle(vin: vin, glbFile: file)
-            return
-        }
-        if let remote, vehicle?.isGLBModel != true {
+        guard let vehicle = model.selectedVehicle, vehicle.vinNo == vin else { return }
+        heroGLB = GLBModelStore.cached(vin: vin, remote: vehicle.model3DURL)
+        model3D.clear()
+        if let remote = vehicle.model3DURL, !vehicle.isGLBModel {
             model3D.restore(vin: vin, url: remote)
-            heroGLB = nil
-            return
-        }
-        heroGLB = nil
-        if VehicleModelLoader.cachedScene(vin: vin) == nil {
-            model3D.clear()
         }
     }
 
-    /// 内置车模目录：选中山型 → 本地缓存命中直接用，否则下载。
-    /// 官方接口没给 `model3DURL` 时，这一份就是首页和回放唯一的 3D 来源。
     private func loadCatalogModel() async {
-        let model = ReplayVehicleStore.selected(modelName: model.selectedVehicle?.modelName)
-        catalogModel = model
-        if let file = ReplayVehicleStore.cachedFile(for: model) {
-            catalogGLB = file
-            ModelViewerWebView.warmVehicle(vin: model.id, glbFile: file)
-            return
-        }
-        catalogGLB = nil
-        guard let file = await ReplayVehicleStore.file(for: model) else { return }
+        guard let vehicle = model.selectedVehicle else { return }
+        let selection = ReplayVehicleStore.selected(modelName: vehicle.modelName)
+        catalogModel = selection
+        catalogGLB = ReplayVehicleStore.cachedFile(for: selection)
+        catalogLoadFailed = false
+        guard catalogGLB == nil else { return }
+        let file = await ReplayVehicleStore.file(for: selection)
+        guard !Task.isCancelled, let selected = model.selectedVehicle, selected.vinNo == vehicle.vinNo,
+              ReplayVehicleStore.selected(modelName: selected.modelName) == selection else { return }
         catalogGLB = file
-        ModelViewerWebView.warmVehicle(vin: model.id, glbFile: file)
+        catalogLoadFailed = file == nil
     }
 
     /// glb 走 model-viewer，其余格式交给 SceneKit；同一 VIN 命中磁盘/内存缓存就不再请求
@@ -467,11 +455,9 @@ struct VehicleView: View {
         }
         let vin = vehicle.vinNo
         glbLoadFailed = false
-        if let cached = HeroAssetCache.glb(for: vin) ?? GLBModelStore.cached(vin: vin, remote: vehicle.model3DURL) {
+        if let cached = GLBModelStore.cached(vin: vin, remote: vehicle.model3DURL) {
             // 文件已在磁盘：只同步状态并确保 WebView 池是热的，不再走下载
             heroGLB = cached
-            readyGLBVins.insert(vin)
-            ModelViewerWebView.warmVehicle(vin: vin, glbFile: cached)
             snapshotMarkerIfNeeded(vin: vin)
             return
         }
@@ -484,19 +470,16 @@ struct VehicleView: View {
         }
         if vehicle.isGLBModel {
             if let cached = GLBModelStore.cached(vin: vin, remote: url) {
-                readyGLBVins.insert(vin)
                 heroGLB = cached
-                ModelViewerWebView.warmVehicle(vin: vin, glbFile: cached)
                 snapshotMarkerIfNeeded(vin: vin)
                 return
             }
             let file = try? await GLBModelStore.localFile(for: url, vin: vin)
-            guard model.selectedVehicle?.vinNo == vin else { return }
+            guard !Task.isCancelled, model.selectedVehicle?.vinNo == vin,
+                  model.selectedVehicle?.model3DURL.map(ResourceCache.stableIdentity) == ResourceCache.stableIdentity(url) else { return }
             if let file {
-                readyGLBVins.insert(vin)
                 heroGLB = file
                 glbLoadFailed = false
-                ModelViewerWebView.warmVehicle(vin: vin, glbFile: file)
             } else {
                 // 下载失败（常见于仪表 Wi-Fi 无互联网）：回落车图并提示，不再永远转圈
                 glbLoadFailed = true

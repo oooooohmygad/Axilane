@@ -7,7 +7,22 @@ import WebKit
 /// JS 收不到 touchmove，OrbitControls 转不动（"3D 拖不动"根因）。
 /// 挂上依赖后：触摸落在车模上 → 3D 旋转优先、页面不滚；触摸在别处不影响滚动。
 final class ModelWebView: WKWebView {
+    let modelScheme: ModelSchemeHandler
     var onEnterHierarchy: (() -> Void)?
+
+    init(frame: CGRect, controller: WKScriptMessageHandler) {
+        let handler = ModelSchemeHandler()
+        self.modelScheme = handler
+        let configuration = WKWebViewConfiguration()
+        configuration.allowsInlineMediaPlayback = true
+        configuration.userContentController.add(controller, name: "orbit")
+        configuration.setURLSchemeHandler(handler, forURLScheme: ModelSchemeHandler.scheme)
+        super.init(frame: frame, configuration: configuration)
+    }
+
+    required init?(coder: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
@@ -35,6 +50,8 @@ struct ModelViewerWebView: UIViewRepresentable {
     var onDrag: ((Bool) -> Void)? = nil
     var onOrbitChanged: ((Bool) -> Void)? = nil
     var onReady: (() -> Void)? = nil
+    var onLoadFailed: (() -> Void)? = nil
+    var onLoading: (() -> Void)? = nil
     var seatOpen: Bool = false       // 坐垫目标状态
     var seatToken: Int = 0           // 每次变更 +1 触发下发
     var onSeatDebug: ((String) -> Void)? = nil        // 坐垫挂载诊断（真机排查"点了没反应"）
@@ -48,6 +65,8 @@ struct ModelViewerWebView: UIViewRepresentable {
         context.coordinator.onDrag = onDrag
         context.coordinator.onOrbitChanged = onOrbitChanged
         context.coordinator.onReady = onReady
+        context.coordinator.onLoadFailed = onLoadFailed
+        context.coordinator.onLoading = onLoading
         context.coordinator.onSeatDebug = onSeatDebug
         context.coordinator.onSeatChange = onSeatChange
         context.coordinator.onSeatProgress = onSeatProgress
@@ -60,15 +79,14 @@ struct ModelViewerWebView: UIViewRepresentable {
         context.coordinator.desiredSeatOpen = seatOpen
         context.coordinator.desiredSeatToken = seatToken
 
-        if !isolated, let pooled = ModelViewerPool.view(for: reuseKey) {
-            pooled.removeFromSuperview()
+        if !isolated, let pooled = ModelViewerPool.view(for: reuseKey), pooled.superview == nil {
             Self.clearWebChrome(pooled)
             bind(pooled, context: context)
             if !ModelViewerPool.isStale(reuseKey),
                pooled.url != nil, ModelViewerPool.file(for: reuseKey) == glbFile {
                 context.coordinator.markLoaded(glbFile, interactive: interactive)
                 context.coordinator.applyDesired(pooled, force: true) // 复用页补发坐垫/灯光状态
-                DispatchQueue.main.async { context.coordinator.onReady?() }
+                context.coordinator.observeFirstFrame(in: pooled)
             } else {
                 context.coordinator.load(into: pooled, glbFile: glbFile, interactive: interactive, autoRotate: autoRotate, force: true)
             }
@@ -76,12 +94,7 @@ struct ModelViewerWebView: UIViewRepresentable {
             return pooled
         }
 
-        let configuration = WKWebViewConfiguration()
-        configuration.allowsInlineMediaPlayback = true
-        configuration.userContentController.add(context.coordinator, name: "orbit")
-        configuration.setURLSchemeHandler(context.coordinator.scheme, forURLScheme: ModelSchemeHandler.scheme)
-
-        let view = ModelWebView(frame: .zero, configuration: configuration)
+        let view = ModelWebView(frame: .zero, controller: context.coordinator)
         Self.clearWebChrome(view)
         view.clipsToBounds = false
         view.scrollView.clipsToBounds = false
@@ -106,6 +119,8 @@ struct ModelViewerWebView: UIViewRepresentable {
         context.coordinator.onDrag = onDrag
         context.coordinator.onOrbitChanged = onOrbitChanged
         context.coordinator.onReady = onReady
+        context.coordinator.onLoadFailed = onLoadFailed
+        context.coordinator.onLoading = onLoading
         context.coordinator.onSeatDebug = onSeatDebug
         context.coordinator.onSeatChange = onSeatChange
         context.coordinator.onSeatProgress = onSeatProgress
@@ -116,12 +131,7 @@ struct ModelViewerWebView: UIViewRepresentable {
         context.coordinator.desiredSeatOpen = seatOpen
         context.coordinator.desiredSeatToken = seatToken
         context.coordinator.applyDesired(view, force: false) // 状态变化即时下发（token 变化触发）
-        if context.coordinator.processDied
-            || ModelViewerPool.file(for: reuseKey) != glbFile
-            || (view.url == nil && context.coordinator.currentFile == nil) {
-            // 进程被杀 / 页面失效时强制重载，否则一直白屏。
-            // currentFile 只在 load() 里同步赋值，用它区分「首次创建还没提交」和「真失效」。
-            context.coordinator.processDied = false
+        if context.coordinator.currentFile != glbFile {
             ModelViewerPool.clearStale(reuseKey)
             context.coordinator.load(into: view, glbFile: glbFile, interactive: interactive, autoRotate: autoRotate, force: true)
         } else {
@@ -136,7 +146,10 @@ struct ModelViewerWebView: UIViewRepresentable {
             applyActive(view, active: active)
             // 暂停期间（切到其他 Tab）主题切换下发的灯光状态从未渲染过：
             // 恢复前台时强制补发全部期望状态（灯光/坐垫/光束均幂等），杜绝深浅色切换后近光不灭
-            if active { context.coordinator.applyDesired(view, force: true) }
+            if active {
+                context.coordinator.applyDesired(view, force: true)
+                context.coordinator.observeFirstFrame(in: view)
+            }
         }
     }
 
@@ -214,10 +227,12 @@ struct ModelViewerWebView: UIViewRepresentable {
     }
 
     final class Coordinator: NSObject, WKNavigationDelegate, UIGestureRecognizerDelegate, WKScriptMessageHandler {
-        let scheme = ModelSchemeHandler.shared
         var onDrag: ((Bool) -> Void)?
         var onOrbitChanged: ((Bool) -> Void)?
         var onReady: (() -> Void)?
+        var onLoadFailed: (() -> Void)?
+        var onLoading: (() -> Void)?
+        private var frameCheck: DispatchWorkItem?
         var onSeatDebug: ((String) -> Void)?
         var onSeatChange: ((Bool) -> Void)?
         var onSeatProgress: ((Double) -> Void)?
@@ -236,9 +251,9 @@ struct ModelViewerWebView: UIViewRepresentable {
         private var appliedSeatToken: Int?
         private var loadedFile: URL?
         private var loadedInteractive: Bool?
+        private var loadedAutoRotate = false
         private var loadedOffsetX: Double = 0
         private var loadedCameraDistance: Double = 0
-        var processDied = false
         var currentFile: URL? { loadedFile }
         /// 车模区 pan（require(toFail:) 的依赖方，页面滚动须让它先失败）
         var modelPan: UIPanGestureRecognizer?
@@ -322,11 +337,15 @@ struct ModelViewerWebView: UIViewRepresentable {
             // 偏移/相机距离也是加载参数：变化时同样需要重载
             guard force || loadedFile != glbFile || loadedInteractive != interactive
                     || loadedOffsetX != modelOffsetX || loadedCameraDistance != cameraDistance else { return }
-            guard let data = try? Data(contentsOf: glbFile), data.count > 1024 else { return }
-            guard let script = ModelViewerAsset.shared.scriptData else { return }
+            guard let view = view as? ModelWebView, let data = try? Data(contentsOf: glbFile, options: .mappedIfSafe),
+                  GLBContainer.isValidHeader(Data(data.prefix(12)), fileSize: data.count) else {
+                DispatchQueue.main.async { [weak self] in self?.reportFailure() }
+                return
+            }
 
             loadedFile = glbFile
             loadedInteractive = interactive
+            loadedAutoRotate = autoRotate
             loadedOffsetX = modelOffsetX
             loadedCameraDistance = cameraDistance
             ModelViewerPool.remember(file: glbFile, for: reuseKey)
@@ -336,7 +355,7 @@ struct ModelViewerWebView: UIViewRepresentable {
             // 上一台车的缓存响应——表现为"切车后 3D 还是第一台车的模型"。
             // token 化后每台车的资源 URL 都不同，缓存永不串台。
             let token = String(UUID().uuidString.prefix(8)).lowercased()
-            scheme.replace(token: token, glb: data, script: script, extra: extra)
+            view.modelScheme.replace(token: token, glb: data, extra: extra)
 
             let html = ModelViewerAsset.html(
                 interactive: interactive,
@@ -345,11 +364,12 @@ struct ModelViewerWebView: UIViewRepresentable {
                 cameraDistance: cameraDistance
             )
             let base = URL(string: "\(ModelSchemeHandler.scheme)://local/\(token)/index.html")!
+            DispatchQueue.main.async { [weak self] in self?.onLoading?() }
             view.loadHTMLString(html, baseURL: base)
+            observeFirstFrame(in: view, after: 15)
         }
 
         func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-            processDied = false
             ModelViewerPool.clearStale(reuseKey)
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { [weak self] in
                 guard let self else { return }
@@ -358,18 +378,43 @@ struct ModelViewerWebView: UIViewRepresentable {
                     webView.evaluateJavaScript("window.jhSetPaused && window.jhSetPaused(true)", completionHandler: nil)
                 }
             }
-            // 正常情况由 JS 的 ready 消息揭 loading；这里兜底防止消息丢失一直转圈
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.0) { [weak self] in
-                self?.onReady?()
+        }
+
+        func observeFirstFrame(in view: WKWebView, after delay: TimeInterval = 0) {
+            frameCheck?.cancel()
+            let check = DispatchWorkItem { [weak self, weak view] in
+                guard let self, let view, self.active else { return }
+                view.evaluateJavaScript("window.__jhModelRendered === true") { [weak self] ready, _ in
+                    guard let self else { return }
+                    if ready as? Bool == true {
+                        self.onReady?()
+                    } else if delay > 0 {
+                        self.reportFailure()
+                    } else {
+                        self.observeFirstFrame(in: view, after: 15)
+                    }
+                }
             }
+            frameCheck = check
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: check)
+        }
+
+        func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
+            if (error as NSError).code != NSURLErrorCancelled { reportFailure() }
+        }
+
+        private func reportFailure() {
+            frameCheck?.cancel()
+            ModelViewerPool.markStale(reuseKey)
+            onLoadFailed?()
         }
 
         /// 挂后台久了 WebContent 进程被系统回收，页面只剩白底；
         /// 直接 reload 自救（此时往往不在 SwiftUI 更新周期里），并标记 stale 兜底
         func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-            processDied = true
-            ModelViewerPool.markStale(reuseKey)
-            webView.reload()
+            guard let loadedFile, let loadedInteractive else { return }
+            load(into: webView, glbFile: loadedFile, interactive: loadedInteractive,
+                 autoRotate: loadedAutoRotate, force: true)
         }
 
         func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
@@ -378,17 +423,23 @@ struct ModelViewerWebView: UIViewRepresentable {
             var seatOpen: Bool?
             var seatProgress: Double?
             var modelReady = false
+            var modelFailed = false
             if let map = message.body as? [String: Any] {
                 rotated = map["rotated"] as? Bool
                 seatOpen = map["seatOpen"] as? Bool
                 seatProgress = map["progress"] as? Double
                 modelReady = (map["ready"] as? Bool) == true
+                modelFailed = (map["failed"] as? Bool) == true
             } else if let flag = message.body as? Bool {
                 rotated = flag
             }
             DispatchQueue.main.async { [weak self] in
                 guard let self else { return }
+                if modelFailed {
+                    self.reportFailure()
+                }
                 if modelReady {
+                    self.frameCheck?.cancel()
                     self.onReady?()
                     // 模型就绪后回读坐垫挂载状态（真机排查"点了模型不动"）
                     if let view = message.webView { self.reportSeatDebug(view) }
@@ -453,7 +504,6 @@ enum ModelViewerAsset {
     static let shared = ScriptStore()
 
     final class ScriptStore {
-        let scriptData: Data?              // model-viewer.min.js
         let threeData: Data?               // three.js 自绘 viewer（看车/首页 3D）
         let gltfLoaderData: Data?
         let orbitControlsData: Data?
@@ -484,7 +534,6 @@ enum ModelViewerAsset {
                 Bundle.main.url(forResource: name, withExtension: ext)
                     .flatMap { try? Data(contentsOf: $0) }
             }
-            scriptData = load("model-viewer.min", "js")
             threeData = load("three.module.min", "js")
             gltfLoaderData = load("GLTFLoader", "js")
             orbitControlsData = load("OrbitControls", "js")
@@ -901,7 +950,7 @@ enum ModelViewerAsset {
           needsRender = true;
           window.__jhModelReady = true;
           readyPending = true; // 首帧渲染完成后再上报 ready，避免揭掉 loading 后还有空窗
-        });
+        }, undefined, () => post({ failed: true }));
 
         // ---------- 主循环：按需渲染，静止时不耗 CPU（低配机友好） ----------
         // 页面切走时 jhSetPaused(true)：跳过渲染与动画推进，只留 rAF 空转
@@ -933,7 +982,11 @@ enum ModelViewerAsset {
           }
           if (needsRender) {
             renderer.render(scene, camera);
-            if (readyPending) { readyPending = false; post({ ready: true }); }
+            if (readyPending) {
+              readyPending = false;
+              window.__jhModelRendered = true;
+              post({ ready: true });
+            }
             needsRender = controls.autoRotate; // 自动旋转时持续重绘
           }
         }
@@ -993,32 +1046,17 @@ enum ModelViewerAsset {
 final class ModelSchemeHandler: NSObject, WKURLSchemeHandler {
     static let scheme = "jhmodel"
 
-    /// 全局共享单例：池化 WebView 的 scheme handler 无法在创建后更换，
-    /// 之前每个 coordinator 一个实例，池复用/进程死亡后 force reload 时
-    /// 新 coordinator 的 replace 写进自己的 scheme，视图仍向旧实例要数据 → 404 空白
-    /// （"A→B→A 切车模型不加载"的根因）。token 化路径 + 共享单例彻底消除串台。
-    static let shared = ModelSchemeHandler()
-
+    // One handler per WebView keeps a second screen's preload from evicting
+    // files that the first screen's WebKit process has not read yet.
     private var files: [String: (data: Data, mime: String)] = [:]
-    /// 保留最近 N 次加载的资源（每份 glb 6~8MB，不能无限堆）
-    private var tokenOrder: [String] = []
-    private let maxTokens = 4
     private let lock = NSLock()
 
-    func replace(token: String, glb: Data, script: Data, extra: [String: (data: Data, mime: String)] = [:]) {
+    func replace(token: String, glb: Data, extra: [String: (data: Data, mime: String)]) {
         lock.lock()
         let prefix = "/\(token)"
-        files["\(prefix)/model.glb"] = (glb, "model/gltf-binary")
-        files["\(prefix)/model-viewer.min.js"] = (script, "text/javascript")
-        files["\(prefix)/index.html"] = (Data(), "text/html")
+        files = ["\(prefix)/model.glb": (glb, "model/gltf-binary"),
+                 "\(prefix)/index.html": (Data(), "text/html")]
         for (path, entry) in extra { files["\(prefix)\(path)"] = entry }
-        tokenOrder.removeAll { $0 == token }
-        tokenOrder.append(token)
-        // 只淘汰最旧的 token；还在池里的页面最多保留最近 4 次加载的资源
-        while tokenOrder.count > maxTokens, let old = tokenOrder.first {
-            tokenOrder.removeFirst()
-            files = files.filter { !$0.key.hasPrefix("/\(old)/") }
-        }
         lock.unlock()
     }
 
@@ -1065,15 +1103,11 @@ final class ModelSchemeHandler: NSObject, WKURLSchemeHandler {
 // MARK: - GLB 下载缓存
 
 extension ModelViewerWebView {
-    /// 后台预热 3D 弹层网页：提前创建 WKWebView 并加载车模（首帧渲染后即空闲），
-    /// 打开弹层时直接从池里取现成页面——首次打开不再有 1~2 秒的解析等待。
-    /// 注意必须 interactive:true：弹层复用此页面时不会重新 load，交互开关在 JS 里是模块级常量。
-    /// 同一 VIN 的首页 / 看车 / 回放共用磁盘文件和已解析 WebView，切车才换。
+    /// Only preload the home renderer. Replay and the 3D sheet mount
+    /// their own renderer when opened and reuse the same downloaded file.
     static func warmVehicle(vin: String, glbFile: URL) {
         HeroAssetCache.rememberGLB(glbFile, vin: vin)
         prewarm(reuseKey: "hero-\(vin)-flat2", glbFile: glbFile)
-        prewarm(reuseKey: "sheet3d-\(vin)", glbFile: glbFile)
-        ReplayMapGLBPool.prewarm(file: glbFile)
     }
 
     static func prewarm(reuseKey key: String, glbFile: URL) {
@@ -1083,12 +1117,10 @@ extension ModelViewerWebView {
            !ModelViewerPool.isStale(key) {
             return // 已预热且文件没变
         }
-        let configuration = WKWebViewConfiguration()
         let coordinator = Coordinator()
-        configuration.userContentController.add(coordinator, name: "orbit")
-        configuration.setURLSchemeHandler(coordinator.scheme, forURLScheme: ModelSchemeHandler.scheme)
-        let view = ModelWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 300), configuration: configuration)
+        let view = ModelWebView(frame: CGRect(x: 0, y: 0, width: 400, height: 300), controller: coordinator)
         clearWebChrome(view)
+        view.navigationDelegate = coordinator
         coordinator.load(into: view, glbFile: glbFile, interactive: true, autoRotate: false)
         ModelViewerPool.store(view, for: key, file: glbFile)
     }
@@ -1099,7 +1131,7 @@ enum GLBModelStore {
     private static let stripTag = "s2"
 
     static func cached(vin: String, remote: URL?) -> URL? {
-        if let file = HeroAssetCache.glb(for: vin) { return file }
+        if let file = HeroAssetCache.glb(for: vin), GLBContainer.isValidFile(file) { return file }
         if let remote, let file = existing(for: remote) {
             HeroAssetCache.rememberGLB(file, vin: vin)
             return file
@@ -1108,13 +1140,7 @@ enum GLBModelStore {
     }
 
     static func existing(for remote: URL) -> URL? {
-        for target in destinations(for: remote) {
-            if let size = try? FileManager.default.attributesOfItem(atPath: target.path)[.size] as? Int,
-               size > 1024 {
-                return target
-            }
-        }
-        return nil
+        destinations(for: remote).first(where: GLBContainer.isValidFile)
     }
 
     private static func destination(for remote: URL) -> URL {
@@ -1147,8 +1173,10 @@ enum GLBModelStore {
         }
         let target = destination(for: remote)
         let raw = try Data(contentsOf: source)
+        guard GLBContainer.isValidHeader(Data(raw.prefix(12)), fileSize: raw.count) else {
+            throw URLError(.cannotDecodeContentData)
+        }
         let cleaned = GLBNodeStripper.strip(raw)
-        try? FileManager.default.removeItem(at: target)
         try cleaned.write(to: target, options: .atomic)
         if let vin {
             HeroAssetCache.rememberGLB(target, vin: vin)

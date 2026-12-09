@@ -14,11 +14,17 @@ final class ReplayStreetRouteView: UIView {
     private let coordinates: [CLLocationCoordinate2D]
     private let segmentTones: [Int?]
     private let sections: [Section]
+    private let chaseWindow: ReplayRouteWindow
+    private var visibleEdges: Range<Int>?
 
     init(map: MKMapView, track: ReplayTrackOverlay) {
         self.map = map
         coordinates = track.coordinates
         let segmentCount = max(track.coordinates.count - 1, 0)
+        let lengths = zip(track.coordinates, track.coordinates.dropFirst()).map { start, end in
+            MKMapPoint(start).distance(to: MKMapPoint(end))
+        }
+        chaseWindow = ReplayRouteWindow(edgeLengths: lengths, breaks: track.breaks)
         segmentTones = (0..<segmentCount).map {
             track.breaks.contains($0 + 1) ? nil : ReplayTrackRenderer.tone(at: $0, route: track)
         }
@@ -45,6 +51,15 @@ final class ReplayStreetRouteView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    func showChase(edge: Int, fraction: Double, following: Bool) {
+        let edges = following
+            ? chaseWindow.around(edge: edge, fraction: fraction, behind: 35, ahead: 180)
+            : nil
+        guard visibleEdges != edges else { return }
+        visibleEdges = edges
+        setNeedsDisplay()
+    }
+
     func repositionCursor(at coordinate: CLLocationCoordinate2D) {
         guard let map else { return }
         let point = map.convert(coordinate, toPointTo: self)
@@ -65,8 +80,12 @@ final class ReplayStreetRouteView: UIView {
         let palette = ReplayMap.Coordinator.palette
         let paths = palette.map { _ in CGMutablePath() }
         for section in sections where section.mapBounds.intersects(nearby) {
-            var previous = map.convert(coordinates[section.points.lowerBound], toPointTo: self)
-            for nextIndex in section.points.dropFirst() {
+            let sectionEdges = section.points.lowerBound..<(section.points.upperBound - 1)
+            let edges = visibleEdges.map { sectionEdges.clamped(to: $0) } ?? sectionEdges
+            guard !edges.isEmpty else { continue }
+            var previous = map.convert(coordinates[edges.lowerBound], toPointTo: self)
+            for edge in edges {
+                let nextIndex = edge + 1
                 let next = map.convert(coordinates[nextIndex], toPointTo: self)
                 defer { previous = next }
                 guard let tone = segmentTones[nextIndex - 1],

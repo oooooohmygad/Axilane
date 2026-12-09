@@ -876,18 +876,7 @@ enum ReplayClock {
             return (first, speeds.first ?? 0)
         }
 
-        let lastTime = times.last ?? 0
-        let firstTime = times.first ?? 0
-        let useTime = times.count == points.count && duration > 0 && lastTime > firstTime
-        let index: Int
-        let fraction: Double
-        if useTime {
-            (index, fraction) = bracket(times, t: clamped * duration)
-        } else {
-            let raw = clamped * Double(points.count - 1)
-            index = min(points.count - 2, max(0, Int(raw)))
-            fraction = raw - Double(index)
-        }
+        let (index, fraction) = position(count: points.count, times: times, duration: duration, progress: clamped)
 
         let n = points.count
         let i1 = index
@@ -902,6 +891,19 @@ enum ReplayClock {
         let sa = speeds.indices.contains(i1) ? speeds[i1] : 0
         let sb = speeds.indices.contains(i2) ? speeds[i2] : sa
         return (point, sa + (sb - sa) * t)
+    }
+
+    static func position(
+        count: Int, times: [TimeInterval], duration: TimeInterval, progress: Double
+    ) -> (edge: Int, fraction: Double) {
+        guard count > 1 else { return (0, 0) }
+        let clamped = min(max(progress, 0), 1)
+        if times.count == count, duration > 0, (times.last ?? 0) > (times.first ?? 0) {
+            return bracket(times, t: clamped * duration)
+        }
+        let raw = clamped * Double(count - 1)
+        let edge = min(count - 2, Int(raw))
+        return (edge, raw - Double(edge))
     }
 
     /// GPS 上报经常夹 0：用相邻点距离补，再做 5 点均值，回放数字才不会一闪一闪。

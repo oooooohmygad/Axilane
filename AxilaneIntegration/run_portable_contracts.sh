@@ -45,3 +45,7 @@ swiftc -swift-version 5 Axilane/Core/BatteryInfo.swift Axilane/Customizations/Ch
 # Apple Pro shared design palette contrast, independent of iOS framework rendering.
 swiftc -swift-version 5 Axilane/Customizations/Design/AppleProPalette.swift AxilaneIntegration/Tests/AppleProPaletteTests.swift -o "$WORK/apple_pro_palette"
 "$WORK/apple_pro_palette"
+
+# Reject invalid or truncated GLB downloads and prevent chase windows crossing ride breaks.
+swiftc -swift-version 5 Axilane/Features/Vehicle/GLBContainer.swift Axilane/Features/Ride/ReplayRouteWindow.swift AxilaneIntegration/Tests/ReplayRenderingContractsTests.swift -o "$WORK/replay-rendering"
+"$WORK/replay-rendering"

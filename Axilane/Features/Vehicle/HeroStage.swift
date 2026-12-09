@@ -27,9 +27,6 @@ struct HeroStage: View {
     let modelScene: SCNScene?
     /// 接口给的是 glb 时就地渲染（与安卓版同一套 model-viewer）
     var modelGLBFile: URL? = nil
-    /// 这份 GLB 已经展示过，切回来不要再闪 2D
-    var modelGLBCached: Bool = false
-    /// 这台车有官方 3D 时只出 3D，下载完成前也不要用 2D 占位
     var prefers3D: Bool = false
     /// 3D 模型下载失败（常见于仪表 Wi-Fi 等无互联网网络）：回落官方车图并提示，点提示可重试
     var modelGLBFailed: Bool = false
@@ -76,10 +73,11 @@ struct HeroStage: View {
     /// 这里只留等高占位，保证电量区位置不变
     var showsTopRow: Bool = true
 
-    @State private var glbRevealed = false
+    @State private var renderedGLB: URL?
+    @State private var failedGLB: URL?
     @State private var modelRotated = false
     @State private var localReset = 0
-    private var glbVisible: Bool { glbRevealed || modelGLBCached }
+    private var glbVisible: Bool { renderedGLB != nil && renderedGLB == modelGLBFile }
 
     private var onDark: Bool { !selection.isDefault || videoURL != nil }
 
@@ -330,20 +328,16 @@ struct HeroStage: View {
 
     /// 3D 还没就绪时隐藏坐垫按钮，别让它浮在 loading 文案上
     private var seatButtonHidden: Bool {
-        (modelGLBFile != nil || prefers3D) && !glbVisible
+        modelGLBFile != nil && failedGLB != modelGLBFile && !glbVisible
     }
 
     @ViewBuilder
     private var carLayer: some View {
         ZStack(alignment: .topTrailing) {
             Group {
-                if let modelGLBFile {
+                if let modelGLBFile, modelGLBFile != failedGLB {
                     ZStack {
-                        // 模型渲染前先垫骨架，避免空窗
-                        ModelLoadingSkeleton(scale: 0.8)
-                            .opacity(glbVisible ? 0 : 1)
-                            .padding(.top, glbTopPad)
-                            .padding(.bottom, carBottomPad)
+                        if !glbVisible { fallbackCar }
 
                         Color.clear
                             .overlay {
@@ -362,25 +356,26 @@ struct HeroStage: View {
                                     onOrbitChanged: { rotated in
                                         modelRotated = rotated
                                     },
-                                    onReady: { glbRevealed = true },
+                                    onReady: { renderedGLB = modelGLBFile },
+                                    onLoadFailed: {
+                                        renderedGLB = nil
+                                        failedGLB = modelGLBFile
+                                    },
+                                    onLoading: { renderedGLB = nil },
                                     seatOpen: seatOpen,
                                     seatToken: seatSyncToken
                                 )
                                 .padding(.top, glbTopPad)
                                 .padding(.bottom, carBottomPad)
                                 .opacity(glbVisible ? 1 : 0)
+                                .allowsHitTesting(glbVisible)
                             }
                     }
                     .simultaneousGesture(heroDrag)
                         .onTapGesture(count: 2) { resetCamera() }
                         .offset(y: glbDropOffset)
-                        .onAppear { if modelGLBCached { glbRevealed = true } }
                         .onChange(of: vehicle.vinNo) { _, _ in
-                            glbRevealed = modelGLBCached
                             modelRotated = false
-                        }
-                        .onChange(of: modelGLBFile) { _, _ in
-                            glbRevealed = modelGLBCached
                         }
                 } else if let modelScene {
                     VehicleSceneView(
@@ -400,42 +395,24 @@ struct HeroStage: View {
                     .offset(y: glbDropOffset)
                     .simultaneousGesture(heroDrag)
                     .onTapGesture(count: 2) { resetCamera() }
-                } else if prefers3D {
-                    if modelGLBFailed {
-                        // 下载失败：回落官方车图，不再永远停在骨架屏；点提示重试
-                        twoDCar
-                            .padding(.top, carTopPad)
-                            .padding(.horizontal, 4)
-                            .padding(.bottom, carBottomPad)
-                            .allowsHitTesting(false)
+                } else {
+                    fallbackCar
+                    if prefers3D && (modelGLBFailed || failedGLB != nil && failedGLB == modelGLBFile) {
                         Button {
+                            failedGLB = nil
                             onRetryModel?()
                         } label: {
-                            HStack(spacing: 5) {
-                                Image(systemName: "arrow.clockwise")
-                                    .font(.system(size: 11, weight: .semibold))
-                                Text("3D 模型下载失败，点按重试（需联网）")
-                                    .font(.system(size: 11.5, weight: .medium))
-                            }
-                            .foregroundStyle(Theme.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(Capsule().fill(.ultraThinMaterial))
+                            Label("3D 车模未载入，点按重试", systemImage: "arrow.clockwise")
+                                .font(Theme.caption)
+                                .foregroundStyle(Theme.label)
+                                .padding(.horizontal, 12)
+                                .padding(.vertical, 6)
+                                .background(Capsule().fill(.ultraThinMaterial))
                         }
                         .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
-                        .padding(.bottom, carBottomPad)
-                    } else {
-                        ModelLoadingSkeleton(scale: 0.8)
-                            .padding(.top, glbTopPad)
-                            .padding(.bottom, carBottomPad)
-                            .allowsHitTesting(false)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                        .padding(.bottom, 4)
                     }
-                } else {
-                    twoDCar
-                        .padding(.top, carTopPad)
-                        .padding(.horizontal, 4)
-                        .padding(.bottom, carBottomPad)
-                        .allowsHitTesting(false)
                 }
             }
 
@@ -461,6 +438,14 @@ struct HeroStage: View {
             }
         }
         .transaction { $0.animation = nil }
+    }
+
+    private var fallbackCar: some View {
+        twoDCar
+            .padding(.top, carTopPad)
+            .padding(.horizontal, 4)
+            .padding(.bottom, carBottomPad)
+            .allowsHitTesting(false)
     }
 
     private var twoDCar: some View {
