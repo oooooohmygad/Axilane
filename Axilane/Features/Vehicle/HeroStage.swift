@@ -374,6 +374,17 @@ struct HeroStage: View {
                             }
                     }
                     .simultaneousGesture(heroDrag)
+                        // 双击复位到初始姿态；单击保持原有「更换车辆外观」入口
+                        .simultaneousGesture(
+                            TapGesture(count: 2)
+                                .exclusively(before: TapGesture())
+                                .onEnded { tap in
+                                    switch tap {
+                                    case .first: resetCamera()
+                                    case .second: onPickModel()
+                                    }
+                                }
+                        )
                         .offset(y: glbDropOffset)
                         .onChange(of: vehicle.vinNo) { _, _ in
                             modelRotated = false
