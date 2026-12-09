@@ -325,18 +325,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.9",
-      "build": 379,
-      "tag": "v1.0.9",
-      "name": "Axilane v1.0.9",
-      "ipa": "Axilane-1.0.9.ipa",
-      "state": "Built-in 3D vehicle catalog candidate; v1.0.8 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 379\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.10",
+      "build": 380,
+      "tag": "v1.0.10",
+      "name": "Axilane v1.0.10",
+      "ipa": "Axilane-1.0.10.ipa",
+      "state": "Offline vehicle appearance, replay pause and remembered controllers; v1.0.9 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 380\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "车辆首页默认展示极核官方 3D 车模（AE8），点击车辆名可切换车模（AE8 / AE6 Pro / AE4 MAX2+ / AE3 Pro / AE2 Pro）。",
-        "骑行记录 3D 回放复用同一车模，官方接口没有 3D 地址的车型也能看到立体车模加街景路线。",
-        "车模首次使用时下载并缓存到本机，之后离线可用；车模本体不进仓库。",
-        "速度着色轨迹、速度曲线、时间轴、仪表联动、设备通信协议、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
+        "车辆首页与骑行回放支持离线车模：下载过的车模在本地持久化，无网络时仍可展示 3D 车。",
+        "新增回放进度预测，短路线与暂停时车辆保持在画面内。",
+        "首页 WebGL 首帧保持可见；已连接的控制器在重启后自动记忆。",
+        "速度着色轨迹、速度曲线、时间轴、仪表联动、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
   },
