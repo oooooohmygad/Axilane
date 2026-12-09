@@ -67,11 +67,13 @@ def main():
         "未签名 iOS IPA；下载者自行签名。App Group、Keychain 与 Widget 需签名工具正确处理。"
         "安装及真机功能未在 CI 中验证。安装包已内置 MFi 配件认证材料（certificate.p7b / leaf.cer / private.x963）；"
         "这些材料随公开包分发，任何下载者均可提取，请自行评估相关风险。\n\n"
-        f"Modified {date}: Axilane is an unofficial modified integration of NinebotDash, not an official NinebotDash release. "
-        f"Original author attribution: Fancy (zyfzsi), https://github.com/zyfzsi/NinebotDash . "
-        f"Preserved upstream license and NOTICE are attached. "
-        f"Source: https://github.com/{repo}/tree/{sha} ; pinned upstream: https://github.com/zyfzsi/NinebotDash/tree/{pin} . "
-        "Third-party theme attributions and asset restrictions remain applicable.\n\n"
+        f"### 来源与授权\n"
+        f"本包由 {date} 构建。Axilane 是基于 NinebotDash 的非官方二次集成项目，并非 NinebotDash 官方发布版本。"
+        f"原作者署名：Fancy（zyfzsi），项目地址 https://github.com/zyfzsi/NinebotDash 。"
+        f"上游许可证与 NOTICE 已随包附带。"
+        f"对应源码：https://github.com/{repo}/tree/{sha} ；"
+        f"锁定的上游版本：https://github.com/zyfzsi/NinebotDash/tree/{pin} 。"
+        "第三方主题署名与素材使用限制同样适用。\n\n"
         f"<!-- Axilane build metadata\nbuild: {expected['build']}\nSHA256: {digest}\nsize: {ipa.stat().st_size}\n-->\n",
         encoding="utf-8",
     )
