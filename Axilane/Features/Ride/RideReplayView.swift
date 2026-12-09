@@ -206,6 +206,9 @@ struct RideReplayView: View {
     /// 3D 首先使用跟车视角，仍可切换到整条轨迹全览。
     private var cinematic: Bool { prefer3D }
     private var mapOnDark: Bool { colorScheme == .dark }
+    /// 回放地图当前是否为深色底：3D 下由夜景开关决定，2D 跟随系统主题。
+    /// 顶栏文字与图例按这个取值，不能只看系统深浅色。
+    private var mapIsDark: Bool { cinematic ? nightMode : mapOnDark }
 
     private func loadReplayAssets() async {
         if ReplayVehicleStore.prefersCatalog && replayGLB == nil {
@@ -666,7 +669,7 @@ struct RideReplayView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(alignment: .trailing, spacing: 8) {
-                TrackSpeedLegend(compact: true, onDark: mapOnDark)
+                TrackSpeedLegend(compact: true, onDark: mapIsDark)
                     .padding(.trailing, 16)
                 fullMapBottomPanel
             }
@@ -704,17 +707,17 @@ struct RideReplayView: View {
             } label: {
                 Image(systemName: "xmark")
                     .font(.system(size: 14, weight: .bold))
-                    .foregroundStyle(Theme.label)
+                    .foregroundStyle(Color.white)
                     .frame(width: 40, height: 40)
-                    .background(Circle().fill(Color.white.opacity(0.92)))
-                    .shadow(color: Color.black.opacity(0.08), radius: 8, y: 2)
+                    .background(Circle().fill(Color.black.opacity(0.42)))
+                    .shadow(color: Color.black.opacity(0.28), radius: 8, y: 2)
             }
             .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
             .accessibilityLabel("关闭")
 
             VStack(alignment: .leading, spacing: 6) {
-                placeLine(color: Color(hex: 0x34D399), text: startPlace, onMap: false)
-                placeLine(color: Color(hex: 0xFB923C), text: endPlace, onMap: false)
+                placeLine(color: Color(hex: 0x34D399), text: startPlace, onMap: true)
+                placeLine(color: Color(hex: 0xFB923C), text: endPlace, onMap: true)
             }
 
             Spacer(minLength: 8)
@@ -726,10 +729,10 @@ struct RideReplayView: View {
                 } label: {
                     Image(systemName: overview ? "car.fill" : "map.fill")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.label)
+                        .foregroundStyle(Color.white)
                         .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color.white.opacity(0.92)))
-                        .shadow(color: Color.black.opacity(0.08), radius: 8, y: 2)
+                        .background(Circle().fill(Color.black.opacity(0.42)))
+                        .shadow(color: Color.black.opacity(0.28), radius: 8, y: 2)
                 }
                 .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
                 .accessibilityLabel(overview ? "返回跟车视角" : "查看整段轨迹")
@@ -739,10 +742,10 @@ struct RideReplayView: View {
                 } label: {
                     Image(systemName: nightMode ? "moon.fill" : "sun.max.fill")
                         .font(.system(size: 13, weight: .bold))
-                        .foregroundStyle(Theme.label)
+                        .foregroundStyle(Color.white)
                         .frame(width: 36, height: 36)
-                        .background(Circle().fill(Color.white.opacity(0.92)))
-                        .shadow(color: Color.black.opacity(0.08), radius: 8, y: 2)
+                        .background(Circle().fill(Color.black.opacity(0.42)))
+                        .shadow(color: Color.black.opacity(0.28), radius: 8, y: 2)
                 }
                 .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
                 .accessibilityLabel(nightMode ? "切换为日间底图" : "切换为夜景底图")
@@ -754,14 +757,14 @@ struct RideReplayView: View {
             } label: {
                 HStack(spacing: 0) {
                     Text("3D")
-                        .foregroundStyle(prefer3D ? Color.white : Theme.secondary)
+                        .foregroundStyle(prefer3D ? Color.white : Color.white.opacity(0.62))
                         .padding(.horizontal, 9)
                         .padding(.vertical, 7)
                         .background(
                             Capsule().fill(prefer3D ? Theme.brand : Color.clear)
                         )
                     Text("2D")
-                        .foregroundStyle(!prefer3D ? Color.white : Theme.secondary)
+                        .foregroundStyle(!prefer3D ? Color.white : Color.white.opacity(0.62))
                         .padding(.horizontal, 9)
                         .padding(.vertical, 7)
                         .background(
@@ -770,8 +773,8 @@ struct RideReplayView: View {
                 }
                 .font(.system(size: 12, weight: .bold))
                 .padding(3)
-                .background(Capsule().fill(Color.white.opacity(0.92)))
-                .shadow(color: Color.black.opacity(0.08), radius: 8, y: 2)
+                .background(Capsule().fill(Color.black.opacity(0.42)))
+                .shadow(color: Color.black.opacity(0.28), radius: 8, y: 2)
             }
             .buttonStyle(PressableStyle(scale: 0.94, brightness: 0))
             .accessibilityLabel(prefer3D ? "切换为2D圆点" : "切换为3D车模")
@@ -782,8 +785,8 @@ struct RideReplayView: View {
         .background(
             LinearGradient(
                 colors: [
-                    Theme.groupedBackground.opacity(0.96),
-                    Theme.groupedBackground.opacity(0.0)
+                    (mapIsDark ? Color.black : Color(hex: 0xF2F3F5)).opacity(mapIsDark ? 0.55 : 0.92),
+                    (mapIsDark ? Color.black : Color(hex: 0xF2F3F5)).opacity(0.0)
                 ],
                 startPoint: .top,
                 endPoint: .bottom
@@ -882,7 +885,7 @@ struct RideReplayView: View {
                         progress: progress,
                         tint: Theme.brand,
                         height: 72,
-                        onDark: mapOnDark
+                        onDark: mapIsDark
                     ) { value in
                         playing = false
                         progress = min(max(value, 0), 1)
@@ -920,7 +923,7 @@ struct RideReplayView: View {
                     start: startClockText,
                     end: endClockText,
                     speed: speeds.count > 1 ? currentSpeed : nil,
-                    onDark: mapOnDark
+                    onDark: mapIsDark
                 )
 
                 Button {
@@ -955,7 +958,7 @@ struct RideReplayView: View {
                     topTrailingRadius: 22,
                     style: .continuous
                 )
-                .fill(Theme.surface.opacity(mapOnDark ? 0.18 : 0.55))
+                .fill(Theme.surface.opacity(mapIsDark ? 0.18 : 0.55))
             }
             .overlay {
                 UnevenRoundedRectangle(
@@ -965,7 +968,7 @@ struct RideReplayView: View {
                     topTrailingRadius: 22,
                     style: .continuous
                 )
-                .strokeBorder(Color.white.opacity(mapOnDark ? 0.16 : 0.45), lineWidth: 0.7)
+                .strokeBorder(Color.white.opacity(mapIsDark ? 0.16 : 0.45), lineWidth: 0.7)
             }
             .ignoresSafeArea(edges: .bottom)
         }
