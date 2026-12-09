@@ -901,8 +901,17 @@ final class ReplayFitMapView: MKMapView {
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if let streetRoute, subviews.last !== streetRoute {
-            bringSubviewToFront(streetRoute)
+        if let streetRoute {
+            // 路线按 map.convert(toPointTo:) 投影，基准必须是地图自己的 bounds。
+            // 安全区/旋转导致尺寸变化时若不显式同步，投影基准会和地图错开，
+            // 表现为轨迹整体偏离道路。
+            if streetRoute.frame != bounds {
+                streetRoute.frame = bounds
+                streetRoute.setNeedsDisplay()
+            }
+            if subviews.last !== streetRoute {
+                bringSubviewToFront(streetRoute)
+            }
         }
         let size = bounds.size
         guard size.width > 40, size.height > 40, size != lastSize else { return }
