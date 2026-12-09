@@ -69,14 +69,9 @@ enum DeviceKind: String, CaseIterable, Identifiable {
         }
     }
 
-    /// 开机自动回连策略。点睛仪表 / 速牛灯具默认不自动回连，
-    /// 但仍保存名称记忆，设备页点名称会定向扫描并重连。
-    var autoReconnectByDefault: Bool {
-        switch self {
-        case .dianjingMeter, .lamp: return false
-        default: return true
-        }
-    }
+    /// 开机自动回连策略。所有设备类型都保存记忆并在启动时尝试回连；
+    /// 设备页仍可点卡片手动定向扫描，两者互不冲突。
+    var autoReconnectByDefault: Bool { true }
 
     /// Controller is owned by the native instrument runtime, not a host DeviceKind.
     static let controllerIcon = AxilaneDeviceIconCatalog.controller
