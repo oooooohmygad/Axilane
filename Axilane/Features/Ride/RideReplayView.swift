@@ -27,6 +27,18 @@ struct RideReplayView: View {
     @State private var replayGLB: URL?
     @State private var modelRenderState = ReplayModelRenderState.loading
     @State private var modelRetry = 0
+    @AppStorage("ride.replay.alignToRoad") private var alignToRoad = true
+    @State private var alignedRoute: [CLLocationCoordinate2D]?
+    @State private var appliedAlignment = false
+    @State private var isAligning = false
+    private var displayedCoordinates: [CLLocationCoordinate2D] {
+        appliedAlignment ? alignedRoute ?? coordinates : coordinates
+    }
+
+    private struct MapIdentity: Hashable {
+        let modelRetry: Int
+        let roadAligned: Bool
+    }
     private var canPlay: Bool { !prefer3D || modelRenderState == .ready }
 
     init(vehicle: Vehicle, track: RideTrack) {
@@ -201,6 +213,30 @@ struct RideReplayView: View {
         .task(id: modelRetry) {
             await loadReplayAssets()
         }
+        .task(id: alignToRoad) {
+            await prepareRoadAlignment()
+        }
+        .onChange(of: playing) { _, active in
+            if !active && alignToRoad && alignedRoute != nil { appliedAlignment = true }
+        }
+    }
+
+    private func prepareRoadAlignment() async {
+        guard alignToRoad else {
+            isAligning = false
+            appliedAlignment = false
+            return
+        }
+        if alignedRoute != nil {
+            appliedAlignment = !playing
+            return
+        }
+        isAligning = true
+        let result = await ReplayRoadMatcher.align(coordinates, breaks: trackBreaks)
+        guard !Task.isCancelled else { return }
+        isAligning = false
+        alignedRoute = result
+        if !playing { appliedAlignment = result != nil }
     }
 
     /// 3D 首先使用跟车视角，仍可切换到整条轨迹全览。
@@ -636,7 +672,7 @@ struct RideReplayView: View {
 
     private var fullMap: some View {
         ReplayMap(
-            points: coordinates,
+            points: displayedCoordinates,
             speeds: speeds,
             times: clock.times,
             duration: clock.duration,
@@ -658,7 +694,7 @@ struct RideReplayView: View {
                 if state != .ready { playing = false }
             }
         )
-        .id(modelRetry)
+        .id(MapIdentity(modelRetry: modelRetry, roadAligned: appliedAlignment))
         .ignoresSafeArea()
         .overlay { modelStatus }
         .safeAreaInset(edge: .top, spacing: 0) {
@@ -666,8 +702,23 @@ struct RideReplayView: View {
         }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(alignment: .trailing, spacing: 8) {
-                TrackSpeedLegend(compact: true, onDark: mapOnDark)
-                    .padding(.trailing, 16)
+                HStack(spacing: 8) {
+                    Button {
+                        playing = false
+                        alignToRoad.toggle()
+                    } label: {
+                        Label(isAligning ? "校正中" : (appliedAlignment ? "已贴路" : "原始轨迹"),
+                              systemImage: appliedAlignment ? "road.lanes" : "point.topleft.down.to.point.bottomright.curvepath")
+                            .font(.system(size: 10, weight: .semibold))
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(.regularMaterial, in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(alignToRoad ? "关闭 Apple 地图道路校正" : "用 Apple 地图校正轨迹")
+                    TrackSpeedLegend(compact: true, onDark: mapOnDark)
+                }
+                .padding(.trailing, 16)
                 fullMapBottomPanel
             }
         }

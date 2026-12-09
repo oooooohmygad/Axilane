@@ -22,7 +22,11 @@ struct VehicleView: View {
     @State private var catalogGLB: URL?
     @State private var catalogLoadFailed = false
     /// 车模选择面板
-    @State private var showModelPicker = false
+    @State private var modelPicker: ModelPickerPresentation?
+
+    private struct ModelPickerPresentation: Identifiable {
+        let id = UUID()
+    }
     @AppStorage(ReplayVehicleStore.preferCatalogKey) private var usesCatalogModel = false
     @AppStorage(OfflineVehicleAssets.photoSelectionKey) private var offlinePhotoID = ""
     private var offlinePhoto: URL? { OfflineVehicleAssets.photo(id: offlinePhotoID)?.file }
@@ -124,7 +128,7 @@ struct VehicleView: View {
                             } else {
                                 // 只有一台车时，这里改成挑 3D 车模：
                                 // 官方接口不一定给 3D 地址，用户仍能看到立体的车
-                                showModelPicker = true
+                                presentModelPicker()
                             }
                         },
                         onOpenTheme: {
@@ -169,9 +173,9 @@ struct VehicleView: View {
             }
         }
         .sheet(isPresented: $showPicker) { VehiclePickerSheet() }
-        .sheet(isPresented: $showModelPicker, onDismiss: {
+        .sheet(item: $modelPicker, onDismiss: {
             Task { await loadCatalogModel() }
-        }) {
+        }) { _ in
             ReplayVehiclePickerSheet(
                 selection: Binding(
                     get: { offlinePhoto == nil ? (catalogModel?.id ?? ReplayVehicleCatalog.defaultModelID) : "" },
@@ -388,10 +392,10 @@ struct VehicleView: View {
                 if model.vehicles.count > 1 {
                     showPicker = true
                 } else {
-                    showModelPicker = true
+                    presentModelPicker()
                 }
             },
-            onPickModel: { showModelPicker = true },
+            onPickModel: { presentModelPicker() },
             onOpenDashboardWallpaper: {
                 if vehicle.isCarMaster {
                     showDashboardWallpaper = true
@@ -434,6 +438,11 @@ struct VehicleView: View {
                 if model.selectedVehicle?.seat?.isOpen() == true { break }
             }
         }
+    }
+
+    private func presentModelPicker() {
+        guard modelPicker == nil else { return }
+        modelPicker = ModelPickerPresentation()
     }
 
     private func resolvedGLB(_ vehicle: Vehicle) -> URL? {

@@ -114,7 +114,7 @@ struct ReplayMap: UIViewRepresentable {
         var onModelRenderState: ((ReplayModelRenderState) -> Void)?
         /// 3D 夜景底图开关，由 `ReplayMap.night` 同步
         var night = false
-        private var modelPoints: [Coordinate] = []
+        private var mapPoints: [MKMapPoint] = []
         private var progress: Double = 0
         private var prediction = ReplayProgressPrediction()
         private var renderedProgress: Double = 0
@@ -137,18 +137,14 @@ struct ReplayMap: UIViewRepresentable {
             mapView = map
             tickProxy.owner = self
             allPoints = points
-            modelPoints = points.map { Coordinate(latitude: $0.latitude, longitude: $0.longitude) }
+            mapPoints = points.map(MKMapPoint.init)
             let padded = speeds.count == points.count ? speeds : {
                 var extra = speeds
                 if extra.count > points.count { extra = Array(extra.prefix(points.count)) }
                 extra.append(contentsOf: Array(repeating: extra.last ?? 0, count: max(0, points.count - extra.count)))
                 return extra
             }()
-            self.speeds = ReplayClock.normalizedSpeeds(
-                points: points.map { Coordinate(latitude: $0.latitude, longitude: $0.longitude) },
-                speeds: padded,
-                times: times
-            )
+            self.speeds = padded
             guard points.count > 1 else { return }
 
             maxSpeed = max(self.speeds.max() ?? 0, 1)
@@ -494,20 +490,31 @@ struct ReplayMap: UIViewRepresentable {
             )
         }
 
+        /// Sample the same projected edge that the 2D and 3D route renderers draw.
+        private func routeSample(at progress: Double) -> (coordinate: CLLocationCoordinate2D, speed: Double) {
+            guard mapPoints.count > 1 else {
+                return (allPoints.first ?? CLLocationCoordinate2D(), speeds.first ?? 0)
+            }
+            let position = ReplayClock.position(count: mapPoints.count, times: times, duration: duration, progress: progress)
+            let edge = position.edge
+            let startSpeed = speeds[edge]
+            let nextSpeed = speeds[edge + 1]
+            let fraction = position.fraction
+            if routeOverlay?.breaks.contains(edge + 1) == true, fraction < 1 {
+                return (allPoints[edge], 0)
+            }
+            let start = mapPoints[edge]
+            let end = mapPoints[edge + 1]
+            let coordinate = MKMapPoint(x: start.x + (end.x - start.x) * fraction,
+                                        y: start.y + (end.y - start.y) * fraction).coordinate
+            return (coordinate, startSpeed + (nextSpeed - startSpeed) * fraction)
+        }
+
         @discardableResult
         private func applyPose(progress: Double, on map: MKMapView) -> CLLocationCoordinate2D {
             renderedProgress = progress
-            let sample = ReplayClock.interpolate(
-                points: modelPoints,
-                speeds: speeds,
-                times: times,
-                duration: duration,
-                progress: progress
-            )
-            let current = CLLocationCoordinate2D(
-                latitude: sample.point.latitude,
-                longitude: sample.point.longitude
-            )
+            let sample = routeSample(at: progress)
+            let current = sample.coordinate
             let heading = course(at: progress, from: current)
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -532,14 +539,7 @@ struct ReplayMap: UIViewRepresentable {
             var reached = 0.0
             for _ in 0..<12 {
                 let look = min(1, progress + step)
-                let ahead = ReplayClock.interpolate(
-                    points: modelPoints,
-                    speeds: speeds,
-                    times: times,
-                    duration: duration,
-                    progress: look
-                ).point
-                dest = CLLocationCoordinate2D(latitude: ahead.latitude, longitude: ahead.longitude)
+                dest = routeSample(at: look).coordinate
                 reached = here.distance(from: CLLocation(latitude: dest.latitude, longitude: dest.longitude))
                 if reached >= 16 || look >= 1 { break }
                 step += 0.002
@@ -606,13 +606,7 @@ struct ReplayMap: UIViewRepresentable {
             var cursor = progress
             for _ in 0..<24 {
                 cursor = min(1, cursor + 0.004)
-                let sample = ReplayClock.interpolate(
-                    points: modelPoints,
-                    speeds: speeds,
-                    times: times,
-                    duration: duration,
-                    progress: cursor
-                ).point
+                let sample = routeSample(at: cursor).coordinate
                 let point = CLLocation(latitude: sample.latitude, longitude: sample.longitude)
                 if here.distance(from: point) >= distance {
                     return bearing(from: vehicle, to: point.coordinate)

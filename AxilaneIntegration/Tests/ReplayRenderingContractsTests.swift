@@ -27,6 +27,17 @@ struct ReplayRenderingContractsTests {
         precondition(prediction.progress(from: 0.3, at: 31.5) == 0.3)
         prediction.record(from: 0.3, to: 0.3, at: 32, playing: true)
         precondition(prediction.progress(from: 0.3, at: 32.01) == 0.3)
-        print("Replay GLB validation, continuous chase windows and pause/resume passed")
+        let road = [ReplayRoadGeometry.Point(x: 0, y: 0), .init(x: 180, y: 0)]
+        let recorded = [0.0, 60, 120, 180].map { ReplayRoadGeometry.Point(x: $0, y: 8) }
+        let expected = recorded.map { ReplayRoadGeometry.Point(x: $0.x, y: 0) }
+        precondition(ReplayRoadGeometry.align(recorded, to: road) == expected)
+        precondition(ReplayRoadGeometry.align(recorded, to: Array(road.reversed())) == nil)
+        let parallel = road.map { ReplayRoadGeometry.Point(x: $0.x, y: 16) }
+        precondition(ReplayRoadGeometry.bestAlignment(recorded, candidates: [road, parallel]) == nil)
+        let distant = road.map { ReplayRoadGeometry.Point(x: $0.x, y: 55) }
+        precondition(ReplayRoadGeometry.bestAlignment(recorded, candidates: [distant, road]) == expected)
+        let fork = [road[0], .init(x: 90, y: 70), road[1]]
+        precondition(ReplayRoadGeometry.align(recorded, to: fork) == nil)
+        print("Replay GLB, chase windows, pause/resume and road-alignment contracts passed")
     }
 }

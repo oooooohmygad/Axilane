@@ -355,7 +355,6 @@ struct HeroStage: View {
                                         if dragging { modelRotated = true }
                                         onInteract?(dragging)
                                     },
-                                    onTap: onPickModel,
                                     onOrbitChanged: { rotated in
                                         modelRotated = rotated
                                     },
@@ -395,31 +394,29 @@ struct HeroStage: View {
                     .padding(.bottom, carBottomPad)
                     .offset(y: glbDropOffset)
                     .simultaneousGesture(heroDrag)
-                    .simultaneousGesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { tap in
-                        switch tap {
-                        case .first: resetCamera()
-                        case .second: onPickModel()
-                        }
-                    })
                 } else {
                     fallbackCar
-                    if prefers3D && (modelGLBFailed || failedGLB != nil && failedGLB == modelGLBFile) {
-                        Button {
-                            failedGLB = nil
-                            onRetryModel?()
-                        } label: {
-                            Label("3D 车模未载入，点按重试", systemImage: "arrow.clockwise")
-                                .font(Theme.caption)
-                                .foregroundStyle(Theme.label)
-                                .padding(.horizontal, 12)
-                                .padding(.vertical, 6)
-                                .background(Capsule().fill(.ultraThinMaterial))
-                        }
-                        .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-                        .padding(.bottom, 4)
-                    }
                 }
+            }
+            .simultaneousGesture(vehicleTap, including: .all)
+            .accessibilityAction(named: Text("更换车辆外观")) { onPickModel() }
+
+            if modelScene == nil && prefers3D
+                && ((modelGLBFile == nil && modelGLBFailed) || (failedGLB != nil && failedGLB == modelGLBFile)) {
+                Button {
+                    failedGLB = nil
+                    onRetryModel?()
+                } label: {
+                    Label("3D 车模未载入，点按重试", systemImage: "arrow.clockwise")
+                        .font(Theme.caption)
+                        .foregroundStyle(Theme.label)
+                        .padding(.horizontal, 12)
+                        .padding(.vertical, 6)
+                        .background(Capsule().fill(.ultraThinMaterial))
+                }
+                .buttonStyle(PressableStyle(scale: 0.95, brightness: 0))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                .padding(.bottom, 4)
             }
 
             // 坐垫：叠在车图右上，不进顶栏；
@@ -452,8 +449,16 @@ struct HeroStage: View {
             .padding(.horizontal, 4)
             .padding(.bottom, carBottomPad)
             .contentShape(Rectangle())
-            .onTapGesture(perform: onPickModel)
-            .accessibilityAction(named: Text("更换车辆外观")) { onPickModel() }
+    }
+
+    // The SwiftUI surface survives renderer swaps, presentation and tab switches.
+    private var vehicleTap: some Gesture {
+        TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { tap in
+            switch tap {
+            case .first: resetCamera()
+            case .second: onPickModel()
+            }
+        }
     }
 
     private var twoDCar: some View {

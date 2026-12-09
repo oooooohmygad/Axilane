@@ -18,6 +18,7 @@ struct ReplayVehiclePickerSheet: View {
 
     @State private var pendingID: String?
     @State private var downloadFailed = false
+    @State private var downloadTask: Task<Void, Never>?
 
     var body: some View {
         NavigationStack {
@@ -65,6 +66,11 @@ struct ReplayVehiclePickerSheet: View {
                 } footer: {
                     Text("优先使用本地素材。所选 3D 车模同时用于车辆首页与骑行回放。")
                 }
+            }
+            .onDisappear {
+                downloadTask?.cancel()
+                downloadTask = nil
+                pendingID = nil
             }
             .navigationTitle("车辆外观")
             .navigationBarTitleDisplayMode(.inline)
@@ -125,8 +131,10 @@ struct ReplayVehiclePickerSheet: View {
             return
         }
         pendingID = model.id
-        Task {
+        downloadTask = Task {
             let file = await ReplayVehicleStore.file(for: model)
+            guard !Task.isCancelled else { return }
+            downloadTask = nil
             pendingID = nil
             if file != nil {
                 select(model)

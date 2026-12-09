@@ -47,5 +47,5 @@ swiftc -swift-version 5 Axilane/Customizations/Design/AppleProPalette.swift Axil
 "$WORK/apple_pro_palette"
 
 # Reject invalid or truncated GLB downloads and prevent chase windows crossing ride breaks.
-swiftc -swift-version 5 Axilane/Features/Vehicle/GLBContainer.swift Axilane/Features/Ride/ReplayRouteWindow.swift Axilane/Features/Ride/ReplayProgressPrediction.swift AxilaneIntegration/Tests/ReplayRenderingContractsTests.swift -o "$WORK/replay-rendering"
+swiftc -swift-version 5 Axilane/Features/Vehicle/GLBContainer.swift Axilane/Features/Ride/ReplayRouteWindow.swift Axilane/Features/Ride/ReplayProgressPrediction.swift Axilane/Features/Ride/ReplayRoadGeometry.swift AxilaneIntegration/Tests/ReplayRenderingContractsTests.swift -o "$WORK/replay-rendering"
 "$WORK/replay-rendering"
