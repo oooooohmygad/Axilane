@@ -325,18 +325,21 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.16",
-      "build": 386,
-      "tag": "v1.0.16",
-      "name": "Axilane v1.0.16",
-      "ipa": "Axilane-1.0.16.ipa",
-      "state": "Vehicle tap entry and native route overlays; v1.0.15 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 386\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.17",
+      "build": 387,
+      "tag": "v1.0.17",
+      "name": "Axilane v1.0.17",
+      "ipa": "Axilane-1.0.17.ipa",
+      "state": "Upstream runtime upgraded to aa68e1e; v1.0.16 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 387\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "修复车辆首页点击车辆没有反应：3D 车模的单击手势不再因复用缓存而丢失，每次点击都能打开外观选择面板。",
-        "修复骑行回放路线偏离道路：路线改回 MapKit 原生覆盖层渲染，投影与底图严格同源，不再随俯仰缩放整体错位。",
-        "清理已废弃的自绘路线视图与相关死代码。",
-        "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
+        "上游运行时升级到 aa68e1e：全屏仪表改用原生 HiDPI 矢量渲染，30 套主题零布局漂移。",
+        "新增每主题自定义壁纸，带骑行可读性遮罩，停车与骑行自动切换明暗。",
+        "修复自动投屏失败：增加车辆启动 3 秒稳定守卫与 TFT 唤醒。",
+        "修复 OEM 胎压被外接控制器挤掉的问题，瞬时超时不再清空读数。",
+        "新增语音导航，并延迟初始化语音合成与音频会话。",
+        "扩展 ANT / 蓝宝 / 极空保护板通道（FFF0、FFF3-FFF4），新增自由高达主题素材。",
+        "宿主侧补齐方向控制实现，保持全屏仪表方向行为不变。"
       ]
     }
   },
