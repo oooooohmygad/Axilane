@@ -263,9 +263,27 @@ struct ReplayMap: UIViewRepresentable {
         func mapDidBecomeReady(_ map: MKMapView) {
             installRouteIfReady(on: map)
             refreshCursor(on: map)
+            // 3D 车模的就绪状态由 ReplayCursorView 回传。地图刚完成布局时 annotation view
+            // 往往还没物化，`map.view(for: marker)` 返回 nil，这一次 refreshCursor 什么也做不了；
+            // 而暂停状态下没有 CADisplayLink 逐帧重试，于是 3D 会永远停在「正在准备 3D 车模」。
+            // 这里补几次延迟重试，确保光标视图一旦建立就能立刻挂上 GLB 并开始上报状态。
+            if cinematicEnabled {
+                scheduleCursorRefresh(map, delays: [0.05, 0.20, 0.60, 1.20, 2.50])
+            }
             guard !followEnabled, !didZoomFollow else { return }
             scheduleOverview(map: map, pitched: cinematicEnabled)
             syncTrackWidth(on: map, force: true)
+        }
+
+        /// 布局后多次补齐光标刷新：annotation view 是异步创建的，
+        /// 单次调用在暂停场景下可能错过挂载时机。
+        private func scheduleCursorRefresh(_ map: MKMapView, delays: [Double]) {
+            for delay in delays {
+                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self, weak map] in
+                    guard let self, let map else { return }
+                    self.refreshCursor(on: map)
+                }
+            }
         }
 
         /// 镜头变焦后整层重绘。逐帧失效会让已画瓦片和后加载瓦片各留一版线宽。

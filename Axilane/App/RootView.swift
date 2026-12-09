@@ -10,6 +10,8 @@ struct RootView: View {
     @StateObject private var messages = MessageStore()
     @StateObject private var seatLinkage = SeatLinkageStore()
     @StateObject private var updater = AppUpdateService.shared
+    /// 共享 BLE 管理器：开机就尝试回连已记忆的设备，不必先进入设备页。
+    @StateObject private var ble = DeviceBLEManager.shared
     @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
@@ -96,6 +98,15 @@ struct RootView: View {
                 }
                 Task { await messages.refresh() }
             }
+        }
+        // 蓝牙恢复可用后补一次回连（启动时可能还在 poweredOff/未知）
+        .onChange(of: ble.powerState) { _, state in
+            if state == .poweredOn { ble.autoConnectSavedDevice() }
+        }
+        // 登录后开机即回连：与设备页入口互补，避免必须先打开设备页才连上设备
+        .task(id: model.isLoggedIn) {
+            guard model.isLoggedIn else { return }
+            ble.autoConnectSavedDevice()
         }
         .animation(nil, value: scenePhase)
     }

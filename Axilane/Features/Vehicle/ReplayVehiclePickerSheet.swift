@@ -41,8 +41,21 @@ struct ReplayVehiclePickerSheet: View {
                                 if let image = UIImage(contentsOfFile: asset.file.path) {
                                     Image(uiImage: image).resizable().scaledToFit().frame(width: 54, height: 38)
                                 }
-                                Text(asset.note ?? asset.name).foregroundStyle(Theme.label)
-                                Spacer()
+                                VStack(alignment: .leading, spacing: 3) {
+                                    // 名称优先用清单里的 name，缺失时退回文件名，
+                                    // 保证任何情况下都不会出现「有图无字」的行。
+                                    Text(asset.name.isEmpty
+                                         ? asset.file.deletingPathExtension().lastPathComponent
+                                         : asset.name)
+                                        .font(.system(size: 15, weight: .semibold))
+                                        .foregroundStyle(Theme.label)
+                                    if let note = asset.note, !note.isEmpty {
+                                        Text(note)
+                                            .font(.system(size: 12))
+                                            .foregroundStyle(Theme.secondary)
+                                    }
+                                }
+                                Spacer(minLength: 8)
                                 if asset.id == selectedPhotoID {
                                     Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.brand)
                                 }
