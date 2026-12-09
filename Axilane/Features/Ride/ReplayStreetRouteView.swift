@@ -51,9 +51,11 @@ final class ReplayStreetRouteView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// 跟随窗口要覆盖镜头能看到的整段路：窗口太窄时，车已经开过去而路线还没画出来，
+    /// 表现为“车模跑到路线前面”。前视距离留足，缓存边索引变化才不会太晚。
     func showChase(edge: Int, fraction: Double, following: Bool) {
         let edges = following
-            ? chaseWindow.around(edge: edge, fraction: fraction, behind: 35, ahead: 180)
+            ? chaseWindow.around(edge: edge, fraction: fraction, behind: 90, ahead: 420)
             : nil
         guard visibleEdges != edges else { return }
         visibleEdges = edges
@@ -68,6 +70,9 @@ final class ReplayStreetRouteView: UIView {
         if visible {
             cursor.center = CGPoint(x: point.x + cursor.centerOffset.x, y: point.y + cursor.centerOffset.y)
         }
+        // 路线按屏幕投影绘制：车一动就重算投影，不能只等 visibleMapRect 回调，
+        // 否则镜头平滑跟随时路线会比车模慢半拍。
+        setNeedsDisplay()
     }
 
     override func draw(_ rect: CGRect) {

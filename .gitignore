@@ -33,5 +33,10 @@ ZLink*/
 # Private accessory credentials: never commit, including in public history.
 /Axilane/Resources/Identity/
 
-# Owner-supplied Zeeho offline assets. Keep source artwork out of public Git.
-/Axilane/Resources/OfflineVehicleModels/
+# Zeeho 3D vehicle models shipped with the app so model switching works offline.
+# Owner approved bundling these official GLB files in the repository.
+!/Axilane/Resources/OfflineVehicleModels/
+!/Axilane/Resources/OfflineVehicleModels/models/
+!/Axilane/Resources/OfflineVehicleModels/models/pic3d/
+!/Axilane/Resources/OfflineVehicleModels/models/pic3d/*.glb
+!/Axilane/Resources/OfflineVehicleModels/models/pic3d.json

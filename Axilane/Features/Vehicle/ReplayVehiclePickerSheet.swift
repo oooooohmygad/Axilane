@@ -12,6 +12,8 @@ struct ReplayVehiclePickerSheet: View {
     let selectedPhotoID: String
     let onSelectPhoto: (String) -> Void
     let onReset: () -> Void
+    /// 选中 3D 车模后立即通知外层，避免只写 UserDefaults 而首页状态不刷新
+    let onSelectModel: (ReplayVehicleCatalog.Model) -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var pendingID: String?
@@ -137,6 +139,7 @@ struct ReplayVehiclePickerSheet: View {
     private func select(_ model: ReplayVehicleCatalog.Model) {
         ReplayVehicleStore.select(model)
         selection = model.id
+        onSelectModel(model)
         dismiss()
     }
 }
