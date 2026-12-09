@@ -117,7 +117,6 @@ struct ReplayMap: UIViewRepresentable {
         private var modelPoints: [Coordinate] = []
         private var progress: Double = 0
         private var prediction = ReplayProgressPrediction()
-        private var renderedProgress: Double = 0
         private var cinematicEnabled = false
         /// 已应用的夜景开关状态，避免样式重复刷
         private var appliedNight = false
@@ -242,30 +241,22 @@ struct ReplayMap: UIViewRepresentable {
             applyOverview(map: map, points: points, pitched: pitched, animated: animated)
         }
 
-        /// 3D 路线使用透明屏幕投影，避免 MapKit 的普通地理覆盖层压平立体底图。
+        /// 路线统一走 MapKit 原生 overlay。
+        ///
+        /// 之前 3D 用 `ReplayStreetRouteView` 在屏幕坐标自绘，理由是避免覆盖层压平立体底图；
+        /// 但自绘依赖 `map.convert(toPointTo:)` 手动换算，地图俯仰/缩放变化时会与原生投影
+        /// 产生系统性偏差，表现为轨迹整体偏离道路。原生 `MKOverlay` 由 MapKit 提供投影矩阵，
+        /// 与底图严格同源，3D 俯视下也能正确贴合，因此不再区分两种渲染路径。
         private func installRouteIfReady(on map: MKMapView) {
             guard let map = map as? ReplayFitMapView, let overlay = routeOverlay,
                   map.bounds.width > 40, map.bounds.height > 40 else { return }
-            if cinematicEnabled {
-                if routeInstalled {
-                    routeInstalled = false
-                    map.removeOverlay(overlay)
-                }
-                if nativeCursorInstalled, let marker {
-                    nativeCursorInstalled = false
-                    map.removeAnnotation(marker)
-                }
-                map.showStreetRoute(overlay)
-            } else {
-                map.hideStreetRoute()
-                if !routeInstalled {
-                    routeInstalled = true
-                    map.addOverlay(overlay, level: .aboveLabels)
-                }
-                if !nativeCursorInstalled, let marker {
-                    nativeCursorInstalled = true
-                    map.addAnnotation(marker)
-                }
+            if !routeInstalled {
+                routeInstalled = true
+                map.addOverlay(overlay, level: .aboveLabels)
+            }
+            if !nativeCursorInstalled, let marker {
+                nativeCursorInstalled = true
+                map.addAnnotation(marker)
             }
         }
 
@@ -303,8 +294,7 @@ struct ReplayMap: UIViewRepresentable {
         }
 
         func mapViewDidChangeVisibleRegion(_ mapView: MKMapView) {
-            guard cinematicEnabled else { return }
-            (mapView as? ReplayFitMapView)?.streetRoute?.setNeedsDisplay()
+            // 路线由 MapKit overlay 自行重绘，这里只需让车模跟随新的投影
             refreshCursor(on: mapView)
         }
 
@@ -453,24 +443,11 @@ struct ReplayMap: UIViewRepresentable {
             didZoomFollow = true
         }
 
+        /// 光标统一走原生 annotation：车模由 `ReplayCursorView` 渲染，
+        /// 位置由 MapKit 投影，与 overlay 路线同源，不再需要自绘路线视图配合。
         func refreshCursor(on map: MKMapView) {
             guard let marker else { return }
-            if cinematicEnabled, let map = map as? ReplayFitMapView, let route = map.streetRoute {
-                let position = ReplayClock.position(count: allPoints.count, times: times,
-                                                    duration: duration, progress: renderedProgress)
-                route.showChase(edge: position.edge, fraction: position.fraction, following: followEnabled)
-                if route.cursor.onModelRenderState == nil {
-                    route.cursor.onModelRenderState = { [weak self, weak map] state in
-                        DispatchQueue.main.async { [weak self, weak map] in
-                            guard let self, let map, self.cinematicEnabled else { return }
-                            self.onModelRenderState?(state)
-                            self.refreshCursor(on: map)
-                        }
-                    }
-                }
-                applyCursor(route.cursor, speed: marker.speed, heading: marker.heading, map: map)
-                route.repositionCursor(at: marker.coordinate)
-            } else if let view = map.view(for: marker) as? ReplayCursorView {
+            if let view = map.view(for: marker) as? ReplayCursorView {
                 applyCursor(view, speed: marker.speed, heading: marker.heading, map: map)
             }
         }
@@ -496,7 +473,6 @@ struct ReplayMap: UIViewRepresentable {
 
         @discardableResult
         private func applyPose(progress: Double, on map: MKMapView) -> CLLocationCoordinate2D {
-            renderedProgress = progress
             let sample = ReplayClock.interpolate(
                 points: modelPoints,
                 speeds: speeds,
@@ -882,37 +858,10 @@ struct ReplayMap: UIViewRepresentable {
 /// 尺寸落地后再框轨迹：makeUIView 时 bounds 为 0，fit 会停在全国默认窗口
 final class ReplayFitMapView: MKMapView {
     var onLayoutReady: ((MKMapView) -> Void)?
-    private(set) var streetRoute: ReplayStreetRouteView?
     private var lastSize: CGSize = .zero
-
-    func showStreetRoute(_ track: ReplayTrackOverlay) {
-        guard streetRoute == nil else { return }
-        let route = ReplayStreetRouteView(map: self, track: track)
-        route.frame = bounds
-        route.autoresizingMask = [.flexibleWidth, .flexibleHeight]
-        addSubview(route)
-        streetRoute = route
-    }
-
-    func hideStreetRoute() {
-        streetRoute?.removeFromSuperview()
-        streetRoute = nil
-    }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if let streetRoute {
-            // 路线按 map.convert(toPointTo:) 投影，基准必须是地图自己的 bounds。
-            // 安全区/旋转导致尺寸变化时若不显式同步，投影基准会和地图错开，
-            // 表现为轨迹整体偏离道路。
-            if streetRoute.frame != bounds {
-                streetRoute.frame = bounds
-                streetRoute.setNeedsDisplay()
-            }
-            if subviews.last !== streetRoute {
-                bringSubviewToFront(streetRoute)
-            }
-        }
         let size = bounds.size
         guard size.width > 40, size.height > 40, size != lastSize else { return }
         lastSize = size
