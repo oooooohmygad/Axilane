@@ -325,16 +325,16 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.13",
-      "build": 383,
-      "tag": "v1.0.13",
-      "name": "Axilane v1.0.13",
-      "ipa": "Axilane-1.0.13.ipa",
-      "state": "Product-focused README; v1.0.12 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 383\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.14",
+      "build": 384,
+      "tag": "v1.0.14",
+      "name": "Axilane v1.0.14",
+      "ipa": "Axilane-1.0.14.ipa",
+      "state": "Model picker reachability and replay route projection; v1.0.13 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 384\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "README 改为面向用户的产品介绍，集中展示车辆、设备、仪表、3D 骑行回放与内置车模。",
-        "移除构建命令、仓库结构、密钥和发布流程等开发者内容。",
+        "修复车辆首页点击车辆无响应：只有一台车时按钮不再被禁用，每次点击都会打开 3D 车模选择面板。",
+        "修复骑行回放轨迹偏离道路：路线投影基准在安全区或尺寸变化后与地图重新同步，轨迹不再整体侧移。",
         "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
