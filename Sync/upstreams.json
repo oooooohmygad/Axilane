@@ -325,17 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.10",
-      "build": 380,
-      "tag": "v1.0.10",
-      "name": "Axilane v1.0.10",
-      "ipa": "Axilane-1.0.10.ipa",
-      "state": "Offline vehicle appearance, replay pause and remembered controllers; v1.0.9 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 380\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.11",
+      "build": 381,
+      "tag": "v1.0.11",
+      "name": "Axilane v1.0.11",
+      "ipa": "Axilane-1.0.11.ipa",
+      "state": "Bundled offline 3D models and replay route fix; v1.0.10 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 381\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "车辆首页与骑行回放支持离线车模：下载过的车模在本地持久化，无网络时仍可展示 3D 车。",
-        "新增回放进度预测，短路线与暂停时车辆保持在画面内。",
-        "首页 WebGL 首帧保持可见；已连接的控制器在重启后自动记忆。",
+        "七款极核官方 3D 车模随 App 一起分发，车辆外观选择面板无需下载即可立即切换，离线可用。",
+        "修复点击车辆后车模不变化：选择结果即时同步到首页主视觉。",
+        "修复骑行记录 3D 回放路线滞后于车模：路线窗口与光标每帧刷新，前视范围扩大，镜头跟随时路线同步重绘。",
         "速度着色轨迹、速度曲线、时间轴、仪表联动、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
