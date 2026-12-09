@@ -228,7 +228,7 @@ def adapt_controller(text):
     text = replace_once(text, "        self.hostProjection = hostProjection\n        UIDevice", "        self.hostProjection = hostProjection\n        self.bleTransport = CoreBluetoothTransport(hostBLE: hostBLE)\n        UIDevice")
     text = replace_once(text, "    func evaluateDashboardWiFiAutoTrigger(reason: String) {", "    func evaluateDashboardWiFiAutoTrigger(reason: String) {\n        guard !hostRuntimeClosed else { return }")
     text = replace_once(text, "    private func syncBackgroundPowerState() {", "    private func syncBackgroundPowerState() {\n        guard !hostRuntimeClosed else { return }")
-    text = replace_once(text, "    func startNinebotStreaming() {\n        refreshLocalIP()", """    func shutdownHostRuntime() {
+    text = replace_once(text, "    func startNinebotStreaming(isAutoInitiated: Bool = false) {\n        refreshLocalIP()", """    func shutdownHostRuntime() {
         guard !hostRuntimeClosed else { return }
         hostRuntimeClosed = true
         wifiMonitor.cancel()
@@ -261,10 +261,10 @@ def adapt_controller(text):
         hostBattery.clear()
     }
 
-    func startNinebotStreaming() {
+    func startNinebotStreaming(isAutoInitiated: Bool = false) {
         refreshLocalIP()""")
     # Guard all original manual and automatic starts at the common entry point.
-    text = replace_once(text, "    func startNinebotStreaming() {\n        refreshLocalIP()", """    func startNinebotStreaming() {
+    text = replace_once(text, "    func startNinebotStreaming(isAutoInitiated: Bool = false) {\n        refreshLocalIP()", """    func startNinebotStreaming(isAutoInitiated: Bool = false) {
         guard !hostRuntimeClosed, !isStreamingToNinebot, !hostProjectionDraining, releaseHostProjection == nil else { return }
         refreshLocalIP()""")
     text = replace_once(text, "        userManuallyStoppedForWiFiKey = nil\n        stoppedByDashboardExitForWiFiKey = nil\n        confirmedPowerOffSinceDashboardExit = false", """        guard let release = hostProjection.acquire() else {
