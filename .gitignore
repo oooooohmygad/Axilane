@@ -40,3 +40,6 @@ ZLink*/
 !/Axilane/Resources/OfflineVehicleModels/models/pic3d/
 !/Axilane/Resources/OfflineVehicleModels/models/pic3d/*.glb
 !/Axilane/Resources/OfflineVehicleModels/models/pic3d.json
+!/Axilane/Resources/OfflineVehicleModels/models/pic/
+!/Axilane/Resources/OfflineVehicleModels/models/pic/*.png
+!/Axilane/Resources/OfflineVehicleModels/models/pic.json

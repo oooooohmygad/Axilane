@@ -211,6 +211,18 @@ struct RideReplayView: View {
     private var mapIsDark: Bool { cinematic ? nightMode : mapOnDark }
 
     private func loadReplayAssets() async {
+        // 首页选中的内置车模优先：包里已经带着 7 款官方 GLB，
+        // 只要挑得出一份可用文件就直接用，不要再依赖「是否曾手动选择过」这个开关，
+        // 否则全新安装（UserDefaults 未写入）会走完整条加载链后拿不到模型，
+        // 3D 就会一直停在「正在准备 3D 车模」。
+        if replayGLB == nil {
+            let preferred = ReplayVehicleStore.selected(modelName: vehicle.modelName)
+            if let ready = ReplayVehicleStore.cachedFile(for: preferred) {
+                replayGLB = ready
+                modelRenderState = .loading
+                return
+            }
+        }
         if ReplayVehicleStore.prefersCatalog && replayGLB == nil {
             let preferred = ReplayVehicleStore.selected(modelName: vehicle.modelName)
             await loadCatalogReplayModel(preferred)

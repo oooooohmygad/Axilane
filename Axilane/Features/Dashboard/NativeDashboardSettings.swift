@@ -154,7 +154,7 @@ struct NativeDashboardSettings: View {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("速度表满刻度（km/h）")
                             Picker("速度表满刻度", selection: Binding(get: { store.maxScaleKmh }, set: store.setMaxScale)) {
-                                ForEach([60.0, 80, 100, 120], id: \.self) { value in
+                                ForEach(NativeThemeStore.scaleOptions, id: \.self) { value in
                                     Text("\(Int(value))").tag(value)
                                 }
                             }.pickerStyle(.segmented)
