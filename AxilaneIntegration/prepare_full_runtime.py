@@ -26,6 +26,11 @@ def replace_once(text, before, after):
     return text.replace(before, after, 1)
 
 def adapt_content(text):
+    # 速度表满刻度补 25 km/h 档：上游只有 60/80/100/120，
+    # 低速场景（限速路段、儿童车）看不清刻度差，宿主侧统一补一档。
+    text = replace_once(text, """                            Text("60").tag(60.0)""",
+                        """                            Text("25").tag(25.0)
+                            Text("60").tag(60.0)""")
     text = replace_once(text, "isActiveTab: primaryTab == .themes", "isActiveTab: primaryTab == .themes && hostVisible")
     text = replace_once(text, "struct ContentView: View {", """struct ContentView: View {
     let onCarPlay: () -> Void

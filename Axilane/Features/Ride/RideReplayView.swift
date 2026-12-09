@@ -27,7 +27,9 @@ struct RideReplayView: View {
     @State private var replayGLB: URL?
     @State private var modelRenderState = ReplayModelRenderState.loading
     @State private var modelRetry = 0
-    private var canPlay: Bool { !prefer3D || modelRenderState == .ready }
+    /// 只有仍在准备中才禁用播放：加载失败也允许播放，
+    /// 否则 3D 模型出问题会把整条回放锁死，用户连 2D 路线都看不到。
+    private var canPlay: Bool { !prefer3D || modelRenderState != .loading }
 
     init(vehicle: Vehicle, track: RideTrack) {
         self.vehicle = vehicle
@@ -200,6 +202,14 @@ struct RideReplayView: View {
         }
         .task(id: modelRetry) {
             await loadReplayAssets()
+        }
+        // 3D 车模看门狗：光标视图或 WebGL 若在限定时间内没上报就绪，
+        // 主动转入失败态并提供重试，避免界面永远停在「正在准备 3D 车模」。
+        .task(id: "watchdog-\(modelRetry)-\(prefer3D)-\(replayGLB?.path ?? "nil")") {
+            guard prefer3D, modelRenderState == .loading else { return }
+            try? await Task.sleep(nanoseconds: 8_000_000_000)
+            guard !Task.isCancelled, prefer3D, modelRenderState == .loading else { return }
+            modelRenderState = .failed
         }
     }
 
