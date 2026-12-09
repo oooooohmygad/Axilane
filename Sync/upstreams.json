@@ -325,21 +325,20 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.17",
-      "build": 387,
-      "tag": "v1.0.17",
-      "name": "Axilane v1.0.17",
-      "ipa": "Axilane-1.0.17.ipa",
-      "state": "Upstream runtime upgraded to aa68e1e; v1.0.16 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 387\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.18",
+      "build": 388,
+      "tag": "v1.0.18",
+      "name": "Axilane v1.0.18",
+      "ipa": "Axilane-1.0.18.ipa",
+      "state": "Replay 3D loading fix and device/instrument tuning; v1.0.17 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 388\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "上游运行时升级到 aa68e1e：全屏仪表改用原生 HiDPI 矢量渲染，30 套主题零布局漂移。",
-        "新增每主题自定义壁纸，带骑行可读性遮罩，停车与骑行自动切换明暗。",
-        "修复自动投屏失败：增加车辆启动 3 秒稳定守卫与 TFT 唤醒。",
-        "修复 OEM 胎压被外接控制器挤掉的问题，瞬时超时不再清空读数。",
-        "新增语音导航，并延迟初始化语音合成与音频会话。",
-        "扩展 ANT / 蓝宝 / 极空保护板通道（FFF0、FFF3-FFF4），新增自由高达主题素材。",
-        "宿主侧补齐方向控制实现，保持全屏仪表方向行为不变。"
+        "修复骑行记录 3D 一直卡在「正在准备 3D 车模」：内置车模不再依赖是否曾手动选择过，安装后即可直接使用。",
+        "修复切到 2D 后无法播放的问题（同一处加载状态未结束导致播放按钮保持禁用）。",
+        "车辆首页双击 3D 车模恢复初始姿态；单击仍打开车辆外观选择。",
+        "新增 9 张官方 2D 车图随包分发，覆盖全部内置 3D 车模并补充 AE4i Pro+ 两种配色。",
+        "控制器不再开机自动连接，改为与保护板一致：先显示上次连接，点开控制器卡片进入扫描后再连接。",
+        "仪表设置速度表满刻度新增 25 km/h 档位。"
       ]
     }
   },
