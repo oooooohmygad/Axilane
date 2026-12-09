@@ -380,9 +380,10 @@ final class DeviceBLEManager: NSObject, ObservableObject {
 
     private static let archiveKey = "device.last.connections"
 
-    /// 不落记忆的类型（2026-12-02 用户指令）：速牛灯具 / 点睛仪表
-    /// 只连用，不记住、不回连，历史记忆在读写时顺手清掉
-    static let memoryExcludedKinds: Set<DeviceKind> = [.lamp, .dianjingMeter]
+    /// 所有设备类型都保留连接记忆并参与开机自动回连。
+    /// 旧版本曾把速牛灯具与点睛仪表排除在外（只连用、不记忆），
+    /// 现按用户要求统一，历史清空逻辑随空集合自然失效。
+    static let memoryExcludedKinds: Set<DeviceKind> = []
 
     private func saveConnectionArchive() {
         // 合并而非重建：BMS 等设备掉线后，后续连任意一台设备都不能把它的记忆冲掉。

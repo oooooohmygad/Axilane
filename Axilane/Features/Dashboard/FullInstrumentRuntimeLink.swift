@@ -38,9 +38,13 @@ final class SharedInstrumentDeviceRuntime: ObservableObject {
 
     func pump() async {
         defer { shutdown() }
-        // 控制器与保护板保持一致：开机不自动回连，只在设备卡展示「上次连接」，
-        // 用户点开控制器卡片、进入扫描页后才触发连接。
-        // 自动回连只保留给内部遥控/仪表链路需要的其它设备。
+        // 开机自动回连上次控制器，与保护板等设备保持一致。
+        // 扫描页里「选中设备即连接」仍然保留，两条路径互不冲突：
+        // 这里只负责恢复已配置过的控制器，扫描页负责首次或换机连接。
+        if DeviceBLEManager.autoReconnectEnabled, AxilaneInstrumentSession.canReconnectSavedController {
+            ensureSession()
+            session?.reconnectSavedController()
+        }
         while !Task.isCancelled {
             if session != nil {
                 let now = Date()
