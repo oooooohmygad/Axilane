@@ -367,7 +367,6 @@ struct HeroStage: View {
                                 )
                                 .padding(.top, glbTopPad)
                                 .padding(.bottom, carBottomPad)
-                                .opacity(glbVisible ? 1 : 0)
                                 .allowsHitTesting(glbVisible)
                             }
                     }
