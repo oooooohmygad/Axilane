@@ -325,19 +325,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.20",
-      "build": 390,
-      "tag": "v1.0.20",
-      "name": "Axilane v1.0.20",
-      "ipa": "Axilane-1.0.20.ipa",
-      "state": "Replay 3D stall fix, launch auto-reconnect and 25 km/h scale; v1.0.19 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 390\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.21",
+      "build": 391,
+      "tag": "v1.0.21",
+      "name": "Axilane v1.0.21",
+      "ipa": "Axilane-1.0.21.ipa",
+      "state": "Appearance flow simplified and replay pinned to AE8; v1.0.20 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 391\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "修复骑行记录 3D 一直停在「正在准备 3D 车模」：布局后多次补齐光标刷新，并加入超时看门狗，不再无限等待。",
-        "3D 车模加载失败不再锁死播放，仍可播放并切换到 2D。",
-        "自动回连改为开机即触发（不再需要先进入设备页），蓝牙恢复可用时补连。",
-        "仪表设置速度表满刻度新增 25 km/h 档（该设置页由上游运行时渲染，已在运行时适配层补齐）。",
-        "车辆外观的 2D 车图列表改为始终显示车型名与配色，不会出现只有图片没有文字的行。"
+        "车辆外观恢复原始流程：移除内置 2D 车图与 3D 车模选择面板，首页只用车辆服务下发的模型，点车辆名仍为切换车辆。",
+        "骑行记录 3D 固定使用随包 AE8 车模，离线可用，不再依赖是否曾选择过车模。",
+        "仅保留 AE8.glb 一个车模文件，安装包体积明显减小。",
+        "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
   },
