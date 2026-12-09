@@ -3,9 +3,9 @@ import Foundation
 
 /// 接口坐标的坐标系。
 ///
-/// MapKit 在中国大陆渲染的是 GCJ-02 底图，接口若同为 GCJ-02 可直接投图；
-/// 若是 WGS-84（原始 GPS），直接投图会整体偏 300–500 米。
-/// 真机上如果发现车辆位置有稳定偏移，把 `api` 改成 `.wgs84`。
+/// 极核接口返回的车辆位置与骑行轨迹已经是 GCJ-02（见 `NavigationLauncher` 的约定），
+/// 与 MapKit 中国大陆底图同源，直接投图即可。再转一次会整体偏移数百米。
+/// 只有手机自身 GPS（WGS-84）在参与导航时才需要转换。
 enum MapDatum {
     case gcj02
     case wgs84

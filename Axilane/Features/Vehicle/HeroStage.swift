@@ -716,7 +716,9 @@ struct HeroTopBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(PressableStyle(scale: 0.97, brightness: 0))
-            .disabled(!canSwitchVehicle)
+            // 不再按 canSwitchVehicle 禁用：只有一台车时这里改为打开 3D 车模选择，
+            // 否则首次进入后点击车辆会完全无响应。
+            .accessibilityLabel(canSwitchVehicle ? "切换车辆" : "选择 3D 车模")
 
             Spacer(minLength: 8)
 
