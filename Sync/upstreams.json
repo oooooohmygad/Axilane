@@ -325,18 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.12",
-      "build": 382,
-      "tag": "v1.0.12",
-      "name": "Axilane v1.0.12",
-      "ipa": "Axilane-1.0.12.ipa",
-      "state": "Chinese documentation and release notes; v1.0.11 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 382\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.13",
+      "build": 383,
+      "tag": "v1.0.13",
+      "name": "Axilane v1.0.13",
+      "ipa": "Axilane-1.0.13.ipa",
+      "state": "Product-focused README; v1.0.12 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 383\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "README 改为中文详细文档，补充功能介绍、构建方式、版本规则、目录结构与来源署名。",
-        "README 增加 App 主视觉图与七款内置 3D 车模一览图。",
-        "GitHub Release 描述去除英文段落，上游署名与授权信息改用中文表达。",
-        "本次仅更新文档与发布描述，App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
+        "README 改为面向用户的产品介绍，集中展示车辆、设备、仪表、3D 骑行回放与内置车模。",
+        "移除构建命令、仓库结构、密钥和发布流程等开发者内容。",
+        "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
   },
