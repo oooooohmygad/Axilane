@@ -325,20 +325,19 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.18",
-      "build": 388,
-      "tag": "v1.0.18",
-      "name": "Axilane v1.0.18",
-      "ipa": "Axilane-1.0.18.ipa",
-      "state": "Replay 3D loading fix and device/instrument tuning; v1.0.17 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 388\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.19",
+      "build": 389,
+      "tag": "v1.0.19",
+      "name": "Axilane v1.0.19",
+      "ipa": "Axilane-1.0.19.ipa",
+      "state": "All device kinds auto-reconnect at launch; v1.0.18 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 389\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "修复骑行记录 3D 一直卡在「正在准备 3D 车模」：内置车模不再依赖是否曾手动选择过，安装后即可直接使用。",
-        "修复切到 2D 后无法播放的问题（同一处加载状态未结束导致播放按钮保持禁用）。",
-        "车辆首页双击 3D 车模恢复初始姿态；单击仍打开车辆外观选择。",
-        "新增 9 张官方 2D 车图随包分发，覆盖全部内置 3D 车模并补充 AE4i Pro+ 两种配色。",
-        "控制器不再开机自动连接，改为与保护板一致：先显示上次连接，点开控制器卡片进入扫描后再连接。",
-        "仪表设置速度表满刻度新增 25 km/h 档位。"
+        "所有设备类型统一开启开机自动回连：保护板、大灯、充电器、点睛仪表、日行灯、记录仪与计量模块。",
+        "点睛仪表与速牛灯具此前被双重排除（不自动回连且不保存记忆）——现已放开连接记忆保存。",
+        "控制器恢复开机自动回连上次设备；扫描页选中设备仍然立即连接，两条路径互不冲突。",
+        "记录仪仍为 Wi-Fi 直连设备，不参与蓝牙回连，属设计如此。",
+        "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
   },
