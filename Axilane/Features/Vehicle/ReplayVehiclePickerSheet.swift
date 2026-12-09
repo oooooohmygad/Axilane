@@ -9,24 +9,62 @@ import UIKit
 struct ReplayVehiclePickerSheet: View {
     /// 当前选中的车模 id
     @Binding var selection: String
+    let selectedPhotoID: String
+    let onSelectPhoto: (String) -> Void
+    let onReset: () -> Void
     @Environment(\.dismiss) private var dismiss
 
     @State private var pendingID: String?
+    @State private var downloadFailed = false
 
     var body: some View {
         NavigationStack {
             List {
+                Button("使用当前车辆默认外观") {
+                    onReset()
+                    dismiss()
+                }
+                Section("2D 车图") {
+                    if OfflineVehicleAssets.photos.isEmpty {
+                        Text("可将车图素材包放入「文件」App 的 Axilane / OfflineVehicleModels，再重开 App。")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.secondary)
+                    }
+                    ForEach(OfflineVehicleAssets.photos) { asset in
+                        Button {
+                            onSelectPhoto(asset.id)
+                            dismiss()
+                        } label: {
+                            HStack(spacing: 12) {
+                                if let image = UIImage(contentsOfFile: asset.file.path) {
+                                    Image(uiImage: image).resizable().scaledToFit().frame(width: 54, height: 38)
+                                }
+                                Text(asset.note ?? asset.name).foregroundStyle(Theme.label)
+                                Spacer()
+                                if asset.id == selectedPhotoID {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(Theme.brand)
+                                }
+                            }
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
                 Section {
+                    if downloadFailed {
+                        Text("车模未能下载，请重试或选择本地车模。")
+                            .font(Theme.caption)
+                            .foregroundStyle(Theme.secondary)
+                    }
                     ForEach(ReplayVehicleCatalog.models) { model in
                         row(model)
                     }
                 } header: {
-                    Text("官方车模")
+                    Text("3D 车模")
                 } footer: {
-                    Text("车模由极核官方 App 车模库提供，首次使用会下载并缓存到本机。所选车模同时用于车辆首页与骑行记录 3D 回放。")
+                    Text("优先使用本地素材。所选 3D 车模同时用于车辆首页与骑行回放。")
                 }
             }
-            .navigationTitle("3D 车模")
+            .navigationTitle("车辆外观")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -79,20 +117,26 @@ struct ReplayVehiclePickerSheet: View {
     }
 
     private func choose(_ model: ReplayVehicleCatalog.Model) {
-        // 已缓存：立即生效。未缓存：先选中（界面马上切），文件后台下完再刷新。
-        ReplayVehicleStore.select(model)
-        selection = model.id
-        guard ReplayVehicleStore.cachedFile(for: model) == nil else {
-            dismiss()
+        downloadFailed = false
+        if ReplayVehicleStore.cachedFile(for: model) != nil {
+            select(model)
             return
         }
         pendingID = model.id
         Task {
-            _ = await ReplayVehicleStore.file(for: model)
-            await MainActor.run {
-                pendingID = nil
-                dismiss()
+            let file = await ReplayVehicleStore.file(for: model)
+            pendingID = nil
+            if file != nil {
+                select(model)
+            } else {
+                downloadFailed = true
             }
         }
+    }
+
+    private func select(_ model: ReplayVehicleCatalog.Model) {
+        ReplayVehicleStore.select(model)
+        selection = model.id
+        dismiss()
     }
 }

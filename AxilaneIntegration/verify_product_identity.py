@@ -239,10 +239,15 @@ require('AxilaneBatteryDeviceViews.session(instrumentRuntime.session, forMeter: 
         and 'session.disconnectBattery()' in battery_views,
         'isolated native battery presentation and shared source settings')
 runtime_adapter = read('AxilaneIntegration/prepare_full_runtime.py')
-require('controller.selectExternalControllerDevice(device)' in runtime_adapter
+require('selectExternalControllerDevice(device)' in runtime_adapter
+        and 'controller.connectSelectedHostController(device)' in runtime_adapter
+        and 'connectExternalController(disableDemoImmediately: false)' in runtime_adapter
         and 'scan.snapshot.matchingDevices' in runtime_adapter
         and 'filter { !$0.isNinebotCandidate }' in runtime_adapter,
-        'native controller brand matching and selection')
+        'native controller brand matching and immediate connection')
+require('savedControllerName(from: controllerMemory)' in device_view
+        and 'forgetControllerConnection()' in device_view,
+        'controller connection memory uses the native record')
 mine = read('Axilane/Features/Settings/SettingsView.swift')
 require('modelSection\n                #if AXILANE_FULL_RUNTIME\n                HairLine()\n                diagnosticLogsSection' in mine
         and 'AxilaneDiagnosticLogsEntry {' in mine

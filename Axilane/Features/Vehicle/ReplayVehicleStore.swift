@@ -9,6 +9,13 @@ import Foundation
 @MainActor
 enum ReplayVehicleStore {
     private static let defaultsKey = "axilane.replay.selectedModelID"
+    static let preferCatalogKey = "axilane.vehicle.useSelectedCatalogModel"
+
+    static var prefersCatalog: Bool { UserDefaults.standard.bool(forKey: preferCatalogKey) }
+
+    static func resetSelection() {
+        UserDefaults.standard.removeObject(forKey: defaultsKey)
+    }
     private static var downloads: [String: Task<URL?, Never>] = [:]
     private static let session: URLSession = {
         let config = URLSessionConfiguration.ephemeral
@@ -32,7 +39,8 @@ enum ReplayVehicleStore {
 
     /// 已在磁盘上的文件。命中即用，不发网络请求。
     static func cachedFile(for model: ReplayVehicleCatalog.Model) -> URL? {
-        fileCandidates(for: model).first(where: GLBContainer.isValidFile)
+        if let local = model.localFile, GLBContainer.isValidFile(local) { return local }
+        return fileCandidates(for: model).first(where: GLBContainer.isValidFile)
     }
 
     /// 首页、选车面板和回放共享一次下载，磁盘上已有的旧版文件仍可使用。

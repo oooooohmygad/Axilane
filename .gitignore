@@ -32,3 +32,6 @@ ZLink*/
 
 # Private accessory credentials: never commit, including in public history.
 /Axilane/Resources/Identity/
+
+# Owner-supplied Zeeho offline assets. Keep source artwork out of public Git.
+/Axilane/Resources/OfflineVehicleModels/

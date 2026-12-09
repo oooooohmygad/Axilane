@@ -38,6 +38,7 @@ struct DeviceTabView: View {
     @State private var path = NavigationPath()
     #if AXILANE_FULL_RUNTIME
     @EnvironmentObject private var instrumentRuntime: SharedInstrumentDeviceRuntime
+    @AppStorage(AxilaneInstrumentSession.controllerMemoryKey) private var controllerMemory: Data?
     @State private var showInstrumentBatterySettings = false
     @State private var showInstrumentControllerSettings = false
     private enum InstrumentDeviceRoute: Hashable { case controller, controllerScan }
@@ -237,7 +238,7 @@ struct DeviceTabView: View {
     private func clearAllBleCaches() {
         deviceLifecycle.clearAllBleCaches {
         #if AXILANE_FULL_RUNTIME
-        instrumentRuntime.session?.forgetController()
+        instrumentRuntime.forgetControllerConnection()
         instrumentRuntime.session?.forgetBattery()
         #endif
         }
@@ -665,6 +666,77 @@ struct DeviceTabView: View {
     }
 
     /// 设备设置：云盒绑定 + 记忆管理（按类型忘记）+ 自动回连开关 + 扫描筛选说明
+    private var connectionMemoryCard: some View {
+        let saved = DeviceBLEManager.savedConnections()
+        #if AXILANE_FULL_RUNTIME
+        let controllerName = AxilaneInstrumentSession.savedControllerName(from: controllerMemory)
+        #else
+        let controllerName: String? = nil
+        #endif
+        return AppleCard(padding: 14) {
+            VStack(alignment: .leading, spacing: 10) {
+                Text("连接记忆")
+                    .font(.system(size: 14, weight: .bold))
+                    .foregroundStyle(Theme.label)
+                if saved.isEmpty && controllerName == nil {
+                    Text("暂无记忆。连接过设备后会按类型记住，下次启动自动回连。")
+                        .font(.system(size: 12))
+                        .foregroundStyle(Theme.secondary)
+                }
+                ForEach(DeviceKind.allCases) { kind in
+                    if let entry = saved[kind] {
+                        memoryRow(title: kind.title, name: entry.name, icon: kind.icon,
+                                  color: kind.accent, connected: ble.isConnected(kind)) {
+                            ble.removeSavedConnection(kind: kind)
+                        }
+                    }
+                }
+                #if AXILANE_FULL_RUNTIME
+                if let controllerName {
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        memoryRow(title: "控制器", name: controllerName, icon: DeviceKind.controllerIcon,
+                                  color: Theme.brand, connected: instrumentRuntime.session?.controllerConnected == true) {
+                            instrumentRuntime.forgetControllerConnection()
+                        }
+                    }
+                }
+                #endif
+            }
+        }
+    }
+
+    private func memoryRow(title: String, name: String, icon: String, color: Color,
+                           connected: Bool, onForget: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(color)
+                .frame(width: 26)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(title)
+                    .font(.system(size: 13, weight: .semibold))
+                    .foregroundStyle(Theme.label)
+                Text(name)
+                    .font(.system(size: 11, design: .monospaced))
+                    .foregroundStyle(Theme.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            if connected { StatusPill(text: "使用中", color: Theme.green, pulsing: false) }
+            Button(action: onForget) {
+                Text("忘记")
+                    .font(.system(size: 12, weight: .bold))
+                    .foregroundStyle(Theme.red)
+                    .padding(.horizontal, 12)
+                    .padding(.vertical, 6)
+                    .background(Theme.red.opacity(0.10), in: Capsule())
+            }
+            .buttonStyle(PressableStyle(scale: 0.93, brightness: 0))
+            .accessibilityLabel("忘记" + title)
+        }
+        .padding(.vertical, 3)
+    }
+
     private var deviceSettingsSheet: some View {
         NavigationStack {
             ScrollView(showsIndicators: false) {
@@ -692,56 +764,7 @@ struct DeviceTabView: View {
                         }
                     }
 
-                    // 记忆列表（按类型）
-                    AppleCard(padding: 14) {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text("连接记忆")
-                                .font(.system(size: 14, weight: .bold))
-                                .foregroundStyle(Theme.label)
-                            let saved = DeviceBLEManager.savedConnections()
-                            if saved.isEmpty {
-                                Text("暂无记忆。连接过设备后会按类型记住，下次启动自动回连。")
-                                    .font(.system(size: 12))
-                                    .foregroundStyle(Theme.secondary)
-                            } else {
-                                ForEach(DeviceKind.allCases) { kind in
-                                    if let entry = saved[kind] {
-                                        HStack(spacing: 10) {
-                                            Image(systemName: kind.icon)
-                                                .font(.system(size: 14, weight: .semibold))
-                                                .foregroundStyle(kind.accent)
-                                                .frame(width: 26)
-                                            VStack(alignment: .leading, spacing: 1) {
-                                                Text(kind.title)
-                                                    .font(.system(size: 13, weight: .semibold))
-                                                    .foregroundStyle(Theme.label)
-                                                Text(entry.name)
-                                                    .font(.system(size: 11, design: .monospaced))
-                                                    .foregroundStyle(Theme.secondary)
-                                                    .lineLimit(1)
-                                            }
-                                            Spacer(minLength: 8)
-                                            if ble.isConnected(kind) {
-                                                StatusPill(text: "使用中", color: Theme.green, pulsing: false)
-                                            }
-                                            Button {
-                                                ble.removeSavedConnection(kind: kind)
-                                            } label: {
-                                                Text("忘记")
-                                                    .font(.system(size: 12, weight: .bold))
-                                                    .foregroundStyle(Theme.red)
-                                                    .padding(.horizontal, 12)
-                                                    .padding(.vertical, 6)
-                                                    .background(Theme.red.opacity(0.10), in: Capsule())
-                                            }
-                                            .buttonStyle(PressableStyle(scale: 0.93, brightness: 0))
-                                        }
-                                        .padding(.vertical, 3)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                    connectionMemoryCard
 
                     // 扫描筛选说明
                     AppleCard(padding: 14) {

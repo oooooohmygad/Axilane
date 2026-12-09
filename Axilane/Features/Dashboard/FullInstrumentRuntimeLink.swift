@@ -28,8 +28,20 @@ final class SharedInstrumentDeviceRuntime: ObservableObject {
         }))
     }
 
+    func forgetControllerConnection() {
+        if let session {
+            session.forgetController()
+        } else {
+            AxilaneInstrumentSession.forgetStoredController()
+        }
+    }
+
     func pump() async {
         defer { shutdown() }
+        if DeviceBLEManager.autoReconnectEnabled, AxilaneInstrumentSession.canReconnectSavedController {
+            ensureSession()
+            session?.reconnectSavedController()
+        }
         while !Task.isCancelled {
             if session != nil {
                 let now = Date()

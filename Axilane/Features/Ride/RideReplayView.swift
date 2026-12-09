@@ -57,9 +57,13 @@ struct RideReplayView: View {
     }
 
     private static func cachedGLB(for vehicle: Vehicle) -> URL? {
+        let selection = ReplayVehicleStore.selected(modelName: vehicle.modelName)
+        if selection.localFile != nil || ReplayVehicleStore.prefersCatalog {
+            return ReplayVehicleStore.cachedFile(for: selection)
+        }
         if let file = GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL) { return file }
         guard vehicle.model3DURL == nil else { return nil }
-        return ReplayVehicleStore.cachedFile(for: ReplayVehicleStore.selected(modelName: vehicle.modelName))
+        return ReplayVehicleStore.cachedFile(for: selection)
     }
 
     /// 合并后的轨迹与派生数据只算一次：回放播放时每帧刷新 body，
@@ -176,7 +180,7 @@ struct RideReplayView: View {
             var last = Date()
             while playing && !Task.isCancelled {
                 try? await Task.sleep(nanoseconds: 16_000_000)
-                if Task.isCancelled { break }
+                if Task.isCancelled || !playing { break }
                 let now = Date()
                 let delta = now.timeIntervalSince(last)
                 last = now
@@ -204,6 +208,11 @@ struct RideReplayView: View {
     private var mapOnDark: Bool { colorScheme == .dark }
 
     private func loadReplayAssets() async {
+        if ReplayVehicleStore.prefersCatalog && replayGLB == nil {
+            let preferred = ReplayVehicleStore.selected(modelName: vehicle.modelName)
+            await loadCatalogReplayModel(preferred)
+            return
+        }
         let vin = vehicle.vinNo
         if replayGLB == nil {
             replayGLB = Self.cachedGLB(for: vehicle)
@@ -233,14 +242,16 @@ struct RideReplayView: View {
                 return
             }
         }
-        // 官方接口没有 3D（例如 AE4i Pro+ 只有立绘）：用首页选中的内置车模。
-        // 首页和回放共用同一份缓存文件，这里只补一次兜底，不再重复下载。
-        let model = ReplayVehicleStore.selected(modelName: vehicle.modelName)
+        await loadCatalogReplayModel(ReplayVehicleStore.selected(modelName: vehicle.modelName))
+    }
+
+    private func loadCatalogReplayModel(_ model: ReplayVehicleCatalog.Model) async {
         let file = await ReplayVehicleStore.file(for: model)
         guard !Task.isCancelled else { return }
         replayGLB = file
         if file == nil { modelRenderState = .failed }
     }
+
 
     private var traveledKm: Double {
         max(0, track.mileage * min(max(progress, 0), 1))
@@ -633,6 +644,7 @@ struct RideReplayView: View {
             // 暂停后仍停在近景追车镜头：图 2 里 3D 不播放时看不出效果，
             // 现在只要进 3D 就跟着车，需要看整段轨迹时用顶栏「全览」回到全览。
             follow: (follow || cinematic) && !overview,
+            playing: playing,
             cinematic: cinematic,
             night: cinematic && nightMode,
             modelScene: prefer3D ? replayScene : nil,

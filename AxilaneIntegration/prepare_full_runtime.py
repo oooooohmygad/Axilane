@@ -162,6 +162,10 @@ def adapt_external_controller_view(text):
                 }
             }
         }""")
+    text = replace_once(text, "                controller.selectExternalControllerDevice(device)",
+                        "                guard controller.connectSelectedHostController(device) else { return }")
+    text = replace_once(text, 'feedbackText = "已选择控制器：\\(device.name)"',
+                        'feedbackText = "正在连接控制器：\\(device.name)"')
     # Keep the four live controller readings in its dedicated settings only.
     text = replace_once(text, '                        Text("控制器 \\(spd) | 功率 \\(pwr) | 电压 \\(volt)")',
                         '''                        Text("控制器 \\(spd) | 功率 \\(pwr) | 电压 \\(volt)")
@@ -173,6 +177,18 @@ def adapt_external_controller_view(text):
 
 def adapt_controller(text):
     text = text.replace("设置 → 外接控制器", "设备 → 控制器").replace("「电量设置」", "「设备 → 电量来源设置」")
+    text = replace_once(text, "    func selectExternalControllerDevice(_ device: BLEDiscoveredDevice) {", """    func connectSelectedHostController(_ device: BLEDiscoveredDevice) -> Bool {
+        guard !isControllerActive, !device.isNinebotCandidate else { return false }
+        stopExternalControllerScan()
+        selectExternalControllerDevice(device)
+        var next = externalControllerConfig
+        next.enabled = true
+        updateExternalControllerConfig(next)
+        connectExternalController(disableDemoImmediately: false)
+        return true
+    }
+
+    func selectExternalControllerDevice(_ device: BLEDiscoveredDevice) {""")
     # Module-boundary fix: initialize from the very same upstream streamer.
     text = replace_once(text, "    @Published var streamStats = NinebotStreamStats()", "    @Published var streamStats: NinebotStreamStats")
     text = replace_once(text, "    private let streamer = NinebotStreamer()", "    private let streamer: NinebotStreamer\n    private let hostBattery: AxilaneHostBatteryFeed\n    private let hostProjection: AxilaneProjectionHooks\n    private var releaseHostProjection: (() -> Void)?\n    @Published private(set) var hostProjectionDraining = false")
@@ -449,11 +465,34 @@ public final class AxilaneInstrumentSession: ObservableObject {
         let kind = controller.bmsTelemetry.detectedKind ?? controller.bmsConfig.kind
         return kind == .lanbao || kind == .luxing
     }
-    public static var savedControllerName: String {
-        guard let data = UserDefaults.standard.data(forKey: "nd_ext_controller_config"),
-              let cfg = try? JSONDecoder().decode(ExternalControllerConfig.self, from: data) else { return "" }
-        return cfg.deviceNameHint
+    public static let controllerMemoryKey = "nd_ext_controller_config"
+
+    private static var storedControllerConfig: ExternalControllerConfig? {
+        UserDefaults.standard.data(forKey: controllerMemoryKey)
+            .flatMap { try? JSONDecoder().decode(ExternalControllerConfig.self, from: $0) }
     }
+
+    public static var savedControllerName: String {
+        savedControllerName(from: UserDefaults.standard.data(forKey: controllerMemoryKey)) ?? ""
+    }
+
+    public static func savedControllerName(from data: Data?) -> String? {
+        guard let data, let config = try? JSONDecoder().decode(ExternalControllerConfig.self, from: data),
+              config.isDeviceConfigured else { return nil }
+        return config.deviceNameHint.isEmpty ? config.kind.displayName : config.deviceNameHint
+    }
+
+    public static var canReconnectSavedController: Bool {
+        guard let config = storedControllerConfig else { return false }
+        return config.enabled && config.isDeviceConfigured
+    }
+
+    public func reconnectSavedController() {
+        let config = controller.externalControllerConfig
+        guard config.enabled, config.isDeviceConfigured, !controller.isControllerActive else { return }
+        controller.connectExternalController(disableDemoImmediately: false)
+    }
+
     public func forgetBattery() {
         controller.disconnectBMS()
         var cfg = controller.bmsConfig
@@ -481,13 +520,25 @@ public final class AxilaneInstrumentSession: ObservableObject {
     }
     public func forgetController() {
         controller.disconnectExternalController()
-        var cfg = controller.externalControllerConfig
-        cfg.enabled = false
-        cfg.deviceNameHint = ""
-        cfg.preferredDeviceID = nil
-        cfg.lingboBondPassword = ""
-        controller.updateExternalControllerConfig(cfg)
+        controller.updateExternalControllerConfig(Self.withoutRememberedDevice(controller.externalControllerConfig))
     }
+
+    public static func forgetStoredController() {
+        guard let existing = storedControllerConfig,
+              let data = try? JSONEncoder().encode(withoutRememberedDevice(existing)) else { return }
+        UserDefaults.standard.set(data, forKey: controllerMemoryKey)
+    }
+
+    private static func withoutRememberedDevice(_ existing: ExternalControllerConfig) -> ExternalControllerConfig {
+        var config = existing
+        config.enabled = false
+        config.deviceNameHint = ""
+        config.preferredDeviceID = nil
+        config.lingboBondPassword = ""
+        config.lastAutoSyncedSummary = nil
+        return config
+    }
+
 }
 @MainActor
 public struct AxilaneInstrumentRoot: View {
@@ -569,13 +620,8 @@ public struct AxilaneControllerScanPanel<EmptyContent: View>: View {
                 }
                 ForEach(devices) { device in
                     Button {
-                        guard !controller.isControllerActive, !device.isNinebotCandidate else { return }
-                        controller.stopExternalControllerScan()
+                        guard controller.connectSelectedHostController(device) else { return }
                         scanning = false
-                        controller.selectExternalControllerDevice(device)
-                        var next = controller.externalControllerConfig
-                        next.enabled = true
-                        controller.updateExternalControllerConfig(next)
                         onSelected()
                     } label: {
                         HStack(spacing: 12) {

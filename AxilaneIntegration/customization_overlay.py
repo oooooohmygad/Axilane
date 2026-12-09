@@ -92,4 +92,17 @@ def validated_project_spec(root):
     manifest = json.loads((root / "AxilaneIntegration/CustomizationOverlay.json").read_text(encoding="utf-8"))
     config = json.loads((root / "Sync/upstreams.json").read_text(encoding="utf-8"))
     validate_overlay(root, manifest, config, project)
+    pack = root / "Axilane/Resources/OfflineVehicleModels"
+    if pack.is_dir():
+        # Preserve models/pic and models/pic3d as bundle subdirectories. The
+        # optional personal pack is kept out of public Git and out of Swift sources.
+        exclusions = '          - "Axilane.entitlements"\n'
+        settings = "    settings:\n      base:\n        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane\n"
+        fail(project.count(exclusions) == 1 and project.count(settings) == 1,
+             "offline vehicle pack source anchor changed")
+        project = project.replace(exclusions, exclusions + '          - "Resources/OfflineVehicleModels"\n', 1)
+        project = project.replace(settings, """      - path: Axilane/Resources/OfflineVehicleModels
+        type: folder
+        buildPhase: resources
+""" + settings, 1)
     return project

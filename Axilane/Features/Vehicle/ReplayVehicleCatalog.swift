@@ -25,6 +25,7 @@ enum ReplayVehicleCatalog {
         let primary: URL
         /// 备用地址（CDN 缓存异常时回退官方源）
         let fallback: URL?
+        var localFile: URL? = nil
 
         var sizeText: String {
             String(format: "%.1f MB", Double(bytes) / 1_048_576)
@@ -34,7 +35,7 @@ enum ReplayVehicleCatalog {
     /// 首页默认展示的车模。AE8 是目录里细节最完整的整车模型。
     static let defaultModelID = "ae8"
 
-    static let models: [Model] = [
+    private static let remoteModels: [Model] = [
         Model(
             id: "ae8",
             name: "极核 AE8",
@@ -99,6 +100,24 @@ enum ReplayVehicleCatalog {
             fallback: URL(string: "https://raw.githubusercontent.com/lswlc33/zeeho-3d-models/main/models/pic3d/AE2-Pro-ZH1600DT-4.glb")
         )
     ]
+
+    static let models: [Model] = {
+        let local = OfflineVehicleAssets.models
+        var catalog = remoteModels.map { original in
+            var model = original
+            let filenames = [model.primary.lastPathComponent, model.fallback?.lastPathComponent]
+            model.localFile = local.first { filenames.contains($0.file.lastPathComponent) }?.file
+            return model
+        }
+        let mapped = Set(catalog.compactMap { $0.localFile?.lastPathComponent })
+        for asset in local where !mapped.contains(asset.file.lastPathComponent) {
+            let series = asset.name.split(separator: " ").first.map(String.init) ?? asset.name
+            catalog.append(Model(id: asset.id, name: asset.name, series: series,
+                                 finish: asset.note ?? "", bytes: asset.bytes,
+                                 primary: asset.file, fallback: nil, localFile: asset.file))
+        }
+        return catalog
+    }()
 
     static func model(id: String) -> Model? {
         models.first { $0.id == id }

@@ -48,6 +48,7 @@ struct ModelViewerWebView: UIViewRepresentable {
     /// 相机初始距离（米），0 用默认 4.35；拉远可看到更长光束
     var cameraDistance: Double = 0
     var onDrag: ((Bool) -> Void)? = nil
+    var onTap: (() -> Void)? = nil
     var onOrbitChanged: ((Bool) -> Void)? = nil
     var onReady: (() -> Void)? = nil
     var onLoadFailed: (() -> Void)? = nil
@@ -63,6 +64,7 @@ struct ModelViewerWebView: UIViewRepresentable {
     func makeUIView(context: Context) -> WKWebView {
         context.coordinator.reuseKey = reuseKey
         context.coordinator.onDrag = onDrag
+        context.coordinator.onTap = onTap
         context.coordinator.onOrbitChanged = onOrbitChanged
         context.coordinator.onReady = onReady
         context.coordinator.onLoadFailed = onLoadFailed
@@ -117,6 +119,7 @@ struct ModelViewerWebView: UIViewRepresentable {
         view.isUserInteractionEnabled = interactive
         context.coordinator.reuseKey = reuseKey
         context.coordinator.onDrag = onDrag
+        context.coordinator.onTap = onTap
         context.coordinator.onOrbitChanged = onOrbitChanged
         context.coordinator.onReady = onReady
         context.coordinator.onLoadFailed = onLoadFailed
@@ -202,6 +205,12 @@ struct ModelViewerWebView: UIViewRepresentable {
         tap.cancelsTouchesInView = false
         tap.delegate = coordinator
         view.addGestureRecognizer(tap)
+        if coordinator.onTap != nil {
+            let single = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.handleTap(_:)))
+            single.cancelsTouchesInView = false
+            single.require(toFail: tap)
+            view.addGestureRecognizer(single)
+        }
 
         // 链接外层滚动视图：makeUIView 时视图还没进层级，等 didMoveToWindow 再找
         if let modelView = view as? ModelWebView {
@@ -228,6 +237,7 @@ struct ModelViewerWebView: UIViewRepresentable {
 
     final class Coordinator: NSObject, WKNavigationDelegate, UIGestureRecognizerDelegate, WKScriptMessageHandler {
         var onDrag: ((Bool) -> Void)?
+        var onTap: (() -> Void)?
         var onOrbitChanged: ((Bool) -> Void)?
         var onReady: (() -> Void)?
         var onLoadFailed: (() -> Void)?
@@ -319,6 +329,10 @@ struct ModelViewerWebView: UIViewRepresentable {
             default:
                 onDrag?(false)
             }
+        }
+
+        @objc func handleTap(_ gesture: UITapGestureRecognizer) {
+            if gesture.state == .ended { onTap?() }
         }
 
         @objc func handleDoubleTap(_ gesture: UITapGestureRecognizer) {

@@ -434,7 +434,7 @@ struct DeviceScanSheet: View {
     private var controllerScanPanel: some View {
         #if AXILANE_FULL_RUNTIME
         AxilaneControllerDiscoveryPanel(scanning: $controllerScanActive, refreshID: controllerRefreshID,
-            onSelected: handoffController, emptyContent: { emptyState })
+            onSelected: { dismiss() }, emptyContent: { emptyState })
         #else
         EmptyView()
         #endif

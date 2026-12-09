@@ -17,6 +17,16 @@ struct ReplayRenderingContractsTests {
         precondition(merged.around(edge: 1, fraction: 0.5, behind: 90, ahead: 90) == 0..<2)
         precondition(merged.around(edge: 2, fraction: 0.5, behind: 90, ahead: 90).isEmpty)
         precondition(merged.around(edge: 3, fraction: 0.5, behind: 90, ahead: 90) == 3..<5)
-        print("Replay GLB validation and continuous chase windows passed")
+        var prediction = ReplayProgressPrediction()
+        prediction.record(from: 0.1, to: 0.1, at: 1, playing: true)
+        prediction.record(from: 0.1, to: 0.11, at: 1.02, playing: true)
+        precondition(prediction.progress(from: 0.11, at: 1.03) > 0.11)
+        prediction.record(from: 0.11, to: 0.11, at: 1.03, playing: false)
+        precondition(prediction.progress(from: 0.11, at: 30) == 0.11)
+        prediction.record(from: 0.11, to: 0.3, at: 31, playing: false)
+        precondition(prediction.progress(from: 0.3, at: 31.5) == 0.3)
+        prediction.record(from: 0.3, to: 0.3, at: 32, playing: true)
+        precondition(prediction.progress(from: 0.3, at: 32.01) == 0.3)
+        print("Replay GLB validation, continuous chase windows and pause/resume passed")
     }
 }

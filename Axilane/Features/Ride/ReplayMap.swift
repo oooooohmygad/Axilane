@@ -19,6 +19,7 @@ struct ReplayMap: UIViewRepresentable {
     var duration: TimeInterval = 0
     let progress: Double
     let follow: Bool
+    var playing = false
     /// 回放时切 3D 地形 + 追车相机
     var cinematic: Bool = false
     /// 3D 回放用夜景底图（低亮街区，参考图风格）；2D 不受影响
@@ -70,7 +71,7 @@ struct ReplayMap: UIViewRepresentable {
         context.coordinator.use3D = use3D
         context.coordinator.onModelRenderState = onModelRenderState
         context.coordinator.night = night
-        context.coordinator.update(map: map, progress: progress, follow: follow, cinematic: cinematic)
+        context.coordinator.update(map: map, progress: progress, follow: follow, playing: playing, cinematic: cinematic)
     }
 
     func makeCoordinator() -> Coordinator {
@@ -99,6 +100,7 @@ struct ReplayMap: UIViewRepresentable {
         private var didFit = false
         private var didZoomFollow = false
         private var followEnabled = false
+        private var playbackActive = false
         private var lerpUntil: CFTimeInterval = 0
         private var displayLink: CADisplayLink?
         private let tickProxy = TickProxy()
@@ -114,9 +116,8 @@ struct ReplayMap: UIViewRepresentable {
         var night = false
         private var modelPoints: [Coordinate] = []
         private var progress: Double = 0
-        private var progressVelocity: Double = 0
+        private var prediction = ReplayProgressPrediction()
         private var renderedProgress: Double = 0
-        private var lastProgressStamp: CFTimeInterval = 0
         private var cinematicEnabled = false
         /// 已应用的夜景开关状态，避免样式重复刷
         private var appliedNight = false
@@ -314,7 +315,10 @@ struct ReplayMap: UIViewRepresentable {
             }
         }
 
-        func update(map: MKMapView, progress: Double, follow: Bool, cinematic: Bool) {
+        func update(map: MKMapView, progress: Double, follow: Bool, playing: Bool, cinematic: Bool) {
+            let progressChanged = progress != self.progress
+            playbackActive = playing
+            if !playing { stopLink() }
             mapView = map
             map.isZoomEnabled = true
             map.isScrollEnabled = true
@@ -328,22 +332,11 @@ struct ReplayMap: UIViewRepresentable {
             }
 
             let now = CACurrentMediaTime()
-            if lastProgressStamp > 0 {
-                let dt = now - lastProgressStamp
-                let delta = progress - self.progress
-                if dt > 0.002, dt < 0.25, delta >= 0, delta < 0.08 {
-                    let instant = delta / dt
-                    progressVelocity += (instant - progressVelocity) * 0.4
-                }
-            } else {
-                progressVelocity = 0
-            }
+            prediction.record(from: self.progress, to: progress, at: now, playing: playing && follow)
             self.progress = progress
-            lastProgressStamp = now
 
             if !follow {
                 followEnabled = false
-                progressVelocity = 0
                 stopLink()
                 _ = applyPose(progress: progress, on: map)
                 // 3D 页面主动开启全览时会关闭跟车，保留俯仰并框住整段路线。
@@ -366,7 +359,12 @@ struct ReplayMap: UIViewRepresentable {
             }
 
             followEnabled = true
-            startLink()
+            if !playing, didZoomFollow {
+                let pose = applyPose(progress: progress, on: map)
+                if progressChanged && cinematicEnabled { snapChase(on: map, at: pose) }
+                return
+            }
+            if playing { startLink() }
             // 跟车时钟已经在画光标/相机：SwiftUI 60Hz 再 applyPose 会和预测位置互抢，轨迹线跟着抖
             if displayLink != nil, didZoomFollow {
                 return
@@ -663,12 +661,11 @@ struct ReplayMap: UIViewRepresentable {
         }
 
         fileprivate func onTick(_ link: CADisplayLink) {
-            guard followEnabled, let map = mapView else { return }
+            guard playbackActive, followEnabled, let map = mapView else { return }
             if isUserGesture(on: map) { return }
 
             let now = CACurrentMediaTime()
-            let dt = max(0, now - lastProgressStamp)
-            let predicted = min(1, max(0, progress + progressVelocity * dt))
+            let predicted = prediction.progress(from: progress, at: now)
             let target = applyPose(progress: predicted, on: map)
             if now < lerpUntil { return }
 

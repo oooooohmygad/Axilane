@@ -27,6 +27,7 @@ struct HeroStage: View {
     let modelScene: SCNScene?
     /// 接口给的是 glb 时就地渲染（与安卓版同一套 model-viewer）
     var modelGLBFile: URL? = nil
+    var localVehiclePhotoURL: URL? = nil
     var prefers3D: Bool = false
     /// 3D 模型下载失败（常见于仪表 Wi-Fi 等无互联网网络）：回落官方车图并提示，点提示可重试
     var modelGLBFailed: Bool = false
@@ -51,6 +52,7 @@ struct HeroStage: View {
     var topInset: CGFloat = 12
     var height: CGFloat = 470
     let onPickVehicle: () -> Void
+    let onPickModel: () -> Void
     /// 车机仪表壁纸（不是英雄区背景）
     let onOpenDashboardWallpaper: () -> Void
     /// 官方消息收件箱
@@ -353,6 +355,7 @@ struct HeroStage: View {
                                         if dragging { modelRotated = true }
                                         onInteract?(dragging)
                                     },
+                                    onTap: onPickModel,
                                     onOrbitChanged: { rotated in
                                         modelRotated = rotated
                                     },
@@ -371,7 +374,6 @@ struct HeroStage: View {
                             }
                     }
                     .simultaneousGesture(heroDrag)
-                        .onTapGesture(count: 2) { resetCamera() }
                         .offset(y: glbDropOffset)
                         .onChange(of: vehicle.vinNo) { _, _ in
                             modelRotated = false
@@ -393,7 +395,12 @@ struct HeroStage: View {
                     .padding(.bottom, carBottomPad)
                     .offset(y: glbDropOffset)
                     .simultaneousGesture(heroDrag)
-                    .onTapGesture(count: 2) { resetCamera() }
+                    .simultaneousGesture(TapGesture(count: 2).exclusively(before: TapGesture()).onEnded { tap in
+                        switch tap {
+                        case .first: resetCamera()
+                        case .second: onPickModel()
+                        }
+                    })
                 } else {
                     fallbackCar
                     if prefers3D && (modelGLBFailed || failedGLB != nil && failedGLB == modelGLBFile) {
@@ -444,7 +451,9 @@ struct HeroStage: View {
             .padding(.top, carTopPad)
             .padding(.horizontal, 4)
             .padding(.bottom, carBottomPad)
-            .allowsHitTesting(false)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: onPickModel)
+            .accessibilityAction(named: Text("更换车辆外观")) { onPickModel() }
     }
 
     private var twoDCar: some View {
@@ -456,8 +465,8 @@ struct HeroStage: View {
                         .frame(width: 260, height: 14)
                         .blur(radius: 6)
                         .offset(y: 6)
-                    if let url = vehicle.imageURL {
-                        BottomFitVehicleImage(url: url)
+                    if let url = localVehiclePhotoURL ?? vehicle.imageURL {
+                        BottomFitVehicleImage(url: url).id(url)
                     } else {
                         placeholder
                     }
