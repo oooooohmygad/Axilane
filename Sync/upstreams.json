@@ -325,16 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.15",
-      "build": 385,
-      "tag": "v1.0.15",
-      "name": "Axilane v1.0.15",
-      "ipa": "Axilane-1.0.15.ipa",
-      "state": "Replay controls readable on dark basemaps; v1.0.14 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 385\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.16",
+      "build": 386,
+      "tag": "v1.0.16",
+      "name": "Axilane v1.0.16",
+      "ipa": "Axilane-1.0.16.ipa",
+      "state": "Vehicle tap entry and native route overlays; v1.0.15 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 386\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "修复骑行回放顶栏按钮在深色底图下看不清的问题：关闭、全览、夜景、3D/2D 改为深色半透明底加白色图标。",
-        "顶栏渐隐、速度图例、速度曲线与底部面板改为跟随回放底图明暗，而不是系统深浅色。",
+        "修复车辆首页点击车辆没有反应：3D 车模的单击手势不再因复用缓存而丢失，每次点击都能打开外观选择面板。",
+        "修复骑行回放路线偏离道路：路线改回 MapKit 原生覆盖层渲染，投影与底图严格同源，不再随俯仰缩放整体错位。",
+        "清理已废弃的自绘路线视图与相关死代码。",
         "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
