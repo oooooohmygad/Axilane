@@ -191,6 +191,13 @@ struct VehicleView: View {
                     offlinePhotoID = ""
                     usesCatalogModel = false
                     ReplayVehicleStore.resetSelection()
+                },
+                onSelectModel: { model in
+                    // 选中即生效：本地车模一定有文件，直接切；不再依赖异步下载完成
+                    offlinePhotoID = ""
+                    usesCatalogModel = true
+                    catalogModel = model
+                    catalogGLB = ReplayVehicleStore.cachedFile(for: model) ?? model.localFile
                 }
             )
         }
@@ -432,9 +439,12 @@ struct VehicleView: View {
     private func resolvedGLB(_ vehicle: Vehicle) -> URL? {
         guard offlinePhoto == nil else { return nil }
         let selection = ReplayVehicleStore.selected(modelName: vehicle.modelName)
-        let catalogFile = catalogModel == selection ? catalogGLB : nil
-        if selection.localFile != nil || usesCatalogModel {
-            if let file = catalogFile ?? ReplayVehicleStore.cachedFile(for: selection) { return file }
+        // 切换车模时 catalogModel 与 UserDefaults 同步写入；以当前显示的模型为准，
+        // 否则本地车模就在包里却因为 selection 判断不一致而回退到上一辆。
+        let active = usesCatalogModel ? (catalogModel ?? selection) : selection
+        let catalogFile = catalogModel == active ? catalogGLB : nil
+        if active.localFile != nil || usesCatalogModel {
+            if let file = catalogFile ?? ReplayVehicleStore.cachedFile(for: active) ?? active.localFile { return file }
             if usesCatalogModel { return nil }
         }
         if let official = GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL) {
@@ -458,9 +468,11 @@ struct VehicleView: View {
 
     private func loadCatalogModel() async {
         guard let vehicle = model.selectedVehicle else { return }
-        let selection = ReplayVehicleStore.selected(modelName: vehicle.modelName)
+        let selection = usesCatalogModel ? (catalogModel ?? ReplayVehicleStore.selected(modelName: vehicle.modelName))
+                                         : ReplayVehicleStore.selected(modelName: vehicle.modelName)
         catalogModel = selection
-        catalogGLB = ReplayVehicleStore.cachedFile(for: selection)
+        // 随包车模直接用 localFile，无需网络，也就不存在“下载失败”状态
+        catalogGLB = selection.localFile ?? ReplayVehicleStore.cachedFile(for: selection)
         catalogLoadFailed = false
         guard offlinePhoto == nil, catalogGLB == nil else { return }
         let file = await ReplayVehicleStore.file(for: selection)

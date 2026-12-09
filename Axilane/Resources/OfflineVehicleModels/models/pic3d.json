@@ -1,0 +1,54 @@
+{
+  "ver": 1,
+  "items": [
+    {
+      "id": "ae8",
+      "name": "AE8",
+      "note": "银白",
+      "file": "AE8.glb",
+      "size": 12922740
+    },
+    {
+      "id": "ae6pro",
+      "name": "AE6 Pro ZH4000DT-2A",
+      "note": "银灰",
+      "file": "AE6-Pro-ZH4000DT-2A.glb",
+      "size": 11037300
+    },
+    {
+      "id": "ae4max2plus-silver",
+      "name": "AE4 MAX2+ ZH3500DT-2A",
+      "note": "银灰",
+      "file": "AE4-MAX2plus-ZH3500DT-2A.glb",
+      "size": 6226708
+    },
+    {
+      "id": "ae4max2plus-black",
+      "name": "AE4 MAX2+ ZH3500DT-2",
+      "note": "曜石黑",
+      "file": "AE4-MAX2plus-ZH3500DT-2-black.glb",
+      "size": 6246192
+    },
+    {
+      "id": "ae4max2plus-gray",
+      "name": "AE4 MAX2+ ZH3500DT-2",
+      "note": "深空灰",
+      "file": "AE4-MAX2plus-ZH3500DT-2-gray.glb",
+      "size": 6236644
+    },
+    {
+      "id": "ae3pro",
+      "name": "AE3 Pro ZH1300DT-6",
+      "note": "白色",
+      "file": "AE3-Pro-ZH1300DT-6.glb",
+      "size": 7069348
+    },
+    {
+      "id": "ae2pro",
+      "name": "AE2 Pro ZH1600DT-4",
+      "note": "银灰",
+      "file": "AE2-Pro-ZH1600DT-4.glb",
+      "size": 8322980
+    }
+  ]
+}

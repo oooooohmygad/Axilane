@@ -667,6 +667,9 @@ struct ReplayMap: UIViewRepresentable {
             let now = CACurrentMediaTime()
             let predicted = prediction.progress(from: progress, at: now)
             let target = applyPose(progress: predicted, on: map)
+            // 车模已经按 predicted 移动：路线窗口和光标必须同帧跟上，
+            // 否则小帧率下会出现“车跑在前面、路线迟到”的错位。
+            refreshCursor(on: map)
             if now < lerpUntil { return }
 
             // 平滑系数按真实帧间隔算：CADisplayLink.duration 是屏幕刷新周期，
@@ -691,7 +694,6 @@ struct ReplayMap: UIViewRepresentable {
                 CATransaction.setDisableActions(true)
                 map.camera = camera
                 CATransaction.commit()
-                refreshCursor(on: map)
                 return
             }
 
