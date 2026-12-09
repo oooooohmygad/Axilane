@@ -205,12 +205,14 @@ struct ModelViewerWebView: UIViewRepresentable {
         tap.cancelsTouchesInView = false
         tap.delegate = coordinator
         view.addGestureRecognizer(tap)
-        if coordinator.onTap != nil {
-            let single = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.handleTap(_:)))
-            single.cancelsTouchesInView = false
-            single.require(toFail: tap)
-            view.addGestureRecognizer(single)
-        }
+        // 总是安装单指点击：WebView 可能来自复用池，安装时机早于 onTap 赋值，
+        // 用当时的 onTap 判断会让这台车永久失去"点击车辆换外观"的入口。
+        // 回调为空时 handleTap 内部直接返回，没有副作用。
+        let single = UITapGestureRecognizer(target: coordinator, action: #selector(Coordinator.handleTap(_:)))
+        single.cancelsTouchesInView = false
+        single.require(toFail: tap)
+        single.delegate = coordinator
+        view.addGestureRecognizer(single)
 
         // 链接外层滚动视图：makeUIView 时视图还没进层级，等 didMoveToWindow 再找
         if let modelView = view as? ModelWebView {
