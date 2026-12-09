@@ -980,7 +980,17 @@ enum ModelViewerAsset {
         function loop() {
           requestAnimationFrame(loop);
           const dt = clock.getDelta();
-          if (pausedBox.value) return;
+          // 暂停时仍要处理「首帧已加载待上报」：车模在暂停状态下完成加载时，
+          // 若直接 return 会让 ready 永远发不出去，宿主侧超时后误判为加载失败。
+          if (pausedBox.value) {
+            if (readyPending) {
+              renderer.render(scene, camera);
+              readyPending = false;
+              window.__jhModelRendered = true;
+              post({ ready: true });
+            }
+            return;
+          }
           controls.update();
           if (seatAnim) {
             seatAnim.t += dt / 0.6;

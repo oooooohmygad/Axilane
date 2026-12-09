@@ -58,14 +58,14 @@ struct RideReplayView: View {
         endClockText = Self.wallText(merged, clock, wallReal, 1)
     }
 
+    /// 回放用车模：优先首页选中的内置车模（随包分发、必定可用），
+     /// 其次才考虑网络下载的官方模型。内置车模存在时不再返回 nil，
+    /// 否则会掉进网络链路并把 3D 状态拖成长时间 loading。
     private static func cachedGLB(for vehicle: Vehicle) -> URL? {
         let selection = ReplayVehicleStore.selected(modelName: vehicle.modelName)
-        if selection.localFile != nil || ReplayVehicleStore.prefersCatalog {
-            return ReplayVehicleStore.cachedFile(for: selection)
-        }
+        if let local = ReplayVehicleStore.cachedFile(for: selection) { return local }
         if let file = GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL) { return file }
-        guard vehicle.model3DURL == nil else { return nil }
-        return ReplayVehicleStore.cachedFile(for: selection)
+        return nil
     }
 
     /// 合并后的轨迹与派生数据只算一次：回放播放时每帧刷新 body，
@@ -232,6 +232,14 @@ struct RideReplayView: View {
                 modelRenderState = .loading
                 return
             }
+            // 首选模型没有可用文件时，直接退到包内固定车型，避免继续走网络链路
+            for id in Self.fallbackModelIDs {
+                guard let candidate = ReplayVehicleCatalog.model(id: id),
+                      let file = ReplayVehicleStore.cachedFile(for: candidate) else { continue }
+                replayGLB = file
+                modelRenderState = .loading
+                return
+            }
         }
         if ReplayVehicleStore.prefersCatalog && replayGLB == nil {
             let preferred = ReplayVehicleStore.selected(modelName: vehicle.modelName)
@@ -270,11 +278,35 @@ struct RideReplayView: View {
         await loadCatalogReplayModel(ReplayVehicleStore.selected(modelName: vehicle.modelName))
     }
 
+    /// 兜底车模：首页选择无法解析时依次尝试，保证 3D 回放始终有车可看。
+    private static let fallbackModelIDs = ["ae6pro", "ae8"]
+
     private func loadCatalogReplayModel(_ model: ReplayVehicleCatalog.Model) async {
-        let file = await ReplayVehicleStore.file(for: model)
+        if let file = await ReplayVehicleStore.file(for: model) {
+            guard !Task.isCancelled else { return }
+            replayGLB = file
+            modelRenderState = .loading
+            return
+        }
+        // 首选车模取不到：依次回退到包内固定车型（AE6 Pro → AE8 → 任意内置），
+        // 这些文件随包分发，只要包完整就一定能命中。
+        for id in Self.fallbackModelIDs {
+            guard let candidate = ReplayVehicleCatalog.model(id: id),
+                  let file = ReplayVehicleStore.cachedFile(for: candidate) else { continue }
+            guard !Task.isCancelled else { return }
+            replayGLB = file
+            modelRenderState = .loading
+            return
+        }
+        if let any = ReplayVehicleCatalog.models.first(where: {
+            ReplayVehicleStore.cachedFile(for: $0) != nil
+        }), let file = ReplayVehicleStore.cachedFile(for: any) {
+            replayGLB = file
+            modelRenderState = .loading
+            return
+        }
         guard !Task.isCancelled else { return }
-        replayGLB = file
-        if file == nil { modelRenderState = .failed }
+        modelRenderState = .failed
     }
 
 
