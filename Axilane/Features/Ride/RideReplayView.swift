@@ -220,23 +220,16 @@ struct RideReplayView: View {
     /// 顶栏文字与图例按这个取值，不能只看系统深浅色。
     private var mapIsDark: Bool { cinematic ? nightMode : mapOnDark }
 
+    /// 回放 3D 车模固定使用随包 AE8。
+    /// 包内文件必定可用，不再经过网络链路，也不会因为首页从未选择过车模而拿不到模型。
+    /// 仅当 AE8 意外缺失时才回退到官方接口下发的模型。
     private func loadReplayAssets() async {
-        // 首页选中的内置车模优先：包里已经带着 7 款官方 GLB，
-        // 只要挑得出一份可用文件就直接用，不要再依赖「是否曾手动选择过」这个开关，
-        // 否则全新安装（UserDefaults 未写入）会走完整条加载链后拿不到模型，
-        // 3D 就会一直停在「正在准备 3D 车模」。
         if replayGLB == nil {
-            let preferred = ReplayVehicleStore.selected(modelName: vehicle.modelName)
-            if let ready = ReplayVehicleStore.cachedFile(for: preferred) {
-                replayGLB = ready
+            if let bundled = ReplayVehicleStore.cachedFile(for: ReplayVehicleCatalog.replayModel) {
+                replayGLB = bundled
                 modelRenderState = .loading
                 return
             }
-        }
-        if ReplayVehicleStore.prefersCatalog && replayGLB == nil {
-            let preferred = ReplayVehicleStore.selected(modelName: vehicle.modelName)
-            await loadCatalogReplayModel(preferred)
-            return
         }
         let vin = vehicle.vinNo
         if replayGLB == nil {
@@ -267,16 +260,9 @@ struct RideReplayView: View {
                 return
             }
         }
-        await loadCatalogReplayModel(ReplayVehicleStore.selected(modelName: vehicle.modelName))
-    }
-
-    private func loadCatalogReplayModel(_ model: ReplayVehicleCatalog.Model) async {
-        let file = await ReplayVehicleStore.file(for: model)
         guard !Task.isCancelled else { return }
-        replayGLB = file
-        if file == nil { modelRenderState = .failed }
+        if replayScene == nil { modelRenderState = .failed }
     }
-
 
     private var traveledKm: Double {
         max(0, track.mileage * min(max(progress, 0), 1))

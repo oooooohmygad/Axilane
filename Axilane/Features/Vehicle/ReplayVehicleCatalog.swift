@@ -123,6 +123,20 @@ enum ReplayVehicleCatalog {
         models.first { $0.id == id }
     }
 
+    /// 骑行回放固定使用的车模。随包分发（AE8.glb），离线可用。
+    /// 找不到目录项时用同 id 的占位模型，仍指向包内文件。
+    static var replayModel: Model {
+        model(id: defaultModelID) ?? Model(
+            id: defaultModelID,
+            name: "AE8",
+            series: "AE8",
+            finish: "银白",
+            bytes: 0,
+            primary: URL(string: "https://cdn.jsdelivr.net/gh/lswlc33/zeeho-3d-models@main/models/pic3d/AE8.glb")!,
+            fallback: nil
+        )
+    }
+
     /// 按车型名自动挑一个最接近的内置车模：先按车系（AE8/AE6/AE4...）匹配，
     /// 匹配不到时用默认 AE8，保证首页和回放永远有 3D 车可展示。
     static func model(matching modelName: String?) -> Model {

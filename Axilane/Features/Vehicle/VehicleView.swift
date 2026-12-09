@@ -17,15 +17,8 @@ struct VehicleView: View {
     @State private var glbLoadFailed = false
     @State private var loadedModelVin: String?
     /// 内置车模目录当前选中的车型；官方接口没有 3D 时用它兜底
-    @State private var catalogModel: ReplayVehicleCatalog.Model?
     /// 内置车模本地文件，下载完成后才有值
-    @State private var catalogGLB: URL?
-    @State private var catalogLoadFailed = false
     /// 车模选择面板
-    @State private var showModelPicker = false
-    @AppStorage(ReplayVehicleStore.preferCatalogKey) private var usesCatalogModel = false
-    @AppStorage(OfflineVehicleAssets.photoSelectionKey) private var offlinePhotoID = ""
-    private var offlinePhoto: URL? { OfflineVehicleAssets.photo(id: offlinePhotoID)?.file }
 
     @State private var busy: String?
     @State private var toast: String?
@@ -122,9 +115,7 @@ struct VehicleView: View {
                             if model.vehicles.count > 1 {
                                 showPicker = true
                             } else {
-                                // 只有一台车时，这里改成挑 3D 车模：
-                                // 官方接口不一定给 3D 地址，用户仍能看到立体的车
-                                showModelPicker = true
+                                showToast("当前账号只有一台车辆")
                             }
                         },
                         onOpenTheme: {
@@ -169,38 +160,6 @@ struct VehicleView: View {
             }
         }
         .sheet(isPresented: $showPicker) { VehiclePickerSheet() }
-        .sheet(isPresented: $showModelPicker, onDismiss: {
-            Task { await loadCatalogModel() }
-        }) {
-            ReplayVehiclePickerSheet(
-                selection: Binding(
-                    get: { offlinePhoto == nil ? (catalogModel?.id ?? ReplayVehicleCatalog.defaultModelID) : "" },
-                    set: { newID in
-                        offlinePhotoID = ""
-                        usesCatalogModel = true
-                        catalogModel = ReplayVehicleCatalog.model(id: newID)
-                        catalogGLB = catalogModel.flatMap { ReplayVehicleStore.cachedFile(for: $0) }
-                    }
-                ),
-                selectedPhotoID: offlinePhotoID,
-                onSelectPhoto: { id in
-                    offlinePhotoID = id
-                    usesCatalogModel = false
-                },
-                onReset: {
-                    offlinePhotoID = ""
-                    usesCatalogModel = false
-                    ReplayVehicleStore.resetSelection()
-                },
-                onSelectModel: { model in
-                    // 选中即生效：本地车模一定有文件，直接切；不再依赖异步下载完成
-                    offlinePhotoID = ""
-                    usesCatalogModel = true
-                    catalogModel = model
-                    catalogGLB = ReplayVehicleStore.cachedFile(for: model) ?? model.localFile
-                }
-            )
-        }
         .sheet(isPresented: $showTheme, onDismiss: { themeFocus = .none }) {
             ThemeSheet(focus: themeFocus)
         }
@@ -254,7 +213,6 @@ struct VehicleView: View {
             rideExtra = nil
             resolvedAddress = nil
             async let modelTask: Void = loadHeroModel()
-            async let catalogTask: Void = loadCatalogModel()
             async let photo: Void = cacheSelectedPhoto()
             async let ride: Void = loadRideSummary(vin: vin)
             async let battery: Void = model.loadBattery(vin: vin)
@@ -263,7 +221,7 @@ struct VehicleView: View {
             async let sign: Void = signin.refresh()
             async let addr: Void = resolveAddressIfNeeded()
             async let inbox: Void = messages.refresh()
-            _ = await (modelTask, catalogTask, photo, ride, battery, detail, tire, sign, addr, inbox)
+            _ = await (modelTask, photo, ride, battery, detail, tire, sign, addr, inbox)
             await signin.syncWidget(model: model, ride: rideExtra)
             model.markUpdated()
 
@@ -357,18 +315,13 @@ struct VehicleView: View {
             videoURL: themeStore.resolvedVideoURL(local: videoStore.url),
             videoPoster: videoStore.poster,
             photo: wallpaperStore.image,
-            modelScene: offlinePhoto == nil && !usesCatalogModel ? model3D.scene : nil,
+            modelScene: model3D.scene,
             modelGLBFile: resolvedGLB(vehicle),
-            localVehiclePhotoURL: offlinePhoto,
-            prefers3D: offlinePhoto == nil && (vehicle.model3DURL != nil || catalogModel != nil),
-            modelGLBFailed: catalogLoadFailed || glbLoadFailed,
+            prefers3D: vehicle.model3DURL != nil,
+            modelGLBFailed: glbLoadFailed,
             onRetryModel: {
                 glbLoadFailed = false
-                Task {
-                    async let official: Void = loadHeroModel()
-                    async let catalog: Void = loadCatalogModel()
-                    _ = await (official, catalog)
-                }
+                Task { await loadHeroModel() }
             },
             screenActive: activeMainTab == .vehicle,
             lightsOn: appearance.resolvedScheme == .dark,
@@ -388,10 +341,10 @@ struct VehicleView: View {
                 if model.vehicles.count > 1 {
                     showPicker = true
                 } else {
-                    showModelPicker = true
+                    showToast("当前账号只有一台车辆")
                 }
             },
-            onPickModel: { showModelPicker = true },
+            onPickModel: {},
             onOpenDashboardWallpaper: {
                 if vehicle.isCarMaster {
                     showDashboardWallpaper = true
@@ -436,50 +389,20 @@ struct VehicleView: View {
         }
     }
 
+    /// 车辆首页主视觉：沿用 jihe 原始逻辑，只用官方接口下发的车模。
     private func resolvedGLB(_ vehicle: Vehicle) -> URL? {
-        guard offlinePhoto == nil else { return nil }
-        let selection = ReplayVehicleStore.selected(modelName: vehicle.modelName)
-        // 切换车模时 catalogModel 与 UserDefaults 同步写入；以当前显示的模型为准，
-        // 否则本地车模就在包里却因为 selection 判断不一致而回退到上一辆。
-        let active = usesCatalogModel ? (catalogModel ?? selection) : selection
-        let catalogFile = catalogModel == active ? catalogGLB : nil
-        if active.localFile != nil || usesCatalogModel {
-            if let file = catalogFile ?? ReplayVehicleStore.cachedFile(for: active) ?? active.localFile { return file }
-            if usesCatalogModel { return nil }
-        }
-        if let official = GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL) {
-            return official
-        }
-        if loadedModelVin == vehicle.vinNo, let heroGLB { return heroGLB }
-        if model3D.scene != nil { return nil }
-        return catalogFile ?? ReplayVehicleStore.cachedFile(for: selection)
+        if let heroGLB { return heroGLB }
+        return HeroAssetCache.glb(for: vehicle.vinNo)
+            ?? GLBModelStore.cached(vin: vehicle.vinNo, remote: vehicle.model3DURL)
     }
 
     private func restoreCachedHero(vin: String) {
         guard let vehicle = model.selectedVehicle, vehicle.vinNo == vin else { return }
         heroGLB = GLBModelStore.cached(vin: vin, remote: vehicle.model3DURL)
         model3D.clear()
-        let selection = ReplayVehicleStore.selected(modelName: vehicle.modelName)
-        if offlinePhoto == nil, !usesCatalogModel, selection.localFile == nil,
-           let remote = vehicle.model3DURL, !vehicle.isGLBModel {
+        if let remote = vehicle.model3DURL, !vehicle.isGLBModel {
             model3D.restore(vin: vin, url: remote)
         }
-    }
-
-    private func loadCatalogModel() async {
-        guard let vehicle = model.selectedVehicle else { return }
-        let selection = usesCatalogModel ? (catalogModel ?? ReplayVehicleStore.selected(modelName: vehicle.modelName))
-                                         : ReplayVehicleStore.selected(modelName: vehicle.modelName)
-        catalogModel = selection
-        // 随包车模直接用 localFile，无需网络，也就不存在“下载失败”状态
-        catalogGLB = selection.localFile ?? ReplayVehicleStore.cachedFile(for: selection)
-        catalogLoadFailed = false
-        guard offlinePhoto == nil, catalogGLB == nil else { return }
-        let file = await ReplayVehicleStore.file(for: selection)
-        guard !Task.isCancelled, let selected = model.selectedVehicle, selected.vinNo == vehicle.vinNo,
-              ReplayVehicleStore.selected(modelName: selected.modelName) == selection else { return }
-        catalogGLB = file
-        catalogLoadFailed = file == nil
     }
 
     /// glb 走 model-viewer，其余格式交给 SceneKit；同一 VIN 命中磁盘/内存缓存就不再请求
@@ -491,8 +414,6 @@ struct VehicleView: View {
         }
         let vin = vehicle.vinNo
         glbLoadFailed = false
-        let selection = ReplayVehicleStore.selected(modelName: vehicle.modelName)
-        if offlinePhoto != nil || usesCatalogModel || selection.localFile != nil { return }
         if let cached = GLBModelStore.cached(vin: vin, remote: vehicle.model3DURL) {
             // 文件已在磁盘：只同步状态并确保 WebView 池是热的，不再走下载
             heroGLB = cached
