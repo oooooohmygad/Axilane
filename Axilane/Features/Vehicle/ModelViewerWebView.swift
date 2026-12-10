@@ -982,7 +982,7 @@ enum ModelViewerAsset {
           const dt = clock.getDelta();
           // 暂停时仍必须把「首帧已加载、等待上报 ready」处理掉：
           // 回放页进入时 WebView 可能处于暂停态，若直接 return，
-          // ready 永远不会发出去，宿主超时后就会误判成「车模加载失败」，
+          // ready 永远不会发出去，宿主侧就无法确认首帧已渲染，
           // 表现为车已经显示在屏幕上却提示失败。
           if (pausedBox.value) {
             if (readyPending) {
