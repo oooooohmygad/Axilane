@@ -331,10 +331,13 @@ struct DeviceTabView: View {
 
     #if AXILANE_FULL_RUNTIME
     private var controllerDeviceCard: some View {
+        // 控制器与保护板保持一致：点卡片直接进扫描页，
+        // 扫到记忆中/同类的设备就立即连接。设置页仍可从卡片内的入口进入。
         AxilaneControllerDeviceCard(onOpenSettings: {
             instrumentRuntime.ensureSession()
             path.append(InstrumentDeviceRoute.controller)
         }, onOpenScan: {
+            instrumentRuntime.ensureSession()
             requestScan(filter: nil, controllerOnly: true)
         })
     }

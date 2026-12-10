@@ -1239,6 +1239,7 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
     private var lastYaw = Double.nan
     private var desiredYaw = 0.0
     private var frameTimeout: DispatchWorkItem?
+    private var readyPolling: DispatchWorkItem?
     private(set) var renderState: ReplayModelRenderState = .loading
     var onRenderStateChange: ((ReplayModelRenderState) -> Void)?
 
@@ -1287,6 +1288,8 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
         let html = ModelViewerAsset.html(interactive: false, autoRotate: false, replay: true)
         let base = URL(string: "\(Self.mapScheme)://local/\(token)/index.html")!
         loadHTMLString(html, baseURL: base)
+        // 页面重建后启用轮询：didMoveToWindow 可能早于加载完成
+        startReadyPolling()
     }
 
     func setYaw(_ degrees: Double) {
@@ -1301,7 +1304,43 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
         frameTimeout?.cancel()
         let paused = window == nil
         evaluateJavaScript("window.jhSetPaused && window.jhSetPaused(\(paused))", completionHandler: nil)
-        if !paused { scheduleFrameTimeout() }
+        // 原生消息通道在 WebView 尚未进入层级、或页面刚重建时可能丢失。
+        // 这里额外主动查询页面内标记，作为 ready 的可靠兜底，
+        // 避免车模已经渲染出来却一直停留/超时失败。
+        if !paused {
+            scheduleFrameTimeout()
+            startReadyPolling()
+        }
+    }
+
+    /// 轮询页面内 `__jhModelRendered`：原生消息通道可能因 WebView 未进层级而丢包，
+    /// 这里主动查询，确保车模已渲染时一定能切到就绪态。
+    private var readyPollCount = 0
+
+    private func startReadyPolling() {
+        readyPolling?.cancel()
+        readyPollCount = 0
+        pollReady()
+
+    }
+
+    private func pollReady() {
+        guard renderState == .loading, readyPollCount < 40 else { return }
+        readyPollCount += 1
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.renderState == .loading else { return }
+            self.evaluateJavaScript("window.__jhModelRendered === true") { [weak self] value, _ in
+                guard let self, self.renderState == .loading else { return }
+                if (value as? Bool) == true {
+                    self.setRenderState(.ready)
+                    self.setYaw(self.desiredYaw)
+                } else {
+                    self.pollReady()
+                }
+            }
+        }
+        readyPolling = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2, execute: work)
     }
 
     private func scheduleFrameTimeout() {
