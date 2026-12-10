@@ -37,12 +37,37 @@ final class NativeThemeStore: ObservableObject {
             forName: .axilaneInstrumentTargetSynced, object: nil, queue: .main
         ) { [weak self] note in
             guard let self,
-                  let modelID = note.userInfo?["modelID"] as? String,
-                  let target = NinebotDashboardModel.groupedByBrand
-                    .flatMap(\.models)
-                    .first(where: { $0.rawValue == modelID })
+                  let selectedID = note.userInfo?["modelID"] as? String
             else { return }
-            self.selectModel(target)
+            // 统一目录里的条目：设为共享选择，并把仪表渲染切到对应基础型号；
+            // 基础型号也要保持同步（两边菜单同一项）。
+            if let entry = InstrumentDisplayCatalog.entry(id: selectedID) {
+                InstrumentTargetStore.shared.select(selectedID)
+                if let base = NinebotDashboardModel(rawValue: entry.baseModelRawValue) {
+                    self.selectModel(base)
+                }
+                return
+            }
+            if let target = NinebotDashboardModel(rawValue: selectedID) {
+                self.selectModel(target)
+            }
+        }
+    }
+
+    /// 当前选中的统一目录条目 id（仪表尺寸与 CarPlay 车型共用的那一项）。
+    var selectedDisplayID: String {
+        // 优先用共享选择；未收录时回退到当前基础型号
+        let shared = InstrumentTargetStore.shared.targetID
+        if InstrumentDisplayCatalog.entry(id: shared) != nil { return shared }
+        return model.rawValue
+    }
+
+    /// 从统一目录选择：写入共享选择，并让仪表渲染切到该目标对应的基础型号。
+    func selectDisplayID(_ id: String) {
+        guard let entry = InstrumentDisplayCatalog.entry(id: id) else { return }
+        InstrumentTargetStore.shared.select(id)
+        if let base = NinebotDashboardModel(rawValue: entry.baseModelRawValue) {
+            selectModel(base)
         }
     }
 
@@ -57,7 +82,8 @@ final class NativeThemeStore: ObservableObject {
         defaults.set(next.rawValue, forKey: Self.modelKey)
         // 仪表尺寸与 CarPlay「输出设置 → 车型」共用同一份选择：
         // 这里选定后镜像侧立即跟随，菜单也来自同一张表。
-        InstrumentTargetStore.shared.syncFromInstrument(modelID: next.rawValue)
+        // 基础型号也写共享选择：两端菜单同一项才能同时勾亮。
+        InstrumentTargetStore.shared.select(next.rawValue)
         activeTheme = NativeThemeSelection.resolved(activeTheme, model: next)
         defaults.set(activeTheme?.rawValue, forKey: Self.themeKey)
     }

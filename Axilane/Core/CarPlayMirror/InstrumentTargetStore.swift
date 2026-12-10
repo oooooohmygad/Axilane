@@ -57,7 +57,7 @@ final class InstrumentTargetStore: ObservableObject {
     func syncFromInstrument(modelID: String) -> Bool {
         // 直接存仪表型号 rawValue：CarPlay 菜单的勾选比对用的就是同一串，
         // 存映射后的别名会导致「选了一项但勾不亮」。
-        guard profile(for: modelID) != nil else { return false }
+        guard Self.profile(for: modelID) != nil else { return false }
         select(modelID)
         return true
     }
