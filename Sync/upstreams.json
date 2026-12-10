@@ -325,18 +325,16 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.26",
-      "build": 396,
-      "tag": "v1.0.26",
-      "name": "Axilane v1.0.26",
-      "ipa": "Axilane-1.0.26.ipa",
-      "state": "Replay readiness polling, theme sync, controller auto-connect and speed cap; v1.0.25 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 396\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.27",
+      "build": 397,
+      "tag": "v1.0.27",
+      "name": "Axilane v1.0.27",
+      "ipa": "Axilane-1.0.27.ipa",
+      "state": "Bundled replay model is ready immediately; v1.0.26 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 397\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "修复骑行记录 3D 车模已显示却提示加载失败：增加页面标记轮询，渲染完成即可正确切换为就绪。",
-        "骑行记录深浅色跟随「我的 → 外观」设置，不再固定夜景，仍可手动切换。",
-        "控制器与保护板一致：点击卡片直接扫描并自动连接记忆中的控制器，无需进入设置页。",
-        "速度表满刻度同时限制显示数值：设置 25 时超过 25 也只显示 25。",
+        "修复骑行记录 3D 长期停在「正在准备 3D 车模」：随包车模文件解析成功即视为可用，不再等待 WebGL 首帧上报。",
+        "移除会把首帧稍慢误判为失败的 8 秒看门狗。",
         "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
