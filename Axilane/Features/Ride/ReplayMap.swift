@@ -929,7 +929,9 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
 
         // 全轨迹共用画面中心的线宽。远处瓦片的 zoomScale 更小，
         // 再除一次会把还没跑到的路段画成一条宽带。
-        let core = 4.5 * max(mapPointsPerScreenPoint, 0.00001)
+        // 线宽略加粗：色带按速度分段绘制，过细时相邻band 之间会露出缝隙，
+        // 视觉上像出现了并行的第二条线。
+        let core = 5.2 * max(mapPointsPerScreenPoint, 0.00001)
         let points = coords.map { point(for: MKMapPoint($0)) }
 
         func connected(_ index: Int) -> Bool {
@@ -938,8 +940,9 @@ final class ReplayTrackRenderer: MKOverlayRenderer {
 
         context.setShouldAntialias(true)
         context.setAllowsAntialiasing(true)
-        context.setLineCap(.butt)
-        context.setLineJoin(.bevel)
+        // 圆头 + 圆角：相邻速度色带在接缝处自然重叠，不会露出底图裂隙
+        context.setLineCap(.round)
+        context.setLineJoin(.round)
 
         var i = 0
         while i < coords.count - 1 {
