@@ -45,6 +45,12 @@ final class ReplayStreetRouteView: UIView {
         fatalError("init(coder:) has not been implemented")
     }
 
+    /// 追车窗口：本实现直接在 draw 里按可见矩形绘制全部路段，
+    /// 不需要按里程裁剪，所以这里只在地图投影变化后请求重绘。
+    func showChase(edge: Int, fraction: Double, following: Bool) {
+        setNeedsDisplay()
+    }
+
     func repositionCursor(at coordinate: CLLocationCoordinate2D) {
         guard let map else { return }
         let point = map.convert(coordinate, toPointTo: self)
