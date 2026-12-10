@@ -325,17 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.30",
-      "build": 400,
-      "tag": "v1.0.30",
-      "name": "Axilane v1.0.30",
-      "ipa": "Axilane-1.0.30.ipa",
-      "state": "Upstream runtime synced to 1387baba and replay motion smoothed; v1.0.29 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 400\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.31",
+      "build": 401,
+      "tag": "v1.0.31",
+      "name": "Axilane v1.0.31",
+      "ipa": "Axilane-1.0.31.ipa",
+      "state": "Motorcycle and Tailing instrument target registry added; v1.0.30 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 401\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "上游运行时同步到 1387baba：新增热门主题市场页与六星主题素材，刷新 6 个运行时文件与渲染器。",
-        "修复骑行记录 3D 车模行进卡顿：进度改用单调时钟按绝对时间推进并提高写入频率，运动更连续。",
-        "修复进度预测抖动：直接使用已知回放速率，不再从噪声样本估算速度。",
+        "新增仪表目标注册表：登记极核、台铃 4.3/7 寸与春风、凯越、本田、赛科龙、升仕等摩托车仪表的面板尺寸、帧率、编码与传输方式。",
+        "台铃 4.3 寸（480×272）与 7 寸（1024×600）加入可选仪表车型，复用现有 PXC 会话与本机 RSA 身份签名。",
+        "未完成协议的车型标注为「待适配」，不冒充已支持。",
         "App 功能、MFi 打包规则保持不变。真机视觉验收仍待验证。"
       ]
     }
