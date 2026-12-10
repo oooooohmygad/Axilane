@@ -325,17 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.24",
-      "build": 394,
-      "tag": "v1.0.24",
-      "name": "Axilane v1.0.24",
-      "ipa": "Axilane-1.0.24.ipa",
-      "state": "Replay route uses the upstream single overlay and dark-mode contrast fixed; v1.0.23 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 394\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.25",
+      "build": 395,
+      "tag": "v1.0.25",
+      "name": "Axilane v1.0.25",
+      "ipa": "Axilane-1.0.25.ipa",
+      "state": "Replay band seams and panel contrast fixed, README rewritten as a product page; v1.0.24 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 395\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "骑行回放路线完全改用上游单覆盖层方案，移除叠加的自绘投影层，轨迹不再出现多条并行线。",
-        "修复深色模式下回放界面车速文字偏暗看不清：车速数值与时间轴改用更亮的青蓝色。",
-        "底部面板正文、次要文字与弱化文字改为跟随底图明暗取色，不再与面板背景冲突。",
+        "修复骑行回放轨迹在速度色带接缝处露出缺口、看起来像两条并行线的问题（改圆头连接并加粗线宽）。",
+        "修复底部时间轴车速文字发暗：颜色改为跟随面板材质而非底图明暗。",
+        "README 重写为产品介绍页，面向使用者而非开发者。",
         "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
