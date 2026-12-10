@@ -325,17 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.21",
-      "build": 391,
-      "tag": "v1.0.21",
-      "name": "Axilane v1.0.21",
-      "ipa": "Axilane-1.0.21.ipa",
-      "state": "Appearance flow simplified and replay pinned to AE8; v1.0.20 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 391\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.22",
+      "build": 392,
+      "tag": "v1.0.22",
+      "name": "Axilane v1.0.22",
+      "ipa": "Axilane-1.0.22.ipa",
+      "state": "Replay restored to the original street-route scheme and 3D ready race fixed; v1.0.21 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 392\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "车辆外观恢复原始流程：移除内置 2D 车图与 3D 车模选择面板，首页只用车辆服务下发的模型，点车辆名仍为切换车辆。",
-        "骑行记录 3D 固定使用随包 AE8 车模，离线可用，不再依赖是否曾选择过车模。",
-        "仅保留 AE8.glb 一个车模文件，安装包体积明显减小。",
+        "骑行记录 3D 恢复为最初的方案：速度着色轨迹以屏幕投影方式绘制，保留原生立体街景与建筑。",
+        "修复 3D 车模明明已显示却提示加载失败：车模在暂停状态下完成加载时未上报就绪，现已在该状态下补发。",
+        "2D 仍使用普通地理覆盖层，与原方案一致。",
         "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
