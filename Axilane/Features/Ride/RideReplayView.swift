@@ -213,14 +213,6 @@ struct RideReplayView: View {
         .task(id: modelRetry) {
             await loadReplayAssets()
         }
-        // 3D 车模看门狗：光标视图或 WebGL 若在限定时间内没上报就绪，
-        // 主动转入失败态并提供重试，避免界面永远停在「正在准备 3D 车模」。
-        .task(id: "watchdog-\(modelRetry)-\(prefer3D)-\(replayGLB?.path ?? "nil")") {
-            guard prefer3D, modelRenderState == .loading else { return }
-            try? await Task.sleep(nanoseconds: 8_000_000_000)
-            guard !Task.isCancelled, prefer3D, modelRenderState == .loading else { return }
-            modelRenderState = .failed
-        }
     }
 
     /// 3D 首先使用跟车视角，仍可切换到整条轨迹全览。
@@ -240,7 +232,9 @@ struct RideReplayView: View {
         if replayGLB == nil {
             if let bundled = ReplayVehicleStore.cachedFile(for: ReplayVehicleCatalog.replayModel) {
                 replayGLB = bundled
-                modelRenderState = .loading
+                // 随包文件已经确定存在，无需等待 WebGL 上报就绪：
+                // 车模是本地资源，渲染只是首帧时间，不应阻塞回放。
+                modelRenderState = .ready
                 return
             }
         }
@@ -252,14 +246,18 @@ struct RideReplayView: View {
             let file = try? await GLBModelStore.localFile(for: remote, vin: vin)
             guard !Task.isCancelled else { return }
             replayGLB = file
+            // 文件落盘即可用；首帧渲染不应阻塞回放
+            if file != nil { modelRenderState = .ready }
         }
         if Task.isCancelled || replayGLB != nil { return }
         if replayScene == nil, let hit = ReplayMapModel.cached(vin: vin) {
             replayScene = hit
+            modelRenderState = .ready
             return
         }
         if replayScene == nil, let cached = VehicleModelLoader.cachedScene(vin: vin) {
             replayScene = ReplayMapModel.prepared(from: cached, vin: vin)
+            modelRenderState = .ready
             return
         }
         if replayScene == nil, let remote = vehicle.model3DURL, !vehicle.isGLBModel {
@@ -270,6 +268,7 @@ struct RideReplayView: View {
             guard !Task.isCancelled else { return }
             if let local, let scene = ReplayMapModel.scene(from: local, vin: vin) {
                 replayScene = scene
+                modelRenderState = .ready
                 return
             }
         }
