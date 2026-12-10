@@ -325,18 +325,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.34",
-      "build": 404,
-      "tag": "v1.0.34",
-      "name": "Axilane v1.0.34",
-      "ipa": "Axilane-1.0.34.ipa",
-      "state": "Instrument size and CarPlay target now sync both ways; range learning wired to live telemetry",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 404\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.35",
+      "build": 405,
+      "tag": "v1.0.35",
+      "name": "Axilane v1.0.35",
+      "ipa": "Axilane-1.0.35.ipa",
+      "state": "Automatic adaptation plus one shared catalog of Tailing and motorcycle dashboards in both menus",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 405\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "仪表设置「仪表尺寸」与 CarPlay「输出设置 → 车型」共用同一份选择，任一侧切换另一侧同步，菜单同源。",
-        "自适应能力互补：共享选择为自动适配时，由能表达具体尺寸的一侧补齐规格，避免另一侧无规格可用。",
-        "续航自学习接入实时数据：车辆行驶中每掉 1% 电量学习该段公里数，仪表与 CarPlay 叠加卡片显示同一预估值。",
-        "学习档案按车辆 VIN 隔离。样本不足时不显示预估，避免早期给出离谱数字。",
+        "仪表尺寸与 CarPlay 车型菜单统一为一个目录，两侧条目、分组与顺序完全一致，任一侧切换另一侧同步。",
+        "两个菜单都新增「自动适配」：不预设规格，按仪表上报尺寸协商输出，选择具体车型则固定该规格。",
+        "接入台铃 4.3/7 寸与 CarWithin 车型表中的春风、凯越、本田、赛科龙、张雪、钱江、豪爵、无极、贝纳利、升仕、莫里尼、首驱等车机规格。",
+        "未实现协议的车型如实标注，不冒充已支持。",
         "App 功能与 MFi 打包规则保持不变。真机验收仍待验证。"
       ]
     }
