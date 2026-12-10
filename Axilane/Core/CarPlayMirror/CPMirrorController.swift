@@ -116,8 +116,9 @@ final class CPMirrorController: ObservableObject {
     }
 
 
+    /// 与仪表「仪表尺寸」枚举同一目录：自动适配 + 全部车型（含台铃与摩托车）。
     static var zeehoModels: [(id: String, name: String)] {
-        InstrumentTargetStore.menuItems.map { ($0.id, $0.title) }
+        InstrumentDisplayCatalog.allEntries.map { ($0.id, $0.title) }
     }
 
     var zeehoModelName: String {
@@ -140,7 +141,11 @@ final class CPMirrorController: ObservableObject {
     }
 
     static func profile(for id: String) -> ZeehoMirrorLink.DisplayProfile? {
-        InstrumentTargetStore.profile(for: id)
+        // 自动适配返回 nil：交给链路按仪表上报尺寸协商（真实自适应）
+        guard let spec = InstrumentDisplayCatalog.mirrorProfile(for: id) else { return nil }
+        return ZeehoMirrorLink.DisplayProfile(
+            width: spec.width, height: spec.height,
+            name: spec.name, gateway: spec.gateway)
     }
 
     /// 生成 CarPlay 主屏车辆按钮图标集：多尺寸标准 PNG（协议上限 192px），
