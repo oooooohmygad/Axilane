@@ -51,6 +51,46 @@ final class InstrumentTargetStore: ObservableObject {
         UserDefaults.standard.set(id, forKey: Self.key)
     }
 
+    /// 仪表侧尺寸设置发生变化时调用：把仪表型号映射成共享目标，CarPlay 立即跟随。
+    /// 返回值表示是否成功映射（未收录的型号不覆盖用户既有选择）。
+    @discardableResult
+    func syncFromInstrument(modelID: String) -> Bool {
+        guard let mapped = Self.targetID(forInstrumentModel: modelID) else { return false }
+        select(mapped)
+        return true
+    }
+
+    /// 实际生效的目标 id。
+    /// 未实现/无自适应能力的一侧（如仪表只能选具体尺寸）由另一侧覆盖：
+    /// 若共享选择是「自动适配」，则回退到仪表当前型号对应的目标。
+    func effectiveTargetID(instrumentModelID: String?) -> String {
+        guard isAutomatic else { return targetID }
+        if let instrumentModelID,
+           let mapped = Self.targetID(forInstrumentModel: instrumentModelID) {
+            return mapped
+        }
+        return Self.automaticID
+    }
+
+    /// 仪表型号 ↔ 注册表目标 id 的映射表。
+    static let instrumentModelMap: [String: String] = [
+        "zeeho62": "zeeho62",
+        "zeeho62New": "zeeho62New",
+        "zeehoAE6": "zeehoAE6",
+        "zeehoAE3": "zeehoAE3",
+        "zeehoSEPlus": "zeehoSEPlus",
+        "tailing43": "tailing43",
+        "tailing7": "tailing7",
+    ]
+
+    static func targetID(forInstrumentModel id: String) -> String? {
+        instrumentModelMap[id]
+    }
+
+    static func instrumentModelID(forTarget id: String) -> String? {
+        instrumentModelMap.first { $0.value == id }?.key
+    }
+
     // MARK: - id 解析
 
     /// 菜单项：自动适配 + 注册表里全部目标（未实现的也列出，但由界面标注状态）。
@@ -92,4 +132,10 @@ final class InstrumentTargetStore: ObservableObject {
         if profile(for: legacy) != nil { return legacy }
         return automaticID
     }
+}
+
+
+extension Notification.Name {
+    /// CarPlay 侧切换了投屏目标，携带 `modelID`，通知仪表尺寸设置同步。
+    static let axilaneInstrumentTargetSynced = Notification.Name("axilane.instrument.target.synced")
 }

@@ -99,11 +99,17 @@ final class CPMirrorController: ObservableObject {
     @Published private(set) var carUIRequestID: UUID?
 
     /// 极核仪表车型选项（与 ZeehoMirrorLink.DisplayProfile 对齐）
+    /// CarPlay 侧切换目标后，通知仪表侧同步尺寸（由界面注入）。
+    var onInstrumentTargetChanged: ((String) -> Void)?
+
     /// 从共享选择源刷新本地镜像值。
     /// 属性默认值发生在非隔离上下文，不能直接读 MainActor 隔离的 store，
     /// 因此在主线程的入口处同步一次即可。
-    func syncInstrumentTargetFromStore() {
-        let current = InstrumentTargetStore.shared.targetID
+    func syncInstrumentTargetFromStore(instrumentModelID: String? = nil) {
+        // 任一侧有自适应能力即可覆盖另一侧：共享选择为「自动适配」时，
+        // 回退到仪表当前尺寸对应的目标，避免 CarPlay 拿不到规格。
+        let current = InstrumentTargetStore.shared
+            .effectiveTargetID(instrumentModelID: instrumentModelID)
         guard current != zeehoModelID else { return }
         zeehoModelID = current
         zeehoLink?.preferredProfile = Self.profile(for: current)
@@ -123,6 +129,13 @@ final class CPMirrorController: ObservableObject {
         InstrumentTargetStore.shared.select(id)
         zeehoModelID = id
         zeehoLink?.preferredProfile = Self.profile(for: id)
+        // 反向同步：CarPlay 选了具体尺寸时，仪表尺寸设置也切到同一项，
+        // 保证两侧菜单一致、显示同一目标。
+        if let modelID = InstrumentTargetStore.instrumentModelID(forTarget: id) {
+            onInstrumentTargetChanged?(modelID)
+            NotificationCenter.default.post(name: .axilaneInstrumentTargetSynced,
+                                            object: nil, userInfo: ["modelID": modelID])
+        }
         appendLog("仪表车型已选：\(Self.zeehoModels.first { $0.id == id }?.name ?? "自动适配")")
     }
 
