@@ -92,23 +92,17 @@ final class CPMirrorController: ObservableObject {
     /// 极核仪表协商出的投屏规格文案（如「极核 6.2 寸 1024×480 · H.264」）。
     @Published private(set) var zeehoSpecText = "极核 6.2 寸 1024×480 · H.264"
     /// 用户选择的仪表车型档案 ID（"auto" = 自动适配）；「我的/投屏页」可改，持久化。
-    @Published private(set) var zeehoModelID: String =
-        UserDefaults.standard.string(forKey: "mirror.zeeho.model") ?? "auto"
+    /// 仪表与 CarPlay 共用同一份选择：镜像侧只读它，不再单独存偏好。
+    @Published private(set) var zeehoModelID: String = InstrumentTargetStore.shared.targetID
     /// CarPlay 主屏「车辆按钮」被点按（requestUI）：每次点按生成新 UUID，
     /// 页面层 onChange(of:) 响应后打开车辆信息页。
     @Published private(set) var carUIRequestID: UUID?
 
     /// 极核仪表车型选项（与 ZeehoMirrorLink.DisplayProfile 对齐）
-    static let zeehoModels: [(id: String, name: String)] = [
-        ("auto", "自动适配"),
-        ("zeeho62", "极核 6.2 寸"),
-        ("zeeho62New", "极核 6.2 寸(新批次)"),
-        ("zeehoAE6", "极核 AE6"),
-        ("zeehoAE3", "极核 AE3 5 寸"),
-        ("zeehoSEPlus", "极核 SE+ 5/5.5 寸"),
-        ("tailing43", "台铃 4.3 寸"),
-        ("tailing7", "台铃 7 寸"),
-    ]
+    /// 菜单项：自动适配 + 注册表全部目标，仪表与 CarPlay 共用。
+    static var zeehoModels: [(id: String, name: String)] {
+        InstrumentTargetStore.menuItems.map { ($0.id, $0.title) }
+    }
 
     var zeehoModelName: String {
         Self.zeehoModels.first { $0.id == zeehoModelID }?.name ?? "自动适配"
@@ -116,23 +110,14 @@ final class CPMirrorController: ObservableObject {
 
     /// 选择仪表车型：立即写偏好并在链路存活时热切换
     func setZeehoModel(_ id: String) {
-        UserDefaults.standard.set(id, forKey: "mirror.zeeho.model")
+        InstrumentTargetStore.shared.select(id)
         zeehoModelID = id
         zeehoLink?.preferredProfile = Self.profile(for: id)
         appendLog("仪表车型已选：\(Self.zeehoModels.first { $0.id == id }?.name ?? "自动适配")")
     }
 
     static func profile(for id: String) -> ZeehoMirrorLink.DisplayProfile? {
-        switch id {
-        case "zeeho62": return .zeeho62
-        case "zeeho62New": return .zeeho62New
-        case "zeehoAE6": return .zeehoAE6
-        case "zeehoAE3": return .zeehoAE3
-        case "zeehoSEPlus": return .zeehoSEPlus
-        case "tailing43": return .tailing43
-        case "tailing7": return .tailing7
-        default: return nil
-        }
+        InstrumentTargetStore.profile(for: id)
     }
 
     /// 生成 CarPlay 主屏车辆按钮图标集：多尺寸标准 PNG（协议上限 192px），
