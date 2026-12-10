@@ -28,6 +28,22 @@ final class NativeThemeStore: ObservableObject {
         activeTheme = NativeThemeSelection.resolved(
             DashboardTheme.fromSaved(defaults.string(forKey: Self.themeKey)), model: selectedModel)
         favorites = ThemeFavorites.decode(defaults.string(forKey: Self.favoritesKey))
+        observeSharedTarget()
+    }
+
+    /// 监听 CarPlay 侧的目标切换，把仪表尺寸同步成同一项。
+    private func observeSharedTarget() {
+        NotificationCenter.default.addObserver(
+            forName: .axilaneInstrumentTargetSynced, object: nil, queue: .main
+        ) { [weak self] note in
+            guard let self,
+                  let modelID = note.userInfo?["modelID"] as? String,
+                  let target = NinebotDashboardModel.groupedByBrand
+                    .flatMap(\.models)
+                    .first(where: { $0.rawValue == modelID })
+            else { return }
+            self.selectModel(target)
+        }
     }
 
     func selectModel(_ next: NinebotDashboardModel) {
@@ -39,6 +55,9 @@ final class NativeThemeStore: ObservableObject {
         defaults.set(0, forKey: "axilane.preview.targetFps")
         model = next
         defaults.set(next.rawValue, forKey: Self.modelKey)
+        // 仪表尺寸与 CarPlay「输出设置 → 车型」共用同一份选择：
+        // 这里选定后镜像侧立即跟随，菜单也来自同一张表。
+        InstrumentTargetStore.shared.syncFromInstrument(modelID: next.rawValue)
         activeTheme = NativeThemeSelection.resolved(activeTheme, model: next)
         defaults.set(activeTheme?.rawValue, forKey: Self.themeKey)
     }
