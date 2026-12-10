@@ -29,11 +29,11 @@ struct RideReplayView: View {
     @State private var liveAddress: String?
     @State private var replayScene: SCNScene?
     @State private var replayGLB: URL?
-    @State private var modelRenderState = ReplayModelRenderState.loading
-    @State private var modelRetry = 0
     /// 只有仍在准备中才禁用播放：加载失败也允许播放，
     /// 否则 3D 模型出问题会把整条回放锁死，用户连 2D 路线都看不到。
-    private var canPlay: Bool { !prefer3D || modelRenderState != .loading }
+    /// 回放不再等待任何「车模准备」状态：3D 车模随包提供，
+    /// 资源缺失也不阻塞播放。
+    private var canPlay: Bool { true }
 
     init(vehicle: Vehicle, track: RideTrack) {
         self.vehicle = vehicle
@@ -210,7 +210,7 @@ struct RideReplayView: View {
                 nightMode = dark
             }
         }
-        .task(id: modelRetry) {
+        .task {
             await loadReplayAssets()
         }
     }
@@ -234,7 +234,6 @@ struct RideReplayView: View {
                 replayGLB = bundled
                 // 随包文件已经确定存在，无需等待 WebGL 上报就绪：
                 // 车模是本地资源，渲染只是首帧时间，不应阻塞回放。
-                modelRenderState = .ready
                 return
             }
         }
@@ -247,17 +246,14 @@ struct RideReplayView: View {
             guard !Task.isCancelled else { return }
             replayGLB = file
             // 文件落盘即可用；首帧渲染不应阻塞回放
-            if file != nil { modelRenderState = .ready }
         }
         if Task.isCancelled || replayGLB != nil { return }
         if replayScene == nil, let hit = ReplayMapModel.cached(vin: vin) {
             replayScene = hit
-            modelRenderState = .ready
             return
         }
         if replayScene == nil, let cached = VehicleModelLoader.cachedScene(vin: vin) {
             replayScene = ReplayMapModel.prepared(from: cached, vin: vin)
-            modelRenderState = .ready
             return
         }
         if replayScene == nil, let remote = vehicle.model3DURL, !vehicle.isGLBModel {
@@ -268,12 +264,10 @@ struct RideReplayView: View {
             guard !Task.isCancelled else { return }
             if let local, let scene = ReplayMapModel.scene(from: local, vin: vin) {
                 replayScene = scene
-                modelRenderState = .ready
                 return
             }
         }
         guard !Task.isCancelled else { return }
-        if replayScene == nil { modelRenderState = .failed }
     }
 
     private var traveledKm: Double {
@@ -674,20 +668,9 @@ struct RideReplayView: View {
             glbFile: prefer3D ? replayGLB : nil,
             use3D: prefer3D,
             edgePadding: UIEdgeInsets(top: 120, left: 40, bottom: 280, right: 40),
-            breaks: trackBreaks,
-            onModelRenderState: { state in
-                guard prefer3D else { return }
-                // 随包车模解析成功后已经是 ready，不能被光标初始化时的
-                // loading 回调降级覆盖，否则界面会永远停在「正在准备 3D 车模」。
-                if modelRenderState == .ready, state != .ready { return }
-                guard modelRenderState != state else { return }
-                modelRenderState = state
-                if state != .ready { playing = false }
-            }
+            breaks: trackBreaks
         )
-        .id(modelRetry)
         .ignoresSafeArea()
-        .overlay { modelStatus }
         .safeAreaInset(edge: .top, spacing: 0) {
             fullMapChrome
         }
@@ -701,29 +684,6 @@ struct RideReplayView: View {
     }
 
     @ViewBuilder
-    private var modelStatus: some View {
-        if prefer3D && modelRenderState != .ready {
-            Group {
-                if modelRenderState == .failed {
-                    Button {
-                        modelRenderState = .loading
-                        replayGLB = nil
-                        replayScene = nil
-                        modelRetry += 1
-                    } label: {
-                        Label("车模加载失败，点按重试", systemImage: "arrow.clockwise")
-                    }
-                } else {
-                    ProgressView("正在准备 3D 车模")
-                }
-            }
-            .font(Theme.caption)
-            .padding(.horizontal, 14)
-            .padding(.vertical, 10)
-            .background(.regularMaterial, in: Capsule())
-        }
-    }
-
     private var fullMapChrome: some View {
         HStack(alignment: .top, spacing: 10) {
             Button {
