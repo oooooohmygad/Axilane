@@ -36,14 +36,43 @@ final class NativeThemeStore: ObservableObject {
         NotificationCenter.default.addObserver(
             forName: .axilaneInstrumentTargetSynced, object: nil, queue: .main
         ) { [weak self] note in
-            guard let self,
-                  let modelID = note.userInfo?["modelID"] as? String,
-                  let target = NinebotDashboardModel.groupedByBrand
-                    .flatMap(\.models)
-                    .first(where: { $0.rawValue == modelID })
-            else { return }
-            self.selectModel(target)
+            guard let self, let id = note.userInfo?["modelID"] as? String else { return }
+            // 目录条目（含扩展车型）：切到它对应的真实面板；自动适配不改型号
+            if let entry = InstrumentDisplayCatalog.entry(id: id) {
+                guard !entry.isAuto,
+                      let base = NinebotDashboardModel(rawValue: entry.baseModelRawValue)
+                else { return }
+                self.selectModel(base)
+                return
+            }
+            if let target = NinebotDashboardModel(rawValue: id) {
+                self.selectModel(target)
+            }
         }
+    }
+
+    /// 当前选中的目录条目 id（仪表尺寸与 CarPlay 车型共用那一项）。
+    var selectedDisplayID: String {
+        let shared = UserDefaults.standard.string(forKey: "axilane.instrument.target") ?? ""
+        if InstrumentDisplayCatalog.entry(id: shared) != nil { return shared }
+        return model.rawValue
+    }
+
+    /// 从目录选择。「自动适配」不改仪表渲染型号，只把共享选择置为自动，
+    /// 镜像侧会按仪表上报尺寸协商（这就是自适应能力）。
+    func selectDisplayID(_ id: String) {
+        guard let entry = InstrumentDisplayCatalog.entry(id: id) else { return }
+        UserDefaults.standard.set(id, forKey: "axilane.instrument.target")
+        guard !entry.isAuto else {
+            NotificationCenter.default.post(name: .axilaneInstrumentTargetSynced,
+                                            object: nil, userInfo: ["modelID": id])
+            return
+        }
+        if let base = NinebotDashboardModel(rawValue: entry.baseModelRawValue) {
+            selectModel(base)
+        }
+        NotificationCenter.default.post(name: .axilaneInstrumentTargetSynced,
+                                        object: nil, userInfo: ["modelID": id])
     }
 
     func selectModel(_ next: NinebotDashboardModel) {

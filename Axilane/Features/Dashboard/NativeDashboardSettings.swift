@@ -45,11 +45,16 @@ struct NativeDashboardSettings: View {
                     }
                     group("仪表与投屏") {
                         DashboardReferenceRow(title: "仪表尺寸", subtitle: store.model.resolutionText + " · " + store.model.pickerSubtitle, symbol: "display", accent: .lavender) {
-                        Picker("仪表尺寸", selection: Binding(get: { store.model }, set: store.selectModel)) {
-                            ForEach(NinebotDashboardModel.groupedByBrand) { group in
-                                Section(group.brand.displayName) {
-                                    ForEach(group.models) { model in
-                                        Text(model.displayName).tag(model)
+                        // 与 CarPlay「输出设置 → 车型」共用同一目录（含自动适配、
+                        // 台铃与全部摩托车车机）：条目、分组、顺序完全一致。
+                        Picker("仪表尺寸", selection: Binding(
+                            get: { store.selectedDisplayID },
+                            set: { store.selectDisplayID($0) }
+                        )) {
+                            ForEach(InstrumentDisplayCatalog.grouped, id: \.group) { group in
+                                Section(group.group) {
+                                    ForEach(group.entries) { entry in
+                                        Text(entry.title).tag(entry.id)
                                     }
                                 }
                             }

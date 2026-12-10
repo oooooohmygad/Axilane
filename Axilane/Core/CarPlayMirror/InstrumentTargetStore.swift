@@ -95,31 +95,16 @@ final class InstrumentTargetStore: ObservableObject {
 
     /// 菜单项：自动适配 + 注册表里全部目标（未实现的也列出，但由界面标注状态）。
     static var menuItems: [(id: String, title: String, subtitle: String, implemented: Bool)] {
-        var items: [(String, String, String, Bool)] = [
-            (automaticID, "自动适配", "按仪表上报的尺寸自动选择", true)
-        ]
-        for group in InstrumentTargetRegistry.groupedByBrand {
-            for t in group.items {
-                let title = "\(t.brand) \(t.model)"
-                items.append((t.id, title, "\(t.sizeText) · \(t.transport.title) · \(t.codec.title)", t.implemented))
-            }
+        InstrumentDisplayCatalog.allEntries.map {
+            ($0.id, $0.title, $0.isAuto ? "按仪表上报尺寸自动适配" : $0.detailText, $0.implemented)
         }
-        return items
     }
 
     static func profile(for id: String) -> ZeehoMirrorLink.DisplayProfile? {
-        switch id {
-        // 极核
-        case "zeeho62": return .zeeho62
-        case "zeeho62New": return .zeeho62New
-        case "zeehoAE6": return .zeehoAE6
-        case "zeehoAE3": return .zeehoAE3
-        case "zeehoSEPlus": return .zeehoSEPlus
-        // 台铃
-        case "tailing43": return .tailing43
-        case "tailing7": return .tailing7
-        default: return nil
-        }
+        guard let spec = InstrumentDisplayCatalog.mirrorProfile(for: id) else { return nil }
+        return ZeehoMirrorLink.DisplayProfile(
+            width: spec.width, height: spec.height,
+            name: spec.name, gateway: spec.gateway)
     }
 
     private static func fallbackName(for id: String) -> String {
