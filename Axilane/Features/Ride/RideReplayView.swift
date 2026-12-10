@@ -180,21 +180,23 @@ struct RideReplayView: View {
         .task(id: playing) {
             guard playing else { return }
             if progress >= 1 { progress = 0 }
-            var last = Date()
+            // 用单调时钟按「起始进度 + 已过时间」直接算目标进度：
+            // Task.sleep 在真机上会不定时超时（16ms 可能变成 30-50ms），
+            // 逐帧累加会让车模忽快忽慢地跳动；按绝对时间计算则不会累积误差。
+            let base = progress
+            let startedAt = CACurrentMediaTime()
+            let perSecond = rate / playbackSeconds
             while playing && !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: 16_000_000)
+                // 超采样到约 120Hz：即便单次睡眠超时，写入步长也更细，运动更连续
+                try? await Task.sleep(nanoseconds: 8_000_000)
                 if Task.isCancelled || !playing { break }
-                let now = Date()
-                let delta = now.timeIntervalSince(last)
-                last = now
-                let next = progress + delta * rate / playbackSeconds
+                let elapsed = CACurrentMediaTime() - startedAt
+                let next = base + elapsed * perSecond
                 if next >= 1 {
                     playing = false
                     progress = 0
                     break
                 }
-                // 必须保持 60Hz 写入：ReplayMap 的速度预测器按目标高频更新设计，
-                // 低频目标会让预测速度清零 → 车模阶梯式抖动（188 实测翻车）
                 progress = next
             }
         }
@@ -659,6 +661,7 @@ struct RideReplayView: View {
             // 现在只要进 3D 就跟着车，需要看整段轨迹时用顶栏「全览」回到全览。
             follow: (follow || cinematic) && !overview,
             playing: playing,
+            progressPerSecond: playing ? rate / playbackSeconds : 0,
             cinematic: cinematic,
             night: cinematic && nightMode,
             modelScene: prefer3D ? replayScene : nil,
