@@ -325,17 +325,16 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.22",
-      "build": 392,
-      "tag": "v1.0.22",
-      "name": "Axilane v1.0.22",
-      "ipa": "Axilane-1.0.22.ipa",
-      "state": "Replay restored to the original street-route scheme and 3D ready race fixed; v1.0.21 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 392\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.23",
+      "build": 393,
+      "tag": "v1.0.23",
+      "name": "Axilane v1.0.23",
+      "ipa": "Axilane-1.0.23.ipa",
+      "state": "Replay track duplication and light-mode contrast fixed; v1.0.22 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 393\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "骑行记录 3D 恢复为最初的方案：速度着色轨迹以屏幕投影方式绘制，保留原生立体街景与建筑。",
-        "修复 3D 车模明明已显示却提示加载失败：车模在暂停状态下完成加载时未上报就绪，现已在该状态下补发。",
-        "2D 仍使用普通地理覆盖层，与原方案一致。",
+        "修复骑行回放轨迹被绘制两次、看起来像多条并行线路的问题。",
+        "修复浅色模式下回放界面文字看不清：起终点地名与底部面板改为跟随底图明暗取色。",
         "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
