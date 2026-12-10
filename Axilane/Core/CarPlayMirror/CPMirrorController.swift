@@ -106,6 +106,8 @@ final class CPMirrorController: ObservableObject {
         ("zeehoAE6", "极核 AE6"),
         ("zeehoAE3", "极核 AE3 5 寸"),
         ("zeehoSEPlus", "极核 SE+ 5/5.5 寸"),
+        ("tailing43", "台铃 4.3 寸"),
+        ("tailing7", "台铃 7 寸"),
     ]
 
     var zeehoModelName: String {
@@ -127,6 +129,8 @@ final class CPMirrorController: ObservableObject {
         case "zeehoAE6": return .zeehoAE6
         case "zeehoAE3": return .zeehoAE3
         case "zeehoSEPlus": return .zeehoSEPlus
+        case "tailing43": return .tailing43
+        case "tailing7": return .tailing7
         default: return nil
         }
     }
