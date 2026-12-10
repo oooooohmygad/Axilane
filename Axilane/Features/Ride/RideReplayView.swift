@@ -840,9 +840,15 @@ struct RideReplayView: View {
                 .frame(width: 8, height: 8)
                 .padding(.top, 5)
             Text(text)
-                .font(.system(size: 12, weight: .medium))
-                .foregroundStyle(onMap ? Color.white.opacity(0.92) : Theme.label)
-                .shadow(color: onMap ? Color.black.opacity(0.4) : .clear, radius: 6, y: 1)
+                .font(.system(size: 12, weight: .semibold))
+                // 地图上方的文字按底图明暗取色：浅色底图用深字，深色底图用白字。
+                // 原来固定白色，浅色模式下几乎看不见。
+                .foregroundStyle(onMap ? (mapIsDark ? Color.white : Color(hex: 0x1B1F27))
+                                       : Theme.label)
+                .shadow(color: onMap ? (mapIsDark ? Color.black.opacity(0.55)
+                                                  : Color.white.opacity(0.75))
+                                     : .clear,
+                        radius: 4, y: 1)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -966,7 +972,9 @@ struct RideReplayView: View {
                     topTrailingRadius: 22,
                     style: .continuous
                 )
-                .fill(Theme.surface.opacity(mapIsDark ? 0.18 : 0.55))
+                // 浅色模式下提高不透明度：面板原本只有 0.55，
+                // 叠在浅色街景上会让正文与次要文字对比度不足。
+                .fill(Theme.surface.opacity(mapIsDark ? 0.18 : 0.86))
             }
             .overlay {
                 UnevenRoundedRectangle(

@@ -84,18 +84,28 @@ final class ReplayStreetRouteView: UIView {
         }
 
         context.setLineCap(.round)
-        for path in paths where !path.isEmpty {
-            context.addPath(path)
-        }
+        context.setLineJoin(.round)
+
+        // 底衬：统一深色描边，让浅色底图上的轨迹也有轮廓。
+        context.saveGState()
         context.setLineWidth(6.5)
         context.setStrokeColor(UIColor.black.withAlphaComponent(0.38).cgColor)
-        context.strokePath()
+        for path in paths where !path.isEmpty {
+            context.addPath(path)
+            context.strokePath()
+        }
+        context.restoreGState()
+
+        // 彩色层：每个色带单独描边。strokePath 会消费掉当前路径，
+        // 因此每轮必须重新 addPath，且不能跨轮累积。
+        context.saveGState()
         context.setLineWidth(4)
         for (path, color) in zip(paths, palette) where !path.isEmpty {
             context.addPath(path)
             context.setStrokeColor(color.cgColor)
             context.strokePath()
         }
+        context.restoreGState()
     }
 
     private static func isOutside(_ start: CGPoint, _ end: CGPoint, screen: CGRect) -> Bool {
