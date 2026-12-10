@@ -855,9 +855,11 @@ struct RideReplayView: View {
 
     /// 底部：速度折线 + 时间轴，玻璃底板；图例单独叠在地图右下角
     private var fullMapBottomPanel: some View {
-        let ink: Color = Theme.label
-        let mute: Color = Theme.secondary
-        let faint: Color = Theme.tertiary
+        // 面板背景由底图明暗决定，文字也必须跟同一基准取色：
+        // 否则深色底图配浅色主题时，正文与次要文字都会糊在背景里。
+        let ink: Color = mapIsDark ? Color.white : Theme.label
+        let mute: Color = mapIsDark ? Color.white.opacity(0.72) : Theme.secondary
+        let faint: Color = mapIsDark ? Color.white.opacity(0.55) : Theme.tertiary
         return VStack(spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text(String(format: "%.1f", track.mileage))
@@ -1178,7 +1180,8 @@ private struct ReplayTimeline: View {
                 if let speed {
                     Text(String(format: "%.0f km/h", speed))
                         .font(.system(size: 12, weight: .semibold))
-                        .foregroundStyle(onDark ? Color(hex: 0x7DD3FC) : Theme.brand)
+                        // 深色面板上原用的 0x7DD3FC 偏暗、与背景接近，改用更亮的青蓝
+                        .foregroundStyle(onDark ? Color(hex: 0x38BDF8) : Theme.brand)
                         .monospacedDigit()
                 }
             }
@@ -1190,7 +1193,9 @@ private struct ReplayTimeline: View {
                     Capsule()
                         .fill(
                             LinearGradient(
-                                colors: [Color(hex: 0x5B8CFF), Color(hex: 0x7DD3FC)],
+                                colors: onDark
+                                    ? [Color(hex: 0x3B82F6), Color(hex: 0x38BDF8)]
+                                    : [Color(hex: 0x5B8CFF), Color(hex: 0x0EA5E9)],
                                 startPoint: .leading,
                                 endPoint: .trailing
                             )
