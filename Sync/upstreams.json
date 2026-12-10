@@ -325,18 +325,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.32",
-      "build": 402,
-      "tag": "v1.0.32",
-      "name": "Axilane v1.0.32",
-      "ipa": "Axilane-1.0.32.ipa",
-      "state": "Self-learning range core added; v1.0.31 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 402\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.33",
+      "build": 403,
+      "tag": "v1.0.33",
+      "name": "Axilane v1.0.33",
+      "ipa": "Axilane-1.0.33.ipa",
+      "state": "Instrument and CarPlay share one target choice; all targets opened; range learned per SOC segment",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 403\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "新增自学习续航核心：按车辆学习可用电量与单位能耗，优先用保护板功率积分，异常样本自动剔除。",
-        "仪表叠加卡片新增可选的「预估续航」显示行。",
-        "下一阶段：把实时遥测与 GPS 里程接入累加器，并在骑行结束后写入学习档案。",
-        "App 功能、MFi 打包规则保持不变。真机视觉验收仍待验证。"
+        "仪表与 CarPlay 共用同一份投屏目标选择，任一侧切换另一侧同步，自动适配两侧一致生效。",
+        "菜单开放全部已登记目标：极核、台铃 4.3/7 寸，以及春风、凯越、本田、赛科龙、升仕等摩托车仪表。",
+        "续航新增按电量段自学习：行驶掉 1% 电量即学习该段公里数，满电续航 = 每 1% 公里数 × 100。",
+        "App 功能与 MFi 打包规则保持不变。真机验收仍待验证。"
       ]
     }
   },
