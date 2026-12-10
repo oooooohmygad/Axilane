@@ -20,6 +20,8 @@ struct BMSOverlayCard: View {
 
     var batterySample: DashboardBatterySample? = nil
     var controllerSample: DashboardControllerProjectionSample? = nil
+    /// 自学习续航：预计可行驶里程（km）。为 nil 时不显示该行。
+    var rangeKm: Double? = nil
 
     private var soc: Int? {
         if let batterySample { return batterySample.socPercent.map { Int($0.rounded()) } }
@@ -69,6 +71,12 @@ struct BMSOverlayCard: View {
             metrics: metricsLineVisible ? metricsLine : nil,
             controller: fields.contains(.controllerSpeed) || fields.contains(.controllerPower) ? controllerLine : nil,
             footer: footerVisible ? footerLine : nil)
+    }
+
+    /// 续航行文案：整数公里，异常值给占位。
+    private func rangeLine(_ km: Double) -> String {
+        guard km.isFinite, km > 0 else { return "预估续航 --" }
+        return String(format: "预估续航 %.0f km", min(km, 999))
     }
 
     var body: some View {
@@ -123,6 +131,14 @@ struct BMSOverlayCard: View {
                     .foregroundStyle(.white.opacity(0.82))
                     .lineLimit(1)
                     .minimumScaleFactor(0.65)
+            if let rangeKm {
+                Text(rangeLine(rangeKm))
+                    .font(.system(size: metricSize, weight: .semibold, design: .rounded))
+                    .monospacedDigit()
+                    .foregroundStyle(.white.opacity(0.82))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.65)
+            }
             }
             if fields.contains(.controllerSpeed) || fields.contains(.controllerPower) {
                 Text(controllerLine)
