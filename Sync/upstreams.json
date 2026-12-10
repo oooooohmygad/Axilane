@@ -325,18 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.35",
-      "build": 405,
-      "tag": "v1.0.35",
-      "name": "Axilane v1.0.35",
-      "ipa": "Axilane-1.0.35.ipa",
-      "state": "Automatic adaptation plus one shared catalog of Tailing and motorcycle dashboards in both menus",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 405\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.36",
+      "build": 406,
+      "tag": "v1.0.36",
+      "name": "Axilane v1.0.36",
+      "ipa": "Axilane-1.0.36.ipa",
+      "state": "Automatic adaptation can now identify the dashboard protocol itself",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 406\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "仪表尺寸与 CarPlay 车型菜单统一为一个目录，两侧条目、分组与顺序完全一致，任一侧切换另一侧同步。",
-        "两个菜单都新增「自动适配」：不预设规格，按仪表上报尺寸协商输出，选择具体车型则固定该规格。",
-        "接入台铃 4.3/7 寸与 CarWithin 车型表中的春风、凯越、本田、赛科龙、张雪、钱江、豪爵、无极、贝纳利、升仕、莫里尼、首驱等车机规格。",
-        "未实现协议的车型如实标注，不冒充已支持。",
+        "新增仪表协议自动识别：自动适配模式下逐个探测 PXC、EYLink/Erya、Yunmo、Kove24、首驱，命中即记录协议族、证据与仪表回报的真实面板尺寸。",
+        "反向连接（台铃 7 寸）与蓝牙配对（ThinkerRide）族无法主动探测，如实标注。",
+        "自动适配不再依赖手选车型即可判断协议。",
         "App 功能与 MFi 打包规则保持不变。真机验收仍待验证。"
       ]
     }
