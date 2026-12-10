@@ -191,7 +191,9 @@ final class BMSOverlayBurnIn: ObservableObject, @unchecked Sendable {
             compactChrome: true,
             backgroundOpacity: opacity,
             batterySample: batterySample,
-            controllerSample: controllerSample
+            controllerSample: controllerSample,
+            // 自学习续航：样本不足时为 nil，卡片不显示该行
+            rangeKm: RangeLearningService.shared.remainingRangeKm
         )
         let key = RenderKey(content: card.contentIdentity, position: position,
                             size: size, opacity: opacity, point: point)
