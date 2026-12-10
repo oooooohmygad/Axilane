@@ -116,8 +116,12 @@ final class CPMirrorController: ObservableObject {
     }
 
 
+    /// 与仪表设置「仪表尺寸」完全同源：两边都枚举 NinebotDashboardModel，
+    /// 因此名称、分组与顺序必然一致，不会再出现菜单对不上的情况。
     static var zeehoModels: [(id: String, name: String)] {
-        InstrumentTargetStore.menuItems.map { ($0.id, $0.title) }
+        NinebotDashboardModel.groupedByBrand.flatMap { group in
+            group.models.map { ($0.rawValue, $0.displayName) }
+        }
     }
 
     var zeehoModelName: String {
@@ -131,10 +135,11 @@ final class CPMirrorController: ObservableObject {
         zeehoLink?.preferredProfile = Self.profile(for: id)
         // 反向同步：CarPlay 选了具体尺寸时，仪表尺寸设置也切到同一项，
         // 保证两侧菜单一致、显示同一目标。
-        if let modelID = InstrumentTargetStore.instrumentModelID(forTarget: id) {
-            onInstrumentTargetChanged?(modelID)
+        // 现在菜单项 id 就是仪表型号的 rawValue，直接回传即可让仪表尺寸同步。
+        if NinebotDashboardModel(rawValue: id) != nil {
+            onInstrumentTargetChanged?(id)
             NotificationCenter.default.post(name: .axilaneInstrumentTargetSynced,
-                                            object: nil, userInfo: ["modelID": modelID])
+                                            object: nil, userInfo: ["modelID": id])
         }
         appendLog("仪表车型已选：\(Self.zeehoModels.first { $0.id == id }?.name ?? "自动适配")")
     }

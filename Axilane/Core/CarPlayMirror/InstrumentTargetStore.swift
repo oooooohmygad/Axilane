@@ -55,8 +55,10 @@ final class InstrumentTargetStore: ObservableObject {
     /// 返回值表示是否成功映射（未收录的型号不覆盖用户既有选择）。
     @discardableResult
     func syncFromInstrument(modelID: String) -> Bool {
-        guard let mapped = Self.targetID(forInstrumentModel: modelID) else { return false }
-        select(mapped)
+        // 直接存仪表型号 rawValue：CarPlay 菜单的勾选比对用的就是同一串，
+        // 存映射后的别名会导致「选了一项但勾不亮」。
+        guard profile(for: modelID) != nil else { return false }
+        select(modelID)
         return true
     }
 
@@ -72,15 +74,11 @@ final class InstrumentTargetStore: ObservableObject {
         return Self.automaticID
     }
 
-    /// 仪表型号 ↔ 注册表目标 id 的映射表。
+    /// 仪表型号（NinebotDashboardModel.rawValue） ↔ 镜像显示规格。
+    /// 只有走 PXC 镜像的极核面板能直接映射；九号各尺寸走另一条投屏链路。
     static let instrumentModelMap: [String: String] = [
-        "zeeho62": "zeeho62",
-        "zeeho62New": "zeeho62New",
-        "zeehoAE6": "zeehoAE6",
-        "zeehoAE3": "zeehoAE3",
-        "zeehoSEPlus": "zeehoSEPlus",
-        "tailing43": "tailing43",
-        "tailing7": "tailing7",
+        "zeeho6.2inch": "zeeho62",
+        "zeehoae3": "zeehoAE3",
     ]
 
     static func targetID(forInstrumentModel id: String) -> String? {
@@ -110,6 +108,10 @@ final class InstrumentTargetStore: ObservableObject {
     static func profile(for id: String) -> ZeehoMirrorLink.DisplayProfile? {
         switch id {
         // 极核
+        // 仪表尺寸设置里实际使用的 rawValue
+        case "zeeho6.2inch": return .zeeho62
+        case "zeehoae3": return .zeehoAE3
+        case "5inch", "4.3inch", "7inch": return nil
         case "zeeho62": return .zeeho62
         case "zeeho62New": return .zeeho62New
         case "zeehoAE6": return .zeehoAE6
