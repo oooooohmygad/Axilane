@@ -1259,8 +1259,6 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
         let html = ModelViewerAsset.html(interactive: false, autoRotate: false, replay: true)
         let base = URL(string: "\(Self.mapScheme)://local/\(token)/index.html")!
         loadHTMLString(html, baseURL: base)
-        // 页面重建后启用轮询：didMoveToWindow 可能早于加载完成
-        startReadyPolling()
     }
 
     func setYaw(_ degrees: Double) {
