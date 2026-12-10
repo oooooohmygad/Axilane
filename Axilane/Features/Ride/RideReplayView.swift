@@ -676,7 +676,11 @@ struct RideReplayView: View {
             edgePadding: UIEdgeInsets(top: 120, left: 40, bottom: 280, right: 40),
             breaks: trackBreaks,
             onModelRenderState: { state in
-                guard prefer3D, modelRenderState != state else { return }
+                guard prefer3D else { return }
+                // 随包车模解析成功后已经是 ready，不能被光标初始化时的
+                // loading 回调降级覆盖，否则界面会永远停在「正在准备 3D 车模」。
+                if modelRenderState == .ready, state != .ready { return }
+                guard modelRenderState != state else { return }
                 modelRenderState = state
                 if state != .ready { playing = false }
             }
