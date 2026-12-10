@@ -609,6 +609,23 @@ public struct AxilaneControllerScanPanel<EmptyContent: View>: View {
             .filter { !$0.isNinebotCandidate }
     }
 
+    /// 扫描到记忆中/同名的控制器时自动连接一次，行为对齐保护板：
+    /// 用户点开扫描后不必再手动点设备列表。
+    @State private var autoConnectAttempted = false
+
+    private func autoConnectIfNeeded() {
+        guard !autoConnectAttempted, !controller.isControllerActive, scanning else { return }
+        let remembered = AxilaneInstrumentSession.savedControllerName
+        guard !remembered.isEmpty else { return }
+        guard let match = devices.first(where: {
+            $0.name.compare(remembered, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
+        }) else { return }
+        autoConnectAttempted = true
+        guard controller.connectSelectedHostController(match) else { return }
+        scanning = false
+        onSelected()
+    }
+
     public var body: some View {
         VStack(spacing: 10) {
             if controller.isControllerActive {
@@ -622,6 +639,10 @@ public struct AxilaneControllerScanPanel<EmptyContent: View>: View {
                     .padding(14).background(surface, in: RoundedRectangle(cornerRadius: 14))
                 if devices.isEmpty {
                     emptyContent()
+                } else {
+                    Color.clear.frame(height: 0)
+                        .onAppear { autoConnectIfNeeded() }
+                        .onChange(of: devices.count) { _, _ in autoConnectIfNeeded() }
                 }
                 ForEach(devices) { device in
                     Button {

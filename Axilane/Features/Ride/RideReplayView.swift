@@ -11,13 +11,17 @@ struct RideReplayView: View {
 
     @Environment(\.dismiss) private var dismiss
     @Environment(\.colorScheme) private var colorScheme
+    @EnvironmentObject private var appearance: AppearanceStore
 
     @State private var progress: Double = 0
     @State private var playing = false
     @State private var rate: Double = 1
     @State private var follow = false
     /// 回放默认使用低亮的街区底图，可切换到日间。
-    @State private var nightMode = true
+    /// 3D 底图明暗。默认跟随「我的 → 外观」里的设置，
+    /// 用户仍可在顶栏手动切换，切换后以手动选择为准。
+    @State private var nightMode = false
+    @State private var nightOverridden = false
     /// 3D 下临时切回全览看整段轨迹
     @State private var overview = false
     @State private var showFullMap = false
@@ -200,6 +204,12 @@ struct RideReplayView: View {
         .task(id: Int(progress * 8)) {
             await refreshLiveAddress()
         }
+        .onChange(of: appearanceDark, initial: true) { _, dark in
+            // 未手动切换过时，3D 底图跟随「我的 → 外观」设置
+            if !nightOverridden {
+                nightMode = dark
+            }
+        }
         .task(id: modelRetry) {
             await loadReplayAssets()
         }
@@ -215,10 +225,13 @@ struct RideReplayView: View {
 
     /// 3D 首先使用跟车视角，仍可切换到整条轨迹全览。
     private var cinematic: Bool { prefer3D }
-    private var mapOnDark: Bool { colorScheme == .dark }
+    private var mapOnDark: Bool { appearance.resolvedScheme == .dark }
     /// 回放地图当前是否为深色底：3D 下由夜景开关决定，2D 跟随系统主题。
     /// 顶栏文字与图例按这个取值，不能只看系统深浅色。
+    /// 底图明暗：3D 用夜景开关（默认跟随外观），2D 跟随外观解析值。
     private var mapIsDark: Bool { cinematic ? nightMode : mapOnDark }
+    /// 外观设置解析出的实际深浅。
+    private var appearanceDark: Bool { appearance.resolvedScheme == .dark }
 
     /// 回放 3D 车模固定使用随包 AE8。
     /// 包内文件必定可用，不再经过网络链路，也不会因为首页从未选择过车模而拿不到模型。
@@ -746,6 +759,7 @@ struct RideReplayView: View {
                 .accessibilityLabel(overview ? "返回跟车视角" : "查看整段轨迹")
 
                 Button {
+                    nightOverridden = true
                     nightMode.toggle()
                 } label: {
                     Image(systemName: nightMode ? "moon.fill" : "sun.max.fill")

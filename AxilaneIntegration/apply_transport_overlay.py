@@ -10,7 +10,8 @@ from pathlib import Path
 PIN = "aa68e1ea78aa11292f2850ae5365c23989c77eb1"
 CORE = "Sources/NinebotDashCore/"
 BLOBS = {"NinebotStreamer.swift": "4ee1076b55f3d6d2f4d91f4f4dd65437f1f240a6",
-         "ZeehoPXCStreamer.swift": "cea6731962ca46584b22b724c9998c1a3551c601"}
+         "ZeehoPXCStreamer.swift": "cea6731962ca46584b22b724c9998c1a3551c601",
+         "DashboardRenderer.swift": "533a735f5494f6bf7fa5a6fdc349d4c200111103"}
 
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
@@ -24,6 +25,8 @@ def replace_once(text, old, new):
     return text.replace(old, new, 1)
 
 def transform(name, text):
+    if name == "DashboardRenderer.swift":
+        return adapt_dashboard_renderer(text)
     if name == "NinebotStreamer.swift":
         return replace_once(text, "    /// Submits a rendered BGRA pixel buffer using a latest-frame-wins policy.",
             """    /// Axilane local UDP/KCP queue drain. Caller owns a single-use non-ZEEHO streamer
@@ -79,6 +82,26 @@ def transform(name, text):
                 _acceptsVideoFrames = false""")
     return text
 
+def adapt_dashboard_renderer(text):
+    """速度表满刻度也要限制显示数值。
+
+    上游只把 maxScale 用于刻度范围，速度文本仍取原始遥测值，
+    因此设成 25 时数字会继续涨到 40 以上。在渲染唯一入口压到上限，
+    30 个主题一并生效，且不污染原始遥测数据。
+    """
+    text = replace_once(text, "        var effectiveSnapshot = snapshot",
+        """        var effectiveSnapshot = snapshot
+        // Axilane: clamp the displayed speed to the configured full scale.
+        let axilaneSpeedCap = max(25.0, snapshot.maxScaleKmh)
+        if effectiveSnapshot.speedKmh > axilaneSpeedCap {
+            effectiveSnapshot.speedKmh = axilaneSpeedCap
+        }
+        if effectiveSnapshot.maxSpeedKmh > axilaneSpeedCap {
+            effectiveSnapshot.maxSpeedKmh = axilaneSpeedCap
+        }""")
+    return text
+
+
 def apply(path, acknowledged):
     path = Path(path).resolve()
     if not acknowledged:
@@ -96,7 +119,7 @@ def apply(path, acknowledged):
         changes[file] = transform(name, data.decode("utf-8"))
     for file, text in changes.items():
         file.write_bytes(text.encode("utf-8"))
-    print("Applied two reviewed transport overlay files; no model catalog or protocol changes.")
+    print(f"Applied {len(BLOBS)} reviewed overlay files; no model catalog or protocol changes.")
 
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
