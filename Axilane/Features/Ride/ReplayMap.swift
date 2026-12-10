@@ -1140,7 +1140,6 @@ final class ReplayCursorView: MKAnnotationView {
         requestedGLB = file
         web?.removeFromSuperview()
         let view = ReplayMapGLBPool.borrow(file)
-        view.onRenderStateChange = nil
         view.isHidden = false
         insertSubview(view, belowSubview: bubble)
         web = view
@@ -1250,12 +1249,10 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
         guard loadedFile != file else { return }
         guard let data = try? Data(contentsOf: file, options: .mappedIfSafe),
               GLBContainer.isValidHeader(Data(data.prefix(12)), fileSize: data.count) else {
-            setRenderState(.failed)
             return
         }
         loadedFile = file
         lastYaw = .nan
-        setRenderState(.loading)
         // token 化路径：与车辆页同理，避免 WKWebView 共享缓存串台（换车后地图车模不变）
         let token = String(UUID().uuidString.prefix(8)).lowercased()
         schemeHandler.replace(token: token, glb: data, extra: ModelViewerAsset.shared.webResources)
@@ -1280,7 +1277,7 @@ final class ReplayMapGLBView: WKWebView, WKNavigationDelegate {
     }
 
     func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        if (error as NSError).code != NSURLErrorCancelled { setRenderState(.failed) }
+        // 不再维护车模状态：加载失败不阻塞回放，也不显示任何状态提示。
     }
 
     /// 挂后台 WebContent 进程被回收时，地图上的立体车会消失；回来立即重载

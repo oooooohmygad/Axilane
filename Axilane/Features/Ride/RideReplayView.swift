@@ -31,9 +31,6 @@ struct RideReplayView: View {
     @State private var replayGLB: URL?
     /// 只有仍在准备中才禁用播放：加载失败也允许播放，
     /// 否则 3D 模型出问题会把整条回放锁死，用户连 2D 路线都看不到。
-    /// 回放不再等待任何「车模准备」状态：3D 车模随包提供，
-    /// 资源缺失也不阻塞播放。
-    private var canPlay: Bool { true }
 
     init(vehicle: Vehicle, track: RideTrack) {
         self.vehicle = vehicle
@@ -181,7 +178,7 @@ struct RideReplayView: View {
     var body: some View {
         fullMap
         .task(id: playing) {
-            guard playing, canPlay else { return }
+            guard playing else { return }
             if progress >= 1 { progress = 0 }
             var last = Date()
             while playing && !Task.isCancelled {
@@ -738,7 +735,6 @@ struct RideReplayView: View {
 
             Button {
                 prefer3D.toggle()
-                if !canPlay { playing = false }
             } label: {
                 HStack(spacing: 0) {
                     Text("3D")
@@ -906,8 +902,6 @@ struct RideReplayView: View {
                         )
                 }
                 .buttonStyle(PressableStyle(scale: 0.92, brightness: 0))
-                .disabled(!canPlay)
-                .opacity(canPlay ? 1 : 0.45)
 
                 ReplayTimeline(
                     progress: $progress,
