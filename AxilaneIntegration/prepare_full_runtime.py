@@ -197,6 +197,14 @@ def adapt_controller(text):
     # Module-boundary fix: initialize from the very same upstream streamer.
     text = replace_once(text, "    @Published var streamStats = NinebotStreamStats()", "    @Published var streamStats: NinebotStreamStats")
     text = replace_once(text, "    private let streamer = NinebotStreamer()", "    private let streamer: NinebotStreamer\n    private let hostBattery: AxilaneHostBatteryFeed\n    private let hostProjection: AxilaneProjectionHooks\n    private var releaseHostProjection: (() -> Void)?\n    @Published private(set) var hostProjectionDraining = false")
+    # 投屏断线看门狗：车机中途关机时上游不会停止推流，
+    # 重新开机后仪表收到无握手的数据会卡在启动界面，必须在失联时彻底停流并重新握手。
+    text = replace_once(text, "    private var vehicleBootGuard = NinebotVehicleBootGuard()",
+        """    private var vehicleBootGuard = NinebotVehicleBootGuard()
+    // Axilane: stream liveness watchdog state
+    private var axilaneLastFramesSent: UInt64 = 0
+    private var axilaneLastFrameProgressAt: TimeInterval = 0
+    private var axilaneStreamWatchdogArmed = false""")
     text = replace_once(text, "    init() {\n        UIDevice.current.isBatteryMonitoringEnabled = true", """    init(hostBattery: AxilaneHostBatteryFeed, hostProjection: AxilaneProjectionHooks, hostBLE: AxilaneBLEHooks) {
         let streamer = NinebotStreamer()
         self.streamer = streamer
@@ -232,6 +240,42 @@ def adapt_controller(text):
     text = replace_once(text, "    private let bleTransport = CoreBluetoothTransport()", "    private let bleTransport: CoreBluetoothTransport\n    private var hostRuntimeClosed = false")
     text = replace_once(text, "        self.hostProjection = hostProjection\n        UIDevice", "        self.hostProjection = hostProjection\n        self.bleTransport = CoreBluetoothTransport(hostBLE: hostBLE)\n        UIDevice")
     text = replace_once(text, "    func evaluateDashboardWiFiAutoTrigger(reason: String) {", "    func evaluateDashboardWiFiAutoTrigger(reason: String) {\n        guard !hostRuntimeClosed else { return }")
+    text = replace_once(text, "    func evaluateDashboardWiFiAutoTrigger(reason: String) {\n        guard !hostRuntimeClosed else { return }", """    /// Axilane：投屏期间若很长一段时间没有任何新帧，判定车机已关机/链路失效。
+    /// 上游没有这个检测，会持续向失效对端推流；仪表重启后收到无握手数据即卡在启动界面。
+    /// 因此这里主动停流、清掉自动投屏触发记忆，并重新武装启动稳定窗口后再握手。
+    func axilaneCheckStreamLiveness(now: TimeInterval) {
+        guard isStreamingToNinebot else {
+            axilaneStreamWatchdogArmed = false
+            return
+        }
+        let frames = streamer.stats.framesSent
+        if frames != axilaneLastFramesSent {
+            axilaneLastFramesSent = frames
+            axilaneLastFrameProgressAt = now
+            axilaneStreamWatchdogArmed = true
+            return
+        }
+        guard axilaneStreamWatchdogArmed else {
+            axilaneLastFrameProgressAt = now
+            axilaneStreamWatchdogArmed = true
+            return
+        }
+        // 正常投屏是 30fps，12 秒零新帧只可能是对端已断开
+        guard now - axilaneLastFrameProgressAt >= 12 else { return }
+        axilaneLastFrameProgressAt = now
+        axilaneStreamWatchdogArmed = false
+        appendLog("投屏失联：车机可能已关机，停止推流并等待重新握手", category: "NINENBOT")
+        stopNinebotStreaming(recordManualStop: false)
+        autoTriggeredForWiFiKey = nil
+        pendingAutoCastWiFiKey = nil
+        lastBlockedAutoTriggerLogKey = nil
+        lastIdle5013Reachable = nil
+        vehicleBootGuard.armBootSettle(now: now)
+        evaluateDashboardWiFiAutoTrigger(reason: "投屏失联后重新握手")
+    }
+
+    func evaluateDashboardWiFiAutoTrigger(reason: String) {
+        guard !hostRuntimeClosed else { return }""")
     text = replace_once(text, "    private func syncBackgroundPowerState() {", "    private func syncBackgroundPowerState() {\n        guard !hostRuntimeClosed else { return }")
     text = replace_once(text, "    func startNinebotStreaming(isAutoInitiated: Bool = false) {\n        refreshLocalIP()", """    func shutdownHostRuntime() {
         guard !hostRuntimeClosed else { return }
@@ -293,6 +337,12 @@ def adapt_controller(text):
             streamer.stop()
         }
         keepAlive.stop()""")
+    # 在 2 秒 Wi-Fi 巡检里顺带检查投屏是否已失联
+    text = replace_once(text, """                    self.lastPeriodicWiFiCheckUptime = ProcessInfo.processInfo.systemUptime
+                    self.evaluateDashboardWiFiAutoTrigger(reason: "Wi-Fi 状态巡检")""",
+        """                    self.lastPeriodicWiFiCheckUptime = ProcessInfo.processInfo.systemUptime
+                    self.axilaneCheckStreamLiveness(now: ProcessInfo.processInfo.systemUptime)
+                    self.evaluateDashboardWiFiAutoTrigger(reason: "Wi-Fi 状态巡检")""")
     a = text.index("    func checkForUpdates(manual: Bool = false) {")
     b = text.index("    func toggleNinebotStreaming()", a)
     return text[:a] + """    func checkForUpdates(manual: Bool = false) {

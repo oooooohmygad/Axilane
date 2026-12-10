@@ -99,11 +99,14 @@ struct RootView: View {
                 Task { await messages.refresh() }
             }
         }
-        // 蓝牙恢复可用后补一次回连（启动时可能还在 poweredOff/未知）
-        .onChange(of: ble.powerState) { _, state in
-            if state == .poweredOn { ble.autoConnectSavedDevice() }
+        // 蓝牙恢复可用后回连。用 task(id:) 而不是 onChange：
+        // 应用启动时 powerState 可能在我们订阅前就已经是 poweredOn，
+        // onChange 不会触发，设备就永远不自动回连。
+        .task(id: ble.powerState) {
+            guard ble.powerState == .poweredOn else { return }
+            ble.autoConnectSavedDevice()
         }
-        // 登录后开机即回连：与设备页入口互补，避免必须先打开设备页才连上设备
+        // 登录后立即尝试一次；若此刻蓝牙未就绪，上面的 task 会在就绪后补上。
         .task(id: model.isLoggedIn) {
             guard model.isLoggedIn else { return }
             ble.autoConnectSavedDevice()
