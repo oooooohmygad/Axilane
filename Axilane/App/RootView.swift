@@ -111,6 +111,10 @@ struct RootView: View {
             guard model.isLoggedIn else { return }
             ble.autoConnectSavedDevice()
         }
+        // 续航自学习按车辆分档：VIN 变化时切换到该车的学习档案
+        .task(id: model.selectedVehicle?.vinNo) {
+            RangeLearningService.shared.bind(vin: model.selectedVehicle?.vinNo ?? "")
+        }
         .animation(nil, value: scenePhase)
     }
 }

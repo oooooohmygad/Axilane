@@ -276,7 +276,8 @@ struct BMSDraggableOverlay: View {
             compactChrome: compactChrome,
             backgroundOpacity: backgroundOpacity,
             batterySample: batterySample,
-            controllerSample: controllerSample
+            controllerSample: controllerSample,
+            rangeKm: RangeLearningService.shared.remainingRangeKm
         )
         .frame(width: cardWidth)
         .scaleEffect(dragging ? 1.04 : 1)

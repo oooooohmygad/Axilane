@@ -55,6 +55,20 @@ final class NativeBenchProjectionController: ObservableObject {
         }
     }
 
+    /// 把当前电量、GPS 里程与车速送入续航学习服务。
+    private func feedRangeLearning() {
+        let wall = Date()
+        let battery = DashboardTelemetryAdapter.battery(now: wall)
+        let trip = DashboardTripStore.shared.statistics
+        let speed = gps.reading?.speed(at: wall) ?? 0
+        RangeLearningService.shared.ingest(
+            socPercent: battery?.soc,
+            distanceKm: trip.distanceKm,
+            speedKmh: speed,
+            now: wall.timeIntervalSince1970
+        )
+    }
+
     private func begin(config: NativeProjectionConfiguration, theme: DashboardTheme,
                        maxScale: Double, powerSaving: Bool, mode: NativeProjectionDataMode) {
         guard transport.startBench(configuration: config, theme: theme,
@@ -84,6 +98,9 @@ final class NativeBenchProjectionController: ObservableObject {
             while !Task.isCancelled {
                 guard let self, self.runID == id, self.phase == .running else { return }
                 let now = ProcessInfo.processInfo.systemUptime
+                // 续航自学习：每帧把电量/里程/车速喂给学习服务。
+                // 服务内部只在「车辆运行」时累计，且每掉 1% 电量结算一个样本。
+                self.feedRangeLearning()
                 if now - lastStatus >= 0.5 {
                     let current = self.transport.stats
                     self.stats = current
