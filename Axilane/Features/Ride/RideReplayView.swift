@@ -939,7 +939,9 @@ struct RideReplayView: View {
                     start: startClockText,
                     end: endClockText,
                     speed: speeds.count > 1 ? currentSpeed : nil,
-                    onDark: mapIsDark
+                    // 面板是半透明玻璃材质，自身的明暗跟系统主题走，
+                    // 不能用底图明暗判断，否则深色底图配浅色面板时车速数字会发暗看不清。
+                    onDark: mapOnDark
                 )
 
                 Button {
@@ -1180,8 +1182,7 @@ private struct ReplayTimeline: View {
                 if let speed {
                     Text(String(format: "%.0f km/h", speed))
                         .font(.system(size: 12, weight: .semibold))
-                        // 深色面板上原用的 0x7DD3FC 偏暗、与背景接近，改用更亮的青蓝
-                        .foregroundStyle(onDark ? Color(hex: 0x38BDF8) : Theme.brand)
+                        .foregroundStyle(onDark ? Color(hex: 0x38BDF8) : AppleProColors.action)
                         .monospacedDigit()
                 }
             }
