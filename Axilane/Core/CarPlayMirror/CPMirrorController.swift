@@ -93,13 +93,23 @@ final class CPMirrorController: ObservableObject {
     @Published private(set) var zeehoSpecText = "极核 6.2 寸 1024×480 · H.264"
     /// 用户选择的仪表车型档案 ID（"auto" = 自动适配）；「我的/投屏页」可改，持久化。
     /// 仪表与 CarPlay 共用同一份选择：镜像侧只读它，不再单独存偏好。
-    @Published private(set) var zeehoModelID: String = InstrumentTargetStore.shared.targetID
+    @Published private(set) var zeehoModelID: String = InstrumentTargetStore.automaticID
     /// CarPlay 主屏「车辆按钮」被点按（requestUI）：每次点按生成新 UUID，
     /// 页面层 onChange(of:) 响应后打开车辆信息页。
     @Published private(set) var carUIRequestID: UUID?
 
     /// 极核仪表车型选项（与 ZeehoMirrorLink.DisplayProfile 对齐）
-    /// 菜单项：自动适配 + 注册表全部目标，仪表与 CarPlay 共用。
+    /// 从共享选择源刷新本地镜像值。
+    /// 属性默认值发生在非隔离上下文，不能直接读 MainActor 隔离的 store，
+    /// 因此在主线程的入口处同步一次即可。
+    func syncInstrumentTargetFromStore() {
+        let current = InstrumentTargetStore.shared.targetID
+        guard current != zeehoModelID else { return }
+        zeehoModelID = current
+        zeehoLink?.preferredProfile = Self.profile(for: current)
+    }
+
+
     static var zeehoModels: [(id: String, name: String)] {
         InstrumentTargetStore.menuItems.map { ($0.id, $0.title) }
     }
