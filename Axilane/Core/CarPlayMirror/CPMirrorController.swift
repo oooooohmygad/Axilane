@@ -93,7 +93,7 @@ final class CPMirrorController: ObservableObject {
     @Published private(set) var zeehoSpecText = "极核 6.2 寸 1024×480 · H.264"
     /// 用户选择的仪表车型档案 ID（"auto" = 自动适配）；「我的/投屏页」可改，持久化。
     /// 仪表与 CarPlay 共用同一份选择：镜像侧只读它，不再单独存偏好。
-    @Published private(set) var zeehoModelID: String = InstrumentTargetStore.automaticID
+    @Published private(set) var zeehoModelID: String = InstrumentTargetStore.shared.targetID
     /// CarPlay 主屏「车辆按钮」被点按（requestUI）：每次点按生成新 UUID，
     /// 页面层 onChange(of:) 响应后打开车辆信息页。
     @Published private(set) var carUIRequestID: UUID?

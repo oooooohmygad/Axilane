@@ -6,7 +6,6 @@ import Combine
 /// 需求：两边必须是同一个选择——在仪表里选了极核 6.2 寸，
 /// CarPlay 侧也要同步成同一项；「自动适配」也要在两边同样生效。
 /// 因此不做两套偏好，只保留这一个持久化来源。
-@MainActor
 final class InstrumentTargetStore: ObservableObject {
     static let shared = InstrumentTargetStore()
 
