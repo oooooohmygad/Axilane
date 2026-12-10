@@ -16,6 +16,8 @@ struct ReplayMap: UIViewRepresentable {
     let progress: Double
     let follow: Bool
     var playing = false
+    /// 已知的进度推进速度（progress/秒）。播放时用标称值而非样本估计，避免抖动。
+    var progressPerSecond: Double = 0
     /// 回放时切 3D 地形 + 追车相机
     var cinematic: Bool = false
     /// 3D 回放用夜景底图（低亮街区，参考图风格）；2D 不受影响
@@ -51,6 +53,7 @@ struct ReplayMap: UIViewRepresentable {
         context.coordinator.modelScene = modelScene
         context.coordinator.glbFile = glbFile
         context.coordinator.use3D = use3D
+        context.coordinator.progressPerSecond = progressPerSecond
         context.coordinator.night = night
         context.coordinator.configure(map: map, points: points, speeds: speeds, breaks: breaks)
         return map
@@ -63,6 +66,7 @@ struct ReplayMap: UIViewRepresentable {
         context.coordinator.modelScene = modelScene
         context.coordinator.glbFile = glbFile
         context.coordinator.use3D = use3D
+        context.coordinator.progressPerSecond = progressPerSecond
         context.coordinator.night = night
         context.coordinator.update(map: map, progress: progress, follow: follow, playing: playing, cinematic: cinematic)
     }
@@ -104,6 +108,8 @@ struct ReplayMap: UIViewRepresentable {
         var modelScene: SCNScene?
         var glbFile: URL?
         var use3D = false
+        /// 已知的进度推进速度（progress/秒），由 ReplayMap 下发
+        var progressPerSecond: Double = 0
         /// 3D 夜景底图开关，由 `ReplayMap.night` 同步
         var night = false
         private var modelPoints: [Coordinate] = []
@@ -330,6 +336,7 @@ struct ReplayMap: UIViewRepresentable {
             }
 
             let now = CACurrentMediaTime()
+            prediction.setNominalVelocity(playing && follow ? self.progressPerSecond : 0)
             prediction.record(from: self.progress, to: progress, at: now, playing: playing && follow)
             self.progress = progress
 

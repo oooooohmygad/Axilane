@@ -4,6 +4,13 @@ import Foundation
 struct ReplayProgressPrediction {
     private var velocity: Double = 0
     private var sampledAt: TimeInterval?
+    /// 已知的标称进度速度（progress/秒）。回放速率是确定的，
+    /// 用标称值可以避免逐帧差分噪声被放大成车模抖动。
+    private var nominalVelocity: Double = 0
+
+    mutating func setNominalVelocity(_ value: Double) {
+        nominalVelocity = max(0, value)
+    }
 
     mutating func record(from previous: Double, to current: Double, at time: TimeInterval, playing: Bool) {
         guard playing else {
@@ -15,7 +22,9 @@ struct ReplayProgressPrediction {
             let interval = time - sampledAt
             let delta = current - previous
             if interval > 0.002, interval < 0.25, delta >= 0, delta < 0.08 {
-                velocity += (delta / interval - velocity) * 0.4
+                // 有标称速度时直接采用，不再从样本差分估计
+                let target = nominalVelocity > 0 ? nominalVelocity : delta / interval
+                velocity += (target - velocity) * 0.4
             } else {
                 velocity = 0
             }

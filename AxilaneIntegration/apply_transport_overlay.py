@@ -7,11 +7,11 @@ import hashlib
 import subprocess
 from pathlib import Path
 
-PIN = "aa68e1ea78aa11292f2850ae5365c23989c77eb1"
+PIN = "1387babacab52655fd154430186ae32234e2338f"
 CORE = "Sources/NinebotDashCore/"
 BLOBS = {"NinebotStreamer.swift": "4ee1076b55f3d6d2f4d91f4f4dd65437f1f240a6",
          "ZeehoPXCStreamer.swift": "cea6731962ca46584b22b724c9998c1a3551c601",
-         "DashboardRenderer.swift": "533a735f5494f6bf7fa5a6fdc349d4c200111103"}
+         "DashboardRenderer.swift": "8148ab25c2f2d6b7fbd244a1a686da36486761e0"}
 
 def git(path, *args):
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
@@ -86,11 +86,14 @@ def adapt_dashboard_renderer(text):
     """速度表满刻度也要限制显示数值。
 
     上游只把 maxScale 用于刻度范围，速度文本仍取原始遥测值，
-    因此设成 25 时数字会继续涨到 40 以上。在渲染唯一入口压到上限，
+    因此设成 25 时数字会继续涨到 40 以上。在渲染入口压到上限，
     30 个主题一并生效，且不污染原始遥测数据。
+
+    上游现有两条渲染路径（位图与 CGImage），两处都需要处理。
     """
-    text = replace_once(text, "        var effectiveSnapshot = snapshot",
-        """        var effectiveSnapshot = snapshot
+    before = """        var effectiveSnapshot = snapshot
+        if let wp = boundWallpaper {"""
+    after = """        var effectiveSnapshot = snapshot
         // Axilane: clamp the displayed speed to the configured full scale.
         let axilaneSpeedCap = max(25.0, snapshot.maxScaleKmh)
         if effectiveSnapshot.speedKmh > axilaneSpeedCap {
@@ -98,8 +101,12 @@ def adapt_dashboard_renderer(text):
         }
         if effectiveSnapshot.maxSpeedKmh > axilaneSpeedCap {
             effectiveSnapshot.maxSpeedKmh = axilaneSpeedCap
-        }""")
-    return text
+        }
+        if let wp = boundWallpaper {"""
+    count = text.count(before)
+    if count != 2:
+        raise ValueError(f"DashboardRenderer wallpaper paths changed: {count}")
+    return text.replace(before, after)
 
 
 def apply(path, acknowledged):

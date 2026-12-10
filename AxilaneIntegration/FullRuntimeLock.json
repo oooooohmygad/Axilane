@@ -1,22 +1,23 @@
 {
   "schema": 1,
   "upstream": "zyfzsi/NinebotDash",
-  "commit": "aa68e1ea78aa11292f2850ae5365c23989c77eb1",
+  "commit": "1387babacab52655fd154430186ae32234e2338f",
   "files": {
     "AudioSessionCoordinator.swift": "cf7c56c6cda8eb281b96bdab6aa55256e1c999bf",
-    "BLESettingsView.swift": "e302fa08c002a2f943828a61f111a76ef4d8b02c",
+    "BLESettingsView.swift": "1c395c2000950982be24a3ce7598312d9d4dbd66",
     "BackgroundKeepAlive.swift": "ffc10fe529b1b5ae8a052bc3a28c03d192a166eb",
     "BatterySettingsView.swift": "c4c79bbf1f78bd3df47fccad93eeff943820aade",
-    "ContentView.swift": "61802e606d7258372345ad38b082e68dc690cf12",
+    "ContentView.swift": "6db2ba1181287dfb38031495cb33b010c5d7d5c2",
     "CoreBluetoothTransport.swift": "27022e0e20636b05fd5851549bdba5cf9c5ea29d",
-    "CustomWallpaperEditorView.swift": "c42d6fc7977ac79a769f36be4e5948f717bf5454",
-    "DashboardController.swift": "9a39316e75c30df4d558e20bb9c2ac6e7bd6a28c",
+    "CustomWallpaperEditorView.swift": "76548220ecd7784d19649be6aea2a041e9d00a15",
+    "DashboardController.swift": "efe7eb43fbf16d4372ac37614898d1dd86660c41",
     "ExternalControllerSettingsView.swift": "7e2540fa80ad86a890efcca5ba9f5fc29fb28e46",
+    "HotThemeMarketView.swift": "c7d3f2c32edf28aa3784ba924c68f2b512b7b712",
     "KeychainCredentialStore.swift": "77b35c9724bbb67d52e389557fc8cf4cebb77b8e",
     "LocationMotionProvider.swift": "0c1d4d7fa4e8fc451d9ca0983296ab0ffd0f0a65",
     "NavigationSheetView.swift": "7c93fa3acb3826486e8ec8a15dfbfa3c7122f824",
-    "PhoneFullScreenDashboardView.swift": "a8d8614b2bf267e07531b5e1b4d60c0309d5b3b6",
-    "ThemeGalleryView.swift": "b091fab500b4598d6602b9e2edd39ca71c23e5f2",
+    "PhoneFullScreenDashboardView.swift": "9d0e91e86b125f2087de1649cbf3e48d3e64a6ee",
+    "ThemeGalleryView.swift": "f0765a6e970eac8919b0931e9714833ad58edaa3",
     "UpdateNotificationManager.swift": "6a5152e7be08487cbabdc9e573524440f7840a13",
     "VoiceNavigationManager.swift": "4e3cc3d9ce969a48c5ff7cb48c5832ee4ad358b0",
     "WhatsNewOverlayView.swift": "1287b9eee6810beb85d61f3526215100877be875"
@@ -30,7 +31,7 @@
   "mode": "mounted in generated AXILANE_FULL_RUNTIME evaluation build only; latest full iOS compile/runtime validation blocked",
   "core_resources": {
     "path": "Sources/NinebotDashCore/Resources",
-    "tree": "0b173f063ad89148b7760ad05b97a8aee22391b6",
+    "tree": "042b9d71a287fcc43852319acbca54cbb8bdc9fe",
     "package_blob": "e7ee22cfac4ce023fcbf8751eaaaeafca410c070",
     "bundle": "NinebotDash_NinebotDashCore.bundle",
     "files": {
@@ -136,7 +137,15 @@
       "Hajimiao/hm3_head_half.png": "0107764319319f8c44fa979a83aaf9fa6a24a630",
       "Hajimiao/hm3_head_open.png": "4c0a4d577999d4dd90601be03810ce3ce5af2bec",
       "Hajimiao/hm3_head_serene.png": "85409bf3d488b13b9731d0ea960f66bd7f6f4eb9",
-      "Hajimiao/logo_gemini.png": "d4fe590a57ff9f6e1da103d9f9ded9c40db9b83d"
+      "Hajimiao/logo_gemini.png": "d4fe590a57ff9f6e1da103d9f9ded9c40db9b83d",
+      "SixStars/sixstars_coast_extension.png": "edd1f23a97c2016a1215c3ad754fb9829217286e",
+      "SixStars/sixstars_coast_feather.png": "ca5e19ecb07477c58f0f7318e684d0a39ca77764",
+      "SixStars/sixstars_coast_left.png": "bc698e6d3d7defab9d231f124d5eb603614fedf0",
+      "SixStars/sixstars_coast_right.png": "6990f94597c2583970e669ec82a8c4291c9d26d8",
+      "SixStars/sixstars_midnight_extension.png": "9f7dd840ac4e6ebbeeac6e8fa3281d24f248cdf9",
+      "SixStars/sixstars_midnight_feather.png": "7723e998083f41316cc6ac29611ef416932f67bc",
+      "SixStars/sixstars_midnight_left.png": "44e91bfd8e70a8b9b240e1a72c930af95bc1f720",
+      "SixStars/sixstars_midnight_right.png": "1cbf10f4c044b1b92ef668cd9deaa8c0a7725699"
     }
   }
 }
