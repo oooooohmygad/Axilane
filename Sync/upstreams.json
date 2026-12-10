@@ -30,7 +30,7 @@
     "ninebot": {
       "source_repo": "zyfzsi/NinebotDash",
       "source_branch": "main",
-      "source_baseline": "aa68e1ea78aa11292f2850ae5365c23989c77eb1",
+      "source_baseline": "1387babacab52655fd154430186ae32234e2338f",
       "release_repo": "zyfzsi/NinebotDash",
       "release_baseline_id": 471015289,
       "sync_enabled": true
@@ -325,17 +325,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.29",
-      "build": 399,
-      "tag": "v1.0.29",
-      "name": "Axilane v1.0.29",
-      "ipa": "Axilane-1.0.29.ipa",
-      "state": "Replay 3D preparation state removed entirely; v1.0.28 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 399\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.30",
+      "build": 400,
+      "tag": "v1.0.30",
+      "name": "Axilane v1.0.30",
+      "ipa": "Axilane-1.0.30.ipa",
+      "state": "Upstream runtime synced to 1387baba and replay motion smoothed; v1.0.29 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 400\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "骑行记录移除全部 3D 车模准备逻辑：不再显示「正在准备 3D 车模」，也不再出现加载失败提示。",
-        "删除准备状态枚举、状态机、就绪轮询、超时判定与播放门槛判断，回放直接可用。",
-        "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
+        "上游运行时同步到 1387baba：新增热门主题市场页与六星主题素材，刷新 6 个运行时文件与渲染器。",
+        "修复骑行记录 3D 车模行进卡顿：进度改用单调时钟按绝对时间推进并提高写入频率，运动更连续。",
+        "修复进度预测抖动：直接使用已知回放速率，不再从噪声样本估算速度。",
+        "App 功能、MFi 打包规则保持不变。真机视觉验收仍待验证。"
       ]
     }
   },
