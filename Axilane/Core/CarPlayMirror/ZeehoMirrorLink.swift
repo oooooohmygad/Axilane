@@ -28,6 +28,10 @@ final class ZeehoMirrorLink {
         static let zeehoAE6 = DisplayProfile(width: 1024, height: 484, name: "极核 AE6", gateway: "192.168.0.1")
         static let zeehoAE3 = DisplayProfile(width: 1600, height: 770, name: "极核 AE3 5 寸", gateway: "192.168.49.1")
         static let zeehoSEPlus = DisplayProfile(width: 1600, height: 770, name: "极核 SE+ 5/5.5 寸", gateway: "192.168.49.1")
+        /// 台铃 4.3 寸（TL-DASH-V2）：与极核同属 PXC 会话，但面板为 480×272。
+        static let tailing43 = DisplayProfile(width: 480, height: 272, name: "台铃 4.3 寸", gateway: "192.168.4.1")
+        /// 台铃 7 寸：1024×600，走反向 TCP 通道（后续接入）。
+        static let tailing7 = DisplayProfile(width: 1024, height: 600, name: "台铃 7 寸", gateway: "192.168.4.1")
 
         var outputSize: (width: Int, height: Int) {
             if width == 1024 && height == 488 { return (1024, 480) }
@@ -35,9 +39,9 @@ final class ZeehoMirrorLink {
         }
     }
 
-    static let knownProfiles: [DisplayProfile] = [.zeeho62, .zeeho62New, .zeehoAE6, .zeehoAE3, .zeehoSEPlus]
+    static let knownProfiles: [DisplayProfile] = [.zeeho62, .zeeho62New, .zeehoAE6, .zeehoAE3, .zeehoSEPlus, .tailing43, .tailing7]
     /// 各车型出厂网关。当前地址落在这张表里时，换车型可以安全改 IP。
-    static let knownGateways: Set<String> = ["192.168.0.1", "192.168.49.1"]
+    static let knownGateways: Set<String> = ["192.168.0.1", "192.168.49.1", "192.168.4.1"]
 
     var preferredProfile: DisplayProfile?
 
