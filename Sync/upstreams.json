@@ -325,16 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.23",
-      "build": 393,
-      "tag": "v1.0.23",
-      "name": "Axilane v1.0.23",
-      "ipa": "Axilane-1.0.23.ipa",
-      "state": "Replay track duplication and light-mode contrast fixed; v1.0.22 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 393\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.24",
+      "build": 394,
+      "tag": "v1.0.24",
+      "name": "Axilane v1.0.24",
+      "ipa": "Axilane-1.0.24.ipa",
+      "state": "Replay route uses the upstream single overlay and dark-mode contrast fixed; v1.0.23 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 394\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "修复骑行回放轨迹被绘制两次、看起来像多条并行线路的问题。",
-        "修复浅色模式下回放界面文字看不清：起终点地名与底部面板改为跟随底图明暗取色。",
+        "骑行回放路线完全改用上游单覆盖层方案，移除叠加的自绘投影层，轨迹不再出现多条并行线。",
+        "修复深色模式下回放界面车速文字偏暗看不清：车速数值与时间轴改用更亮的青蓝色。",
+        "底部面板正文、次要文字与弱化文字改为跟随底图明暗取色，不再与面板背景冲突。",
         "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
