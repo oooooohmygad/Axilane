@@ -325,17 +325,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.25",
-      "build": 395,
-      "tag": "v1.0.25",
-      "name": "Axilane v1.0.25",
-      "ipa": "Axilane-1.0.25.ipa",
-      "state": "Replay band seams and panel contrast fixed, README rewritten as a product page; v1.0.24 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 395\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.26",
+      "build": 396,
+      "tag": "v1.0.26",
+      "name": "Axilane v1.0.26",
+      "ipa": "Axilane-1.0.26.ipa",
+      "state": "Replay readiness polling, theme sync, controller auto-connect and speed cap; v1.0.25 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 396\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "修复骑行回放轨迹在速度色带接缝处露出缺口、看起来像两条并行线的问题（改圆头连接并加粗线宽）。",
-        "修复底部时间轴车速文字发暗：颜色改为跟随面板材质而非底图明暗。",
-        "README 重写为产品介绍页，面向使用者而非开发者。",
+        "修复骑行记录 3D 车模已显示却提示加载失败：增加页面标记轮询，渲染完成即可正确切换为就绪。",
+        "骑行记录深浅色跟随「我的 → 外观」设置，不再固定夜景，仍可手动切换。",
+        "控制器与保护板一致：点击卡片直接扫描并自动连接记忆中的控制器，无需进入设置页。",
+        "速度表满刻度同时限制显示数值：设置 25 时超过 25 也只显示 25。",
         "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
