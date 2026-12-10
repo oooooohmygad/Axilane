@@ -20,6 +20,8 @@ struct RangeLearner {
         var rideSamples: Int = 0
         /// 累计学习里程（km），用于判断置信度
         var learnedKm: Double = 0
+        /// 每 1% 电量可行驶公里数（用户模型：行驶 1% 就学习 1% 的公里数）
+        var kmPerPercent: Double = 0
         var updatedAt: TimeInterval = 0
 
         var hasUsableModel: Bool {
@@ -95,6 +97,35 @@ struct RangeLearner {
         profile.learnedKm += distanceKm
         profile.updatedAt = Date().timeIntervalSince1970
         save()
+    }
+
+    /// 按「消耗的电量百分比」学习：行驶了多少公里、掉了多少电量。
+    ///
+    /// 这是最小可用的自学习粒度——车辆运行中每掉 1% 电量即可贡献一个样本，
+    /// 不需要等整段行程结束。满电总续航 = 每 1% 公里数 × 100。
+    mutating func observeSOCSegment(distanceKm: Double, socUsedPercent: Double) {
+        guard distanceKm >= 0.05, socUsedPercent >= 0.5, socUsedPercent <= 40 else { return }
+        let perPercent = distanceKm / socUsedPercent
+        guard perPercent > 0.05, perPercent < 20 else { return }
+        if profile.kmPerPercent <= 0 {
+            profile.kmPerPercent = perPercent
+        } else {
+            profile.kmPerPercent += (perPercent - profile.kmPerPercent) * Self.rateSmoothing
+        }
+        profile.updatedAt = Date().timeIntervalSince1970
+        save()
+    }
+
+    /// 由「每 1% 公里数」推算的满电总续航；样本不足返回 nil。
+    var socBasedTotalRangeKm: Double? {
+        guard profile.kmPerPercent > 0 else { return nil }
+        return profile.kmPerPercent * 100
+    }
+
+    /// 由当前电量推算的剩余续航。
+    func socBasedRemainingRangeKm(socPercent: Double) -> Double? {
+        guard profile.kmPerPercent > 0, socPercent > 0 else { return nil }
+        return profile.kmPerPercent * min(socPercent, 100)
     }
 
     // MARK: - 预测
