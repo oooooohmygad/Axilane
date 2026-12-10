@@ -325,16 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.27",
-      "build": 397,
-      "tag": "v1.0.27",
-      "name": "Axilane v1.0.27",
-      "ipa": "Axilane-1.0.27.ipa",
-      "state": "Bundled replay model is ready immediately; v1.0.26 remains published until the new Main build passes publication gates",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 397\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.28",
+      "build": 398,
+      "tag": "v1.0.28",
+      "name": "Axilane v1.0.28",
+      "ipa": "Axilane-1.0.28.ipa",
+      "state": "Replay ready overwrite fixed, BLE reconnect trigger fixed, casting liveness watchdog added; v1.0.27 remains published until the new Main build passes publication gates",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 398\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "修复骑行记录 3D 长期停在「正在准备 3D 车模」：随包车模文件解析成功即视为可用，不再等待 WebGL 首帧上报。",
-        "移除会把首帧稍慢误判为失败的 8 秒看门狗。",
+        "修复骑行记录 3D 一直停在「正在准备 3D 车模」：已就绪状态不再被光标回调降级覆盖。",
+        "修复设备开机不自动回连：回连触发改为首次进入即执行，不再依赖蓝牙状态变化回调。",
+        "新增投屏断线看门狗：车机中途关机导致失联时自动停流并重新握手，避免车机重启后卡在启动界面。",
         "App 功能、MFi 打包规则及上游版本保持不变。真机视觉验收仍待验证。"
       ]
     }
