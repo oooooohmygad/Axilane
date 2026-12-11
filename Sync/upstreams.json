@@ -325,16 +325,18 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.38",
-      "build": 408,
-      "tag": "v1.0.38",
-      "name": "Axilane v1.0.38",
-      "ipa": "Axilane-1.0.38.ipa",
-      "state": "Instrument size and CarPlay target menus are now scrollable lists instead of snapping Menus",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 408\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.39",
+      "build": 409,
+      "tag": "v1.0.39",
+      "name": "Axilane v1.0.39",
+      "ipa": "Axilane-1.0.39.ipa",
+      "state": "Range learning now uses five speed buckets with soft boundaries",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 409\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "修复仪表尺寸与 CarPlay 车型下拉「一滑就回弹」：Menu 改为独立可滚动的全屏列表，可自由浏览全部条目。",
-        "修复位置：@State 与 sheet 加在真正拥有菜单的 SettingsSheet 结构体内，而非 ContentView。",
+        "续航自学习改为按速度分桶：0-15 / 15-25 / 25-35 / 35-45 / 45+ km/h 各桶独立学习。",
+        "桶边界软切（线性插值），避免 24.9 与 25.1 km/h 数字突变。",
+        "每桶累计 3 km 才独立预测，不足回退全局值或样本最充足的桶。",
+        "预测按当前速度选桶并与相邻桶插值，贴合个人骑行习惯。",
         "App 功能与 MFi 打包规则保持不变。真机验收仍待验证。"
       ]
     }
