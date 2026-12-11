@@ -151,6 +151,39 @@ struct AxilaneNativeDiagnosticLogs: View {
     colors = native_phone_colors(ROOT)
     for before, after in colors.items():
         text = replace_once(text, before, after)
+    # 仪表尺寸菜单：运行时库 NinebotDashboardModel 是 enum，只有 5 个 case，
+    # 无法从外部扩展。宿主 InstrumentDisplayCatalog 已收录自动适配、台铃与摩托车，
+    # 因此把菜单数据源换成该目录，选择结果经 AxilaneInstrumentSelection 写回，
+    # 渲染与投屏链路仍使用条目对应的真实面板型号。
+    text = replace_once(text, """                        ForEach(NinebotDashboardModel.groupedByBrand) { group in
+                            Section(group.brand.displayName) {
+                                ForEach(group.models) { model in
+                                    Button {
+                                        controller.dashboardModel = model
+                                    } label: {
+                                        Text(model.compactTitle)
+                                        Text(model.pickerSubtitle)
+                                        if model == controller.dashboardModel {
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
+                            }
+                        }""", """                        ForEach(InstrumentDisplayCatalog.grouped, id: \\.group) { group in
+                            Section(group.group) {
+                                ForEach(group.entries) { entry in
+                                    Button {
+                                        AxilaneInstrumentSelection.apply(entry, controller: controller)
+                                    } label: {
+                                        Text(entry.title)
+                                        Text(entry.detailText)
+                                        if AxilaneInstrumentSelection.isSelected(entry, controller: controller) {
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
+                            }
+                        }""")
     return text
 
 def adapt_external_controller_view(text):

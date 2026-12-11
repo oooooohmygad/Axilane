@@ -52,3 +52,30 @@ public enum OrientationController {
     }
 }
 #endif
+
+#if canImport(NinebotDashCore)
+import NinebotDashCore
+
+/// 运行时设置页「仪表尺寸」菜单与宿主统一目录之间的桥接。
+///
+/// 运行时库的 `NinebotDashboardModel` 是 enum，只有 5 个 case，无法从外部扩展；
+/// 而菜单需要展示自动适配、台铃与摩托车等扩展目标。这里把「选择」拆成两层：
+/// - 选择结果写入 `InstrumentTargetStore`（与 CarPlay 共用同一份）
+/// - 渲染与投屏仍使用该条目对应的真实面板型号 `baseModelRawValue`
+@MainActor
+public enum AxilaneInstrumentSelection {
+    public static func apply(_ entry: InstrumentDisplayCatalog.Entry,
+                             controller: DashboardController) {
+        InstrumentTargetStore.shared.select(entry.id)
+        guard !entry.isAuto,
+              let model = NinebotDashboardModel(rawValue: entry.baseModelRawValue)
+        else { return }
+        controller.dashboardModel = model
+    }
+
+    public static func isSelected(_ entry: InstrumentDisplayCatalog.Entry,
+                                  controller: DashboardController) -> Bool {
+        InstrumentTargetStore.shared.targetID == entry.id
+    }
+}
+#endif
