@@ -66,32 +66,32 @@ import NinebotDashCore
 /// 选择结果同时写入 UserDefaults 的共享键（与 CarPlay 侧同一份），
 /// 并把渲染面板切到该目标对应的真实型号。
 @MainActor
-public enum AxilaneInstrumentMenu {
+enum AxilaneInstrumentMenu {
     /// 共享选择键（与宿主 CarPlay 侧一致）
-    public static let sharedKey = "axilane.instrument.target"
+    static let sharedKey = "axilane.instrument.target"
 
-    public struct Item: Identifiable, Hashable {
-        public let id: String
-        public let title: String
-        public let subtitle: String
+    struct Item: Identifiable, Hashable {
+        let id: String
+        let title: String
+        let subtitle: String
         /// 对应的真实面板型号 rawValue；空字符串表示「自动适配」
-        public let baseModelRawValue: String
+        let baseModelRawValue: String
 
-        public var isAuto: Bool { baseModelRawValue.isEmpty }
+        var isAuto: Bool { baseModelRawValue.isEmpty }
     }
 
-    public struct Group: Identifiable {
-        public let id: String
-        public let title: String
-        public let items: [Item]
+    struct Group: Identifiable {
+        let id: String
+        let title: String
+        let items: [Item]
     }
 
     /// 当前选择（读取共享键）
-    public static var selectedID: String {
+    static var selectedID: String {
         UserDefaults.standard.string(forKey: sharedKey) ?? "auto"
     }
 
-    public static func apply(_ item: Item, controller: DashboardController) {
+    static func apply(_ item: Item, controller: DashboardController) {
         UserDefaults.standard.set(item.id, forKey: sharedKey)
         guard !item.isAuto,
               let model = NinebotDashboardModel(rawValue: item.baseModelRawValue)
@@ -99,13 +99,13 @@ public enum AxilaneInstrumentMenu {
         controller.dashboardModel = model
     }
 
-    public static func isSelected(_ item: Item, controller: DashboardController) -> Bool {
+    static func isSelected(_ item: Item, controller: DashboardController) -> Bool {
         selectedID == item.id
     }
 
     // MARK: - 菜单内容
 
-    public static var groups: [Group] {
+    static var groups: [Group] {
         [
             Group(id: "auto", title: "自动", items: [
                 Item(id: "auto", title: "自动适配", subtitle: "按仪表上报尺寸自动适配", baseModelRawValue: "")
