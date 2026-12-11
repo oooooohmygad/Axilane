@@ -35,6 +35,8 @@ final class RangeLearningService: ObservableObject {
     private var lastSampleAt: TimeInterval?
     private var lastDistanceKm: Double = 0
     private var isRunning = false
+    /// 最近一次采样速度（km/h），供预测选桶
+    private var currentSpeedKmh: Double = 0
 
     private var cancellables: Set<AnyCancellable> = []
 
@@ -76,6 +78,7 @@ final class RangeLearningService: ObservableObject {
             }
         }
 
+        currentSpeedKmh = speedKmh
         defer { lastSampleAt = now; lastDistanceKm = distanceKm }
 
         // 里程只增不减；出现回退说明统计被清零，重开一段
@@ -106,8 +109,9 @@ final class RangeLearningService: ObservableObject {
            startSOC - socPercent >= Self.socStepPercent {
             let usedSOC = startSOC - socPercent
             let covered = distanceKm - startKm
-            learner.observeSOCSegment(distanceKm: covered, socUsedPercent: usedSOC)
-            sampleCount = learner.profile.rideSamples
+            learner.observeSOCSegment(distanceKm: covered, socUsedPercent: usedSOC,
+                                           speedKmh: speedKmh)
+            sampleCount = Int(learner.profile.learnedKm)
             // 下一段从当前点重新计
             segmentStartSOC = socPercent
             segmentStartKm = distanceKm
@@ -119,17 +123,18 @@ final class RangeLearningService: ObservableObject {
     }
 
     private func publishRange(socPercent: Double?) {
-        totalRangeKm = learner.socBasedTotalRangeKm
+        totalRangeKm = learner.totalRangeKm
         if let socPercent {
-            remainingRangeKm = learner.socBasedRemainingRangeKm(socPercent: socPercent)
+            remainingRangeKm = learner.remainingRangeKm(socPercent: socPercent,
+                                                     speedKmh: currentSpeedKmh)
         } else {
             remainingRangeKm = nil
         }
     }
 
     private func refreshPublished() {
-        totalRangeKm = learner.socBasedTotalRangeKm
-        sampleCount = learner.profile.rideSamples
+        totalRangeKm = learner.totalRangeKm
+        sampleCount = Int(learner.profile.learnedKm)
         remainingRangeKm = nil
     }
 
@@ -140,6 +145,7 @@ final class RangeLearningService: ObservableObject {
         lastSampleAt = nil
         lastDistanceKm = 0
         isRunning = false
+        currentSpeedKmh = 0
     }
 
     /// 当前车辆的学习档案（供设置页展示）
