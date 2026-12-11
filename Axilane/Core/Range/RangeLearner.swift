@@ -1,45 +1,50 @@
 import Foundation
 
-/// 自学习续航：用骑行中实测的「里程 + 能耗」反推单位能耗，
-/// 再由单位能耗推算总续航与剩余续航。
+/// 自学习续航：按速度分桶学习「每 1% 电量可行驶多少公里」。
+///
+/// 为什么分桶：能耗随速度非线性增长（风阻 ∝ v²），全局一个数字会在
+/// 快速路严重高估续航、低速严重低估。分桶后每个速度区间独立学习，
+/// 预测时用速度加权，得到贴合个人骑行习惯的续航。
 ///
 /// 设计要点：
-/// - 能耗优先用 BMS 的功率积分（电压 × 电流），这是物理测量值；
-///   没有 BMS 时退回接口下发的 `energyWh`。
-/// - 单位能耗按车辆（VIN）分别记忆，换车不会互相污染。
-/// - 学习值在样本不足时不用，避免早期给出离谱数字。
-/// - 与历史值做指数平滑，避免单次异常行程把续航打得忽高忽低。
+/// - 桶边界软切（线性插值），避免 24.9/25.1 km/h 数字突变
+/// - 每桶累计 ≥3 km 才独立预测，不足回退到全局值
+/// - 指数平滑，新样本权重 0.25
+/// - 按车辆（VIN）记忆，换车不互相污染
 struct RangeLearner {
     /// 每个 VIN 的学习档案
     struct Profile: Codable {
-        /// 学习到的电池可用能量（Wh）
-        var packEnergyWh: Double = 0
-        /// 历史单位能耗（Wh/km）
-        var rateWhPerKm: Double = 0
-        /// 参与学习的行程数
-        var rideSamples: Int = 0
-        /// 累计学习里程（km），用于判断置信度
+        /// 每桶累计学习里程（km），用于判断置信度
+        var bucketKm: [Double] = Array(repeating: 0, count: Profile.bucketCount)
+        /// 每桶的「每 1% 电量可行驶公里数」
+        var bucketKmPerPercent: [Double?] = Array(repeating: nil, count: Profile.bucketCount)
+        /// 全局回退值（所有桶都没数据时用）
+        var globalKmPerPercent: Double? = nil
+        /// 累计学习里程
         var learnedKm: Double = 0
-        /// 每 1% 电量可行驶公里数（用户模型：行驶 1% 就学习 1% 的公里数）
-        var kmPerPercent: Double = 0
         var updatedAt: TimeInterval = 0
 
-        var hasUsableModel: Bool {
-            rideSamples >= Self.minimumSamples && rateWhPerKm > 0
+        static let bucketCount = 5
+
+        /// 是否有任何桶可用
+        var hasAnyBucket: Bool {
+            bucketKmPerPercent.contains(where: { $0 != nil })
         }
 
-        static let minimumSamples = 3
-        static let minimumKm = 5.0
+        /// 全局是否可用
+        var hasGlobal: Bool { globalKmPerPercent != nil }
+
+        static let minimumBucketKm = 3.0
+        static let minimumGlobalKm = 5.0
     }
 
-    /// 单位能耗的合理区间（Wh/km）。超出视为异常样本（充电、推车、忘记结束行程等）
-    private static let plausibleRate = 4.0...120.0
-    /// 学习到的可用能量相对标称值的允许偏差
-    private static let capacityTolerance = 0.30
-    /// 历史单位能耗的指数平滑系数：新样本权重
-    private static let rateSmoothing = 0.30
-    /// 电池可用能量每次修正的权重（比单位能耗更保守）
-    private static let capacitySmoothing = 0.15
+    /// 桶边界（km/h）：[0,15,25,35,45,+]
+    static let bucketEdges: [Double] = [0, 15, 25, 35, 45, 200]
+
+    /// 每 1% 公里数的合理区间。超出视为异常（充电、推车、忘记结束行程）
+    private static let plausiblePerPercent = 0.05...20.0
+    /// 指数平滑系数
+    private static let smoothing = 0.25
 
     private static let keyPrefix = "axilane.range.profile."
 
@@ -58,118 +63,163 @@ struct RangeLearner {
 
     // MARK: - 学习
 
-    /// 用一段完整行程喂样本。
-    /// - Parameters:
-    ///   - distanceKm: 该段实际里程
-    ///   - energyWh: 该段实际能耗（BMS 功率积分优先）
-    ///   - socUsed: 该段消耗的 SOC 百分比（0–100），用于标定电池可用能量
-    ///   - nominalPackWh: 电池标称能量，用于限定学习范围
-    mutating func observe(distanceKm: Double, energyWh: Double,
-                          socUsed: Double? = nil,
-                          nominalPackWh: Double? = nil) {
-        guard distanceKm >= 0.2, energyWh > 0 else { return }
-        let rate = energyWh / distanceKm
-        guard Self.plausibleRate.contains(rate) else { return }
+    /// 按速度分桶学习：行驶了多少公里、掉了多少电量。
+    ///
+    /// 车辆运行中每掉 1% 电量即贡献一个样本，不需要等整段行程结束。
+    /// 里程按速度归属到对应桶，各自独立更新。
+    mutating func observeSOCSegment(distanceKm: Double, socUsedPercent: Double,
+                                   speedKmh: Double) {
+        guard distanceKm >= 0.05, socUsedPercent >= 0.5, socUsedPercent <= 40 else { return }
+        let perPercent = distanceKm / socUsedPercent
+        guard Self.plausiblePerPercent.contains(perPercent) else { return }
 
-        if profile.rateWhPerKm <= 0 {
-            profile.rateWhPerKm = rate
-        } else {
-            profile.rateWhPerKm += (rate - profile.rateWhPerKm) * Self.rateSmoothing
+        // 该段里程按速度分到桶（速度未知时归入全局）
+        guard speedKmh.isFinite, speedKmh >= 0 else {
+            updateGlobal(perPercent: perPercent, distanceKm: distanceKm)
+            return
         }
+        let index = Self.bucketIndex(for: speedKmh)
+        updateBucket(index: index, perPercent: perPercent, distanceKm: distanceKm)
 
-        if let socUsed, socUsed >= 3, let nominalPackWh, nominalPackWh > 0 {
-            let measured = energyWh / (socUsed / 100)
-            // 只在物理合理范围内采信，防止 SOC 跳变污染
-            if measured > nominalPackWh * (1 - Self.capacityTolerance),
-               measured < nominalPackWh * (1 + Self.capacityTolerance) {
-                if profile.packEnergyWh <= 0 {
-                    profile.packEnergyWh = measured
-                } else {
-                    profile.packEnergyWh += (measured - profile.packEnergyWh) * Self.capacitySmoothing
-                }
-            }
-        } else if profile.packEnergyWh <= 0, let nominalPackWh, nominalPackWh > 0 {
-            // 没有 SOC 变化数据时，先用标称值兜底，后续有样本会被修正
-            profile.packEnergyWh = nominalPackWh
-        }
-
-        profile.rideSamples += 1
         profile.learnedKm += distanceKm
         profile.updatedAt = Date().timeIntervalSince1970
         save()
     }
 
-    /// 按「消耗的电量百分比」学习：行驶了多少公里、掉了多少电量。
-    ///
-    /// 这是最小可用的自学习粒度——车辆运行中每掉 1% 电量即可贡献一个样本，
-    /// 不需要等整段行程结束。满电总续航 = 每 1% 公里数 × 100。
-    mutating func observeSOCSegment(distanceKm: Double, socUsedPercent: Double) {
-        guard distanceKm >= 0.05, socUsedPercent >= 0.5, socUsedPercent <= 40 else { return }
-        let perPercent = distanceKm / socUsedPercent
-        guard perPercent > 0.05, perPercent < 20 else { return }
-        if profile.kmPerPercent <= 0 {
-            profile.kmPerPercent = perPercent
+    /// 更新单个桶（软边界：按最近桶权重分摊）
+    private mutating func updateBucket(index: Int, perPercent: Double, distanceKm: Double) {
+        // 桶中心速度，用于软边界分摊
+        let center = Self.bucketCenter(index)
+        let nextCenter = index + 1 < Self.bucketEdges.count - 1
+            ? Self.bucketCenter(index + 1) : Double.infinity
+
+        // 当前速度离哪边更近就在哪边加权
+        let wHere: Double
+        if nextCenter == .infinity {
+            wHere = 1
         } else {
-            profile.kmPerPercent += (perPercent - profile.kmPerPercent) * Self.rateSmoothing
+            let dHere = abs(center - Self.bucketCenterSpeed(index))
+            let dNext = abs(nextCenter - Self.bucketCenterSpeed(index))
+            wHere = dNext / (dHere + dNext + 0.001)
         }
-        profile.updatedAt = Date().timeIntervalSince1970
-        save()
+        let wNext = 1 - wHere
+
+        // 主桶更新
+        smoothBucket(index: index, perPercent: perPercent, weight: wHere)
+        profile.bucketKm[index] += distanceKm * wHere
+        // 次桶也更新（软边界）
+        if index + 1 < Profile.bucketCount {
+            smoothBucket(index: index + 1, perPercent: perPercent, weight: wNext)
+            profile.bucketKm[index + 1] += distanceKm * wNext
+        }
     }
 
-    /// 由「每 1% 公里数」推算的满电总续航；样本不足返回 nil。
-    var socBasedTotalRangeKm: Double? {
-        guard profile.kmPerPercent > 0 else { return nil }
-        return profile.kmPerPercent * 100
+    private mutating func smoothBucket(index: Int, perPercent: Double, weight: Double) {
+        guard weight > 0.01 else { return }
+        let current = profile.bucketKmPerPercent[index]
+        if current == nil, profile.bucketKm[index] >= Profile.minimumBucketKm {
+            profile.bucketKmPerPercent[index] = perPercent
+        } else if let current {
+            let w = weight * Self.smoothing
+            profile.bucketKmPerPercent[index] = current + (perPercent - current) * w
+        }
     }
 
-    /// 由当前电量推算的剩余续航。
-    func socBasedRemainingRangeKm(socPercent: Double) -> Double? {
-        guard profile.kmPerPercent > 0, socPercent > 0 else { return nil }
-        return profile.kmPerPercent * min(socPercent, 100)
+    private mutating func updateGlobal(perPercent: Double, distanceKm: Double) {
+        if profile.globalKmPerPercent == nil, profile.learnedKm >= Profile.minimumGlobalKm {
+            profile.globalKmPerPercent = perPercent
+        } else if let g = profile.globalKmPerPercent {
+            profile.globalKmPerPercent = g + (perPercent - g) * Self.smoothing
+        }
+        profile.learnedKm += distanceKm
+    }
+
+    /// 桶中心速度（软边界用）
+    private static func bucketCenter(_ index: Int) -> Double {
+        guard index < Self.bucketEdges.count - 1 else { return Self.bucketEdges.last! }
+        return (Self.bucketEdges[index] + Self.bucketEdges[index + 1]) / 2
+    }
+
+    /// 桶 i 的代表速度（桶中心）
+    private static func bucketCenterSpeed(_ index: Int) -> Double {
+        bucketCenter(index)
+    }
+
+    /// 速度 → 桶下标
+    static func bucketIndex(for speedKmh: Double) -> Int {
+        for i in 0..<Profile.bucketCount {
+            if speedKmh < Self.bucketEdges[i + 1] { return i }
+        }
+        return Profile.bucketCount - 1
     }
 
     // MARK: - 预测
 
-    /// 预计总续航（满电）。样本不足返回 nil，由调用方回退到官方续航。
-    var estimatedTotalRangeKm: Double? {
-        guard profile.hasUsableModel || profile.learnedKm >= Profile.minimumKm,
-              profile.rateWhPerKm > 0, profile.packEnergyWh > 0 else { return nil }
-        return profile.packEnergyWh / profile.rateWhPerKm
-    }
-
-    /// 由剩余能量推算剩余续航。
-    func remainingRangeKm(remainingEnergyWh: Double) -> Double? {
-        guard profile.rateWhPerKm > 0, remainingEnergyWh > 0 else { return nil }
-        return remainingEnergyWh / profile.rateWhPerKm
-    }
-
-    /// 用「本次骑行实测单位能耗」即时修正的剩余续航。
+    /// 由当前电量与速度推算剩余续航（km）。
     ///
-    /// 用户期望的行为：先用本次骑行的里程与耗电算出这段路的单位能耗，
-    /// 再据此推算总续航，最后折算剩余续航。
     /// - Parameters:
-    ///   - remainingEnergyWh: 当前剩余能量（BMS 剩余容量 × 电压 或 SOC × 可用能量）
-    ///   - liveRateWhPerKm: 本次骑行实测单位能耗
-    ///   - liveWeight: 实测值权重（0–1），里程越长越可信
-    func liveRemainingRangeKm(remainingEnergyWh: Double,
-                              liveRateWhPerKm: Double,
-                              liveWeight: Double) -> Double? {
-        guard remainingEnergyWh > 0, liveRateWhPerKm > 0 else { return nil }
-        let base = profile.rateWhPerKm > 0 ? profile.rateWhPerKm : liveRateWhPerKm
-        let w = min(max(liveWeight, 0), 1)
-        let rate = base * (1 - w) + liveRateWhPerKm * w
-        guard Self.plausibleRate.contains(rate) else { return nil }
-        return remainingEnergyWh / rate
+    ///   - socPercent: 当前电量百分比
+    ///   - speedKmh: 当前速度（用于选桶）；nil 表示未知，回退全局
+    func remainingRangeKm(socPercent: Double, speedKmh: Double?) -> Double? {
+        guard socPercent > 0 else { return nil }
+        guard let rate = Self.rate(at: speedKmh, profile: profile) else { return nil }
+        return rate * min(socPercent, 100)
     }
 
-    /// 用本次实测单位能耗推算的总续航（满电）。
-    func liveTotalRangeKm(liveRateWhPerKm: Double, liveWeight: Double) -> Double? {
-        guard profile.packEnergyWh > 0, liveRateWhPerKm > 0 else { return nil }
-        let base = profile.rateWhPerKm > 0 ? profile.rateWhPerKm : liveRateWhPerKm
-        let w = min(max(liveWeight, 0), 1)
-        let rate = base * (1 - w) + liveRateWhPerKm * w
-        guard Self.plausibleRate.contains(rate) else { return nil }
-        return profile.packEnergyWh / rate
+    /// 满电总续航（km）
+    var totalRangeKm: Double? {
+        guard let rate = Self.rate(at: nil, profile: profile) else { return nil }
+        return rate * 100
+    }
+
+    /// 选定学习速率：每 1% 电量可行驶公里数。
+    ///
+    /// 速度已知且该桶有足够样本 → 用该桶；
+    /// 否则回退到「已有样本最多」的桶；都没有 → nil。
+    private static func rate(at speedKmh: Double?, profile: Profile) -> Double? {
+        // 速度未知：用样本最充足的桶（最可信的全局估计）
+        guard let speedKmh else {
+            if let global = profile.globalKmPerPercent { return global }
+            return bestBucket(profile: profile)
+        }
+        let index = bucketIndex(for: speedKmh)
+        // 软边界：与相邻桶插值
+        let here = profile.bucketKmPerPercent[index]
+        let next = index + 1 < Profile.bucketCount ? profile.bucketKmPerPercent[index + 1] : nil
+        let prev = index > 0 ? profile.bucketKmPerPercent[index - 1] : nil
+
+        let hereValid = here != nil && profile.bucketKm[index] >= Profile.minimumBucketKm
+        let nextValid = next != nil && profile.bucketKm[index + 1] >= Profile.minimumBucketKm
+        let prevValid = prev != nil && profile.bucketKm[index - 1] >= Profile.minimumBucketKm
+
+        if hereValid, nextValid {
+            // 插值
+            let center = bucketCenter(index)
+            let nextCenter = bucketCenter(index + 1)
+            let ratio = (speedKmh - center) / (nextCenter - center)
+            let w = min(max(ratio, 0), 1)
+            return here! * (1 - w) + next! * w
+        }
+        if hereValid { return here }
+        if prevValid, here == nil { return prev }
+        if nextValid { return next }
+        // 该桶样本不足 → 回退到全局或最充足桶
+        if let global = profile.globalKmPerPercent { return global }
+        return bestBucket(profile: profile)
+    }
+
+    /// 样本最充足的桶（作为全局回退）
+    private static func bestBucket(profile: Profile) -> Double? {
+        var bestIndex = -1
+        var bestKm = -1.0
+        for i in 0..<Profile.bucketCount {
+            if profile.bucketKmPerPercent[i] != nil, profile.bucketKm[i] > bestKm {
+                bestKm = profile.bucketKm[i]
+                bestIndex = i
+            }
+        }
+        guard bestIndex >= 0 else { return nil }
+        return profile.bucketKmPerPercent[bestIndex]
     }
 
     private func save() {
@@ -186,35 +236,17 @@ struct RideEnergyAccumulator {
     private(set) var energyWh: Double = 0
     private var lastSampleAt: TimeInterval?
 
-    /// 本次实测单位能耗；里程太短时为 nil（防止除以小里程得出离谱值）
-    var liveRateWhPerKm: Double? {
-        guard distanceKm >= Self.minimumKm, energyWh > 0 else { return nil }
-        let rate = energyWh / distanceKm
-        return (4.0...120.0).contains(rate) ? rate : nil
-    }
-
-    /// 实测值权重：里程越长越可信，2 km 起算，20 km 达到 1
-    var liveWeight: Double {
-        min(max((distanceKm - Self.minimumKm) / 18.0, 0), 1)
-    }
-
     static let minimumKm = 2.0
 
     mutating func addDistance(_ km: Double) {
-        guard km > 0, km < 5 else { return }   // 单次跳变超过 5 km 视为定位异常
+        guard km > 0, km < 5 else { return }
         distanceKm += km
     }
 
-    /// 用一次功率采样累计能耗。调用频率应与遥测刷新一致。
-    /// - Parameters:
-    ///   - voltage: 总电压 V
-    ///   - current: 电流 A（放电为正，充电为负；充电不计入骑行能耗）
-    ///   - at: 采样时刻
     mutating func addPowerSample(voltage: Double, current: Double, at time: TimeInterval) {
         defer { lastSampleAt = time }
         guard voltage > 1, current > 0, let lastSampleAt else { return }
         let dt = time - lastSampleAt
-        // 采样间隔异常（切后台、断连重连）不计入，避免把空档算成能耗
         guard dt > 0, dt < 5 else { return }
         energyWh += voltage * current * dt / 3600
     }
