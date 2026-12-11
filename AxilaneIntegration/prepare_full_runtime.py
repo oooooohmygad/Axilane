@@ -169,15 +169,15 @@ struct AxilaneNativeDiagnosticLogs: View {
                                     }
                                 }
                             }
-                        }""", """                        ForEach(InstrumentDisplayCatalog.grouped, id: \\.group) { group in
-                            Section(group.group) {
-                                ForEach(group.entries) { entry in
+                        }""", """                        ForEach(AxilaneInstrumentMenu.groups, id: \\.id) { group in
+                            Section(group.title) {
+                                ForEach(group.items) { item in
                                     Button {
-                                        AxilaneInstrumentSelection.apply(entry, controller: controller)
+                                        AxilaneInstrumentMenu.apply(item, controller: controller)
                                     } label: {
-                                        Text(entry.title)
-                                        Text(entry.detailText)
-                                        if AxilaneInstrumentSelection.isSelected(entry, controller: controller) {
+                                        Text(item.title)
+                                        Text(item.subtitle)
+                                        if AxilaneInstrumentMenu.isSelected(item, controller: controller) {
                                             Image(systemName: "checkmark")
                                         }
                                     }
