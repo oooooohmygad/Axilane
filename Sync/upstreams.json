@@ -325,16 +325,16 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.37",
-      "build": 407,
-      "tag": "v1.0.37",
-      "name": "Axilane v1.0.37",
-      "ipa": "Axilane-1.0.37.ipa",
-      "state": "Instrument size menu now lists automatic adaptation, Tailing and motorcycle targets",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 407\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.38",
+      "build": 408,
+      "tag": "v1.0.38",
+      "name": "Axilane v1.0.38",
+      "ipa": "Axilane-1.0.38.ipa",
+      "state": "Instrument size and CarPlay target menus are now scrollable lists instead of snapping Menus",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 408\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "仪表设置「仪表尺寸」菜单改为目录驱动：新增自动适配，并列出台铃与春风、凯越、本田、赛科龙、张雪、钱江、豪爵、无极、贝纳利、升仕、首驱等摩托车车机。",
-        "选择结果写入与 CarPlay 共用的同一份存储，两侧菜单保持同源同步。",
+        "修复仪表尺寸与 CarPlay 车型下拉「一滑就回弹」：Menu 改为独立可滚动的全屏列表，可自由浏览全部条目。",
+        "修复位置：@State 与 sheet 加在真正拥有菜单的 SettingsSheet 结构体内，而非 ContentView。",
         "App 功能与 MFi 打包规则保持不变。真机验收仍待验证。"
       ]
     }
