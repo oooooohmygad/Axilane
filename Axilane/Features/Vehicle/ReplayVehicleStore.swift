@@ -8,8 +8,8 @@ import Foundation
 /// 3. 文件按 model id 落在 `HeroAssetCache.modelsDirectory`，下载成功后直接复用。
 @MainActor
 enum ReplayVehicleStore {
-    private static let defaultsKey = "axilane.replay.selectedModelID"
-    static let preferCatalogKey = "axilane.vehicle.useSelectedCatalogModel"
+    private static let defaultsKey = "polaris.replay.selectedModelID"
+    static let preferCatalogKey = "polaris.vehicle.useSelectedCatalogModel"
 
     static var prefersCatalog: Bool { UserDefaults.standard.bool(forKey: preferCatalogKey) }
 

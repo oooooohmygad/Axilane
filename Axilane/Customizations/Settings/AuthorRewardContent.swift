@@ -15,7 +15,7 @@ struct AxilaneAuthorRewardContent: View {
                             Image(systemName: "heart")
                                 .font(.system(size: 24, weight: .medium))
                                 .foregroundStyle(BentoTokens.actionInk)
-                            Text("感谢支持 Axilane")
+                            Text("感谢支持 POLARIS")
                                 .font(Theme.headline)
                                 .foregroundStyle(Theme.label)
                             Text("赞赏完全自愿，不影响任何功能的使用。")

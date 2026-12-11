@@ -90,7 +90,7 @@ struct CPAccessoryIdentity {
     // Preserve the original three-account identity storage layout.
     private static let loadLock = NSRecursiveLock()
 
-    static let importInstructions = "请将 certificate.p7b、leaf.cer、private.x963 放入「文件」App → 我的 iPhone → Axilane → IdentityImport/。"
+    static let importInstructions = "请将 certificate.p7b、leaf.cer、private.x963 放入「文件」App → 我的 iPhone → POLARIS → IdentityImport/。"
 
     static func prepareImportDirectory() {
         guard let directory = try? stagingDirectory() else { return }

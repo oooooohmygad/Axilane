@@ -325,19 +325,19 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.39",
-      "build": 409,
-      "tag": "v1.0.39",
-      "name": "Axilane v1.0.39",
-      "ipa": "Axilane-1.0.39.ipa",
-      "state": "Range learning now uses five speed buckets with soft boundaries",
-      "build_metadata": "<!-- Axilane build metadata\nbuild: 409\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.40",
+      "build": 410,
+      "tag": "v1.0.40",
+      "name": "Axilane v1.0.40",
+      "ipa": "Axilane-1.0.40.ipa",
+      "state": "Rebranded to POLARIS with Kinetic P automotive emblem, Aurora Blue palette, EV startup animation and lossless storage key migration",
+      "build_metadata": "<!-- Axilane build metadata\nbuild: 410\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "续航自学习改为按速度分桶：0-15 / 15-25 / 25-35 / 35-45 / 45+ km/h 各桶独立学习。",
-        "桶边界软切（线性插值），避免 24.9 与 25.1 km/h 数字突变。",
-        "每桶累计 3 km 才独立预测，不足回退全局值或样本最充足的桶。",
-        "预测按当前速度选桶并与相邻桶插值，贴合个人骑行习惯。",
-        "App 功能与 MFi 打包规则保持不变。真机验收仍待验证。"
+        "品牌全面升级为 POLARIS：采用 03 极速折刃 P 车标级图标（1024px 渐变蓝图标 + 透明立体 BrandMark）。",
+        "全新 5 阶段车机级开机启动动画：斜刃点火 → 双刃激光勾勒 → 钛刃合铸显影 → 45° 棱脊扫光 → 宽字距 POLARIS 揭幕。",
+        "全套主题切为极光渐变蓝（深海曜黑 #060D18 + 极光冰蓝 #5CC8FF / 极昼蓝白 #0B61B8），28 组深浅对比度均 ≥ 5.57:1。",
+        "本地偏好存储键由 axilane.* 自动无损迁移至 polaris.*，旧骑行/仪表/续航学习数据不丢失。",
+        "内部 Bundle ID / App Group / Keychain 组与 MFi 打包规则保持不变，支持覆盖升级。"
       ]
     }
   },

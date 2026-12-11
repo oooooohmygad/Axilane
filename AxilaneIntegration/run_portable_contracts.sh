@@ -46,6 +46,10 @@ swiftc -swift-version 5 Axilane/Core/BatteryInfo.swift Axilane/Customizations/Ch
 swiftc -swift-version 5 Axilane/Customizations/Design/AppleProPalette.swift AxilaneIntegration/Tests/AppleProPaletteTests.swift -o "$WORK/apple_pro_palette"
 "$WORK/apple_pro_palette"
 
+# Non-destructive one-time axilane.* -> polaris.* UserDefaults migration.
+swiftc -swift-version 5 Axilane/Branding/PolarisStorageMigration.swift AxilaneIntegration/Tests/PolarisStorageMigrationTests.swift -o "$WORK/polaris_migration"
+"$WORK/polaris_migration"
+
 # Reject invalid or truncated GLB downloads and prevent chase windows crossing ride breaks.
 swiftc -swift-version 5 Axilane/Features/Vehicle/GLBContainer.swift Axilane/Features/Ride/ReplayRouteWindow.swift Axilane/Features/Ride/ReplayProgressPrediction.swift AxilaneIntegration/Tests/ReplayRenderingContractsTests.swift -o "$WORK/replay-rendering"
 "$WORK/replay-rendering"

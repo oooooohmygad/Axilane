@@ -6,7 +6,7 @@ import SwiftUI
 @MainActor
 final class DashboardTripStore: ObservableObject {
     static let shared = DashboardTripStore()
-    private static let key = "axilane.dashboard.trip.v1"
+    private static let key = "polaris.dashboard.trip.v1"
     private let defaults: UserDefaults
     private var accumulator: DashboardTripAccumulator
     private var owner: UUID?

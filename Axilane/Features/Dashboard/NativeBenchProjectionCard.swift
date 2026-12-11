@@ -9,9 +9,9 @@ struct NativeBenchProjectionCard: View {
     @Environment(\.activeMainTab) private var activeTab
     @Environment(\.scenePhase) private var scenePhase
     @ObservedObject var store: NativeThemeStore
-    @AppStorage("axilane.preview.targetIP") private var address = ""
-    @AppStorage("axilane.preview.targetFps") private var fps = 0
-    @AppStorage("axilane.preview.powerSaving") private var powerSaving = true
+    @AppStorage("polaris.preview.targetIP") private var address = ""
+    @AppStorage("polaris.preview.targetFps") private var fps = 0
+    @AppStorage("polaris.preview.powerSaving") private var powerSaving = true
     @State private var confirm = false
     let simulated: Bool
     private var mode: NativeProjectionDataMode { simulated ? .simulated : .liveGPS }

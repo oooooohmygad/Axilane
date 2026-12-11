@@ -802,7 +802,7 @@ struct DeviceTabView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(alignment: .top, spacing: 12) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("绑定 Axilane 智能云盒")
+                        Text("绑定 POLARIS 智能云盒")
                             .font(.system(size: 14, weight: .bold))
                             .foregroundStyle(Theme.label)
                         Text("已连接的设备将支持 4G 远程数据监测以及调试")

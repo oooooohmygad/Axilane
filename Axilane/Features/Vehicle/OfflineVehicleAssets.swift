@@ -3,7 +3,7 @@ import Foundation
 /// The same Zeeho catalog layout is recognized in app resources and in Files.
 enum OfflineVehicleAssets {
     static let folderName = "OfflineVehicleModels"
-    static let photoSelectionKey = "axilane.vehicle.offlinePhotoID"
+    static let photoSelectionKey = "polaris.vehicle.offlinePhotoID"
 
     struct Asset: Identifiable {
         let id: String

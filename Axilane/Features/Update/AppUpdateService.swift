@@ -201,7 +201,7 @@ final class AppUpdateService: ObservableObject {
         guard Self.productUpdatesEnabled else {
             currentManifest = nil
             offerSheet = false
-            phase = .failed("Axilane 独立更新源尚未配置")
+            phase = .failed("POLARIS 独立更新源尚未配置")
             return
         }
         // 下载中不打断；已知新版时手动检查改为重新校验清单
@@ -354,7 +354,7 @@ final class AppUpdateService: ObservableObject {
 
     func startDownload() {
         guard Self.productUpdatesEnabled else {
-            phase = .failed("Axilane 独立更新源尚未配置")
+            phase = .failed("POLARIS 独立更新源尚未配置")
             return
         }
         guard case .available(let manifest) = phase, downloadTask == nil else { return }

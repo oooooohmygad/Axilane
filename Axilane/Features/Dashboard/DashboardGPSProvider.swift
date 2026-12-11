@@ -33,8 +33,8 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
         if let token, tracksTrip { DashboardTripStore.shared.end(token) }
         stopMotion()
         let defaults = UserDefaults.standard
-        useFusion = defaults.bool(forKey: "axilane.preview.imuFusion")
-        let response = DashboardSpeedResponse(rawValue: defaults.double(forKey: "axilane.preview.speedResponse")) ?? .standard
+        useFusion = defaults.bool(forKey: "polaris.preview.imuFusion")
+        let response = DashboardSpeedResponse(rawValue: defaults.double(forKey: "polaris.preview.speedResponse")) ?? .standard
         fusion.reset(enabled: useFusion, response: response)
         let id = UUID()
         token = id

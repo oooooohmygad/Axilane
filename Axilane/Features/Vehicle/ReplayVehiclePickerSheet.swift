@@ -28,7 +28,7 @@ struct ReplayVehiclePickerSheet: View {
                 }
                 Section("2D 车图") {
                     if OfflineVehicleAssets.photos.isEmpty {
-                        Text("可将车图素材包放入「文件」App 的 Axilane / OfflineVehicleModels，再重开 App。")
+                        Text("可将车图素材包放入「文件」App 的 POLARIS / OfflineVehicleModels，再重开 App。")
                             .font(Theme.caption)
                             .foregroundStyle(Theme.secondary)
                     }

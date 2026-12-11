@@ -12,11 +12,11 @@ final class NativeThemeStore: ObservableObject {
     @Published private(set) var maxScaleKmh: Double = 80
     /// 速度表满刻度的可选档位。25 档用于低速场景（例如儿童车/限速路段细看）。
     static let scaleOptions: [Double] = [25.0, 60, 80, 100, 120]
-    private static let scaleKey = "axilane.preview.maxScaleKmh"
+    private static let scaleKey = "polaris.preview.maxScaleKmh"
     private let defaults: UserDefaults
-    private static let modelKey = "axilane.preview.model"
-    private static let themeKey = "axilane.preview.theme"
-    private static let favoritesKey = "axilane.preview.favorites"
+    private static let modelKey = "polaris.preview.model"
+    private static let themeKey = "polaris.preview.theme"
+    private static let favoritesKey = "polaris.preview.favorites"
 
     init(defaults: UserDefaults = .standard) {
         self.defaults = defaults
@@ -53,7 +53,7 @@ final class NativeThemeStore: ObservableObject {
 
     /// 当前选中的目录条目 id（仪表尺寸与 CarPlay 车型共用那一项）。
     var selectedDisplayID: String {
-        let shared = UserDefaults.standard.string(forKey: "axilane.instrument.target") ?? ""
+        let shared = UserDefaults.standard.string(forKey: "polaris.instrument.target") ?? ""
         if InstrumentDisplayCatalog.entry(id: shared) != nil { return shared }
         return model.rawValue
     }
@@ -62,7 +62,7 @@ final class NativeThemeStore: ObservableObject {
     /// 镜像侧会按仪表上报尺寸协商（这就是自适应能力）。
     func selectDisplayID(_ id: String) {
         guard let entry = InstrumentDisplayCatalog.entry(id: id) else { return }
-        UserDefaults.standard.set(id, forKey: "axilane.instrument.target")
+        UserDefaults.standard.set(id, forKey: "polaris.instrument.target")
         guard !entry.isAuto else {
             NotificationCenter.default.post(name: .axilaneInstrumentTargetSynced,
                                             object: nil, userInfo: ["modelID": id])
@@ -77,11 +77,11 @@ final class NativeThemeStore: ObservableObject {
 
     func selectModel(_ next: NinebotDashboardModel) {
         guard next != model else { return }
-        let ip = defaults.string(forKey: "axilane.preview.targetIP") ?? ""
+        let ip = defaults.string(forKey: "polaris.preview.targetIP") ?? ""
         if NinebotDashboardModel.isKnownDefaultIP(ip) {
-            defaults.set("", forKey: "axilane.preview.targetIP")
+            defaults.set("", forKey: "polaris.preview.targetIP")
         }
-        defaults.set(0, forKey: "axilane.preview.targetFps")
+        defaults.set(0, forKey: "polaris.preview.targetFps")
         model = next
         defaults.set(next.rawValue, forKey: Self.modelKey)
         // 仪表尺寸与 CarPlay「输出设置 → 车型」共用同一份选择：

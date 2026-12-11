@@ -68,7 +68,7 @@ import NinebotDashCore
 @MainActor
 enum AxilaneInstrumentMenu {
     /// 共享选择键（与宿主 CarPlay 侧一致）
-    static let sharedKey = "axilane.instrument.target"
+    static let sharedKey = "polaris.instrument.target"
 
     struct Item: Identifiable, Hashable {
         let id: String

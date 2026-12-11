@@ -43,12 +43,12 @@ enum CPInfo {
         /// iPhone 会在 CarPlay 主屏渲染该按钮，点按时发 requestUI 命令。
         var oemIconPNG: Data?
         /// 车辆按钮下方显示的文字。
-        var oemIconLabel: String = "Axilane"
+        var oemIconLabel: String = "POLARIS"
 
         static func `default`(deviceID: String) -> Configuration {
             // 画面参数来自设置（CPDisplayConfig）：默认 720P 档 × 仪表 32:15 比例（投极核满屏）；
             // 物理宽度决定 CarPlay 主屏图标大小（mm 越大图标越小）
-            Configuration(name: "Axilane", deviceID: deviceID,
+            Configuration(name: "POLARIS", deviceID: deviceID,
                           width: CPDisplayConfig.width, height: CPDisplayConfig.height,
                           maxFPS: CPDisplayConfig.sanitizedFPS,
                           widthPhysicalMM: CPDisplayConfig.widthPhysicalMM)
@@ -89,18 +89,18 @@ enum CPInfo {
             ["appStateID": 3, "state": false],
         ]]
         let hidDevices = [
-            hidDevice(HID.touch, name: "Axilane触控屏",
+            hidDevice(HID.touch, name: "POLARIS触控屏",
                       descriptor: touchDescriptor(width: config.width, height: config.height)),
-            hidDevice(HID.knob, name: "Axilane旋钮", descriptor: knobDescriptor),
-            hidDevice(HID.media, name: "Axilane多媒体键", descriptor: mediaDescriptor),
-            hidDevice(HID.telephony, name: "Axilane电话键", descriptor: telephonyDescriptor),
+            hidDevice(HID.knob, name: "POLARIS旋钮", descriptor: knobDescriptor),
+            hidDevice(HID.media, name: "POLARIS多媒体键", descriptor: mediaDescriptor),
+            hidDevice(HID.telephony, name: "POLARIS电话键", descriptor: telephonyDescriptor),
         ]
         var info: [String: Any] = [
             "sourceVersion": "509.11",
             "features": NSNumber(value: features(audio: false)),
             "statusFlags": 4,
             "model": "Axilane1,1",
-            "manufacturer": "Axilane",
+            "manufacturer": "POLARIS",
             "deviceID": config.deviceID,
             "bluetoothIDs": [config.deviceID],
             "name": config.name,

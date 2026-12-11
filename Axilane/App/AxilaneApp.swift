@@ -9,6 +9,7 @@ struct AxilaneApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
     init() {
+        PolarisStorageMigration.migrateIfNeeded()
         #if AXILANE_FULL_RUNTIME
         // Preserve the original instrument App startup protection against
         // socket peer disconnects; network APIs still report write errors.

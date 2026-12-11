@@ -54,7 +54,7 @@ enum MirrorLogStore {
         defer { lock.unlock() }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd"
-        var combined = "Axilane 投屏日志（导出时间 \(timestamp())）\n\n"
+        var combined = "POLARIS 投屏日志（导出时间 \(timestamp())）\n\n"
         var found = false
         for offset in 0..<days {
             guard let date = Calendar.current.date(byAdding: .day, value: -offset, to: Date()) else { continue }

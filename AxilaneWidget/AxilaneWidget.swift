@@ -372,7 +372,7 @@ struct AxilaneWidgetEntryView: View {
     /// 头部：极核 + 车辆名 + 盲盒 + 时间（签到/社区字样已去掉）
     private func headerRow(titleSize: CGFloat, compact: Bool = false) -> some View {
         HStack(spacing: compact ? 4 : 5) {
-            Text("Axilane")
+            Text("POLARIS")
                 .font(.system(size: titleSize, weight: .semibold))
                 .foregroundStyle(AppleProColors.label)
             if !compact, !snap.name.isEmpty {
@@ -621,7 +621,7 @@ struct AxilaneHomeWidget: Widget {
         StaticConfiguration(kind: kind, provider: SnapshotProvider()) { entry in
             AxilaneWidgetEntryView(entry: entry)
         }
-        .configurationDisplayName("Axilane")
+        .configurationDisplayName("POLARIS")
         .description("今日骑行、电量与快捷控制")
         .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
         .contentMarginsDisabled()

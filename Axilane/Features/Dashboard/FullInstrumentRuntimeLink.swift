@@ -53,7 +53,7 @@ final class SharedInstrumentDeviceRuntime: ObservableObject {
                 // readings or extend their original monotonic observation time.
                 if batteryRelay.shouldRelay(sample) {
                     if let sample {
-                        hostBattery.update(source: "Axilane · " + sample.source.rawValue,
+                        hostBattery.update(source: "POLARIS · " + sample.source.rawValue,
                             observedAt: sample.observedAt,
                             soc: sample.socPercent.map { Int($0.rounded()) },
                             voltage: sample.voltageV,

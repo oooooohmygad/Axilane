@@ -24,7 +24,7 @@ require(not tracked, "tracked accessory credentials; never publish repository hi
 
 app = plistlib.loads((root / "Axilane/Info.plist").read_bytes())
 widget = plistlib.loads((root / "AxilaneWidget/Info.plist").read_bytes())
-require(app["CFBundleDisplayName"] == widget["CFBundleDisplayName"] == "Axilane", "display names")
+require(app["CFBundleDisplayName"] == widget["CFBundleDisplayName"] == "POLARIS", "display names")
 for info, package_type in ((app, "APPL"), (widget, "XPC!")):
     require(info.get("CFBundleExecutable") == "$(EXECUTABLE_NAME)", package_type + " executable binding")
     require(info.get("CFBundlePackageType") == package_type, package_type + " bundle package type")

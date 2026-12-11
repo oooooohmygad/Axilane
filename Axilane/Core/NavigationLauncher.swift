@@ -64,7 +64,7 @@ enum NavigationLauncher {
     private static func amapURL(lat: Double, lon: Double, name: String) -> String {
         let encoded = name.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? name
         // dev=0：lat/lon 为 GCJ-02
-        return "iosamap://navi?sourceApplication=Axilane&poiname=\(encoded)&lat=\(lat)&lon=\(lon)&dev=0&style=2"
+        return "iosamap://navi?sourceApplication=POLARIS&poiname=\(encoded)&lat=\(lat)&lon=\(lon)&dev=0&style=2"
     }
 
     private static func baiduURL(lat: Double, lon: Double, name: String) -> String {

@@ -46,7 +46,7 @@ struct RangeLearner {
     /// 指数平滑系数
     private static let smoothing = 0.25
 
-    private static let keyPrefix = "axilane.range.profile."
+    private static let keyPrefix = "polaris.range.profile."
 
     private(set) var profile: Profile
     private let vin: String

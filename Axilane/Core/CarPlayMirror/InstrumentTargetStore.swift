@@ -14,7 +14,7 @@ final class InstrumentTargetStore: ObservableObject {
 
     @Published private(set) var targetID: String
 
-    private static let key = "axilane.instrument.target"
+    private static let key = "polaris.instrument.target"
     /// 旧键：仅用于一次性迁移，之后不再读写
     private static let legacyKey = "mirror.zeeho.model"
 

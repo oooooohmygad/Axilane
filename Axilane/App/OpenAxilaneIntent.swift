@@ -8,8 +8,8 @@
 import AppIntents
 
 struct OpenAxilaneIntent: AppIntent {
-    static var title: LocalizedStringResource = "打开 Axilane"
-    static var description = IntentDescription("打开 Axilane，配合系统「快捷指令」实现上车自动拉起 App。")
+    static var title: LocalizedStringResource = "打开 POLARIS"
+    static var description = IntentDescription("打开 POLARIS，配合系统「快捷指令」实现上车自动拉起 App。")
     static var openAppWhenRun: Bool = true
 #if compiler(>=6.2)
     @available(iOS 26.0, *)

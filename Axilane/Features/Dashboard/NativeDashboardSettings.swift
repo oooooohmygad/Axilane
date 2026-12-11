@@ -8,17 +8,17 @@ import NinebotDashCore
 struct NativeDashboardSettings: View {
     @ObservedObject var store: NativeThemeStore
     @Environment(\.dismiss) private var dismiss
-    @AppStorage("axilane.preview.targetIP") private var savedIP = ""
-    @AppStorage("axilane.preview.targetFps") private var savedFPS = 0
-    @AppStorage("axilane.preview.powerSaving") private var powerSaving = true
-    @AppStorage("axilane.preview.imuFusion") private var imuFusion = false
-    @AppStorage("axilane.preview.speedResponse") private var speedResponse = 1.4
-    @AppStorage("axilane.preview.nitroEnabled") private var nitroEnabled = false
-    @AppStorage("axilane.preview.nitroColor") private var nitroColor = NitroColorPreset.purple.rawValue
-    @AppStorage("axilane.preview.nitroMode") private var nitroMode = NitroTriggerMode.auto.rawValue
-    @AppStorage("axilane.preview.nitroDelay") private var nitroDelay = 2.0
-    @AppStorage("axilane.preview.nitroCooldown") private var nitroCooldown = true
-    @AppStorage("axilane.preview.nitroSensitivity") private var nitroSensitivity = NitroSensitivity.standard.rawValue
+    @AppStorage("polaris.preview.targetIP") private var savedIP = ""
+    @AppStorage("polaris.preview.targetFps") private var savedFPS = 0
+    @AppStorage("polaris.preview.powerSaving") private var powerSaving = true
+    @AppStorage("polaris.preview.imuFusion") private var imuFusion = false
+    @AppStorage("polaris.preview.speedResponse") private var speedResponse = 1.4
+    @AppStorage("polaris.preview.nitroEnabled") private var nitroEnabled = false
+    @AppStorage("polaris.preview.nitroColor") private var nitroColor = NitroColorPreset.purple.rawValue
+    @AppStorage("polaris.preview.nitroMode") private var nitroMode = NitroTriggerMode.auto.rawValue
+    @AppStorage("polaris.preview.nitroDelay") private var nitroDelay = 2.0
+    @AppStorage("polaris.preview.nitroCooldown") private var nitroCooldown = true
+    @AppStorage("polaris.preview.nitroSensitivity") private var nitroSensitivity = NitroSensitivity.standard.rawValue
 
     private var fps: Int {
         store.model.availableFpsOptions.contains(savedFPS) ? savedFPS :

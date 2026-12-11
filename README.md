@@ -1,8 +1,8 @@
 <p align="center">
-  <img src="docs/images/hero.png" alt="Axilane" width="100%">
+  <img src="docs/images/polaris-redesign-03-kinetic-p.jpg" alt="POLARIS" width="100%">
 </p>
 
-<h1 align="center">Axilane</h1>
+<h1 align="center">POLARIS</h1>
 
 <p align="center">
   <strong>把每一次骑行，变成值得回看的旅程。</strong><br>
@@ -10,16 +10,16 @@
 </p>
 
 <p align="center">
-  <img src="https://img.shields.io/badge/iOS-17%2B-0A84FF?style=flat-square" alt="iOS 17+">
-  <img src="https://img.shields.io/badge/iPhone-Optimized-30D158?style=flat-square" alt="iPhone">
-  <img src="https://img.shields.io/badge/3D-Replay-5B8CFF?style=flat-square" alt="3D Replay">
+  <img src="https://img.shields.io/badge/iOS-17%2B-38BDF8?style=flat-square" alt="iOS 17+">
+  <img src="https://img.shields.io/badge/iPhone-Optimized-52DDA8?style=flat-square" alt="iPhone">
+  <img src="https://img.shields.io/badge/3D-Replay-1D4ED8?style=flat-square" alt="3D Replay">
 </p>
 
 ---
 
 ## 它是什么
 
-Axilane 把散落在多个应用里的电动车信息收拢到一处。打开它，车辆状态、骑行记录、设备连接、仪表设置都在手边——不需要在四五个 App 之间来回切换。
+POLARIS 把散落在多个应用里的电动车信息收拢到一处。打开它，车辆状态、骑行记录、设备连接、仪表设置都在手边——不需要在四五个 App 之间来回切换。
 
 它不追求功能堆砌，而是把每天真正会用到的几件事做扎实。
 
@@ -33,7 +33,7 @@ Axilane 把散落在多个应用里的电动车信息收拢到一处。打开它
 
 ### 🎬 骑行记录，3D 重走一遍
 
-这是 Axilane 最舍不得让你错过的地方。
+这是 POLARIS 最舍不得让你错过的地方。
 
 每条骑行记录都能以 **3D 追车视角**回放：立体车模沿着街景行驶，轨迹按速度着色——**蓝色是缓慢经过的路口，红色是疾驰而过的那段直道**。
 
@@ -76,7 +76,7 @@ Axilane 把散落在多个应用里的电动车信息收拢到一处。打开它
 
 ## 一些说明
 
-Axilane 是个人开发的非官方项目，不是极核官方产品。功能依赖车辆服务与蓝牙设备，实际体验以真机为准。
+POLARIS 是个人开发的非官方项目，不是极核官方产品。功能依赖车辆服务与蓝牙设备，实际体验以真机为准。
 
 如果你在使用中发现问题或有想法，欢迎通过 Issues 反馈。
 
