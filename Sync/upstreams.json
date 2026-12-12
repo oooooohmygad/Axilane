@@ -325,17 +325,16 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.1",
-      "build": 2,
-      "tag": "v1.0.1",
-      "name": "Polaris v1.0.1",
-      "ipa": "Polaris-1.0.1.ipa",
+      "version": "1.0.2",
+      "build": 3,
+      "tag": "v1.0.2",
+      "name": "Polaris v1.0.2",
+      "ipa": "Polaris-1.0.2.ipa",
       "state": "Polaris 1.0.1: smooth 3D ride replay, clean pickers, and real MapKit route preview",
-      "build_metadata": "<!-- Polaris build metadata\nbuild: 2\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "build_metadata": "<!-- Polaris build metadata\nbuild: 3\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "优化骑行记录 3D 车模轨迹重走：改用等距弧长运动轴与向心 Catmull-Rom 样条，彻底解决途中卡住不动、突然加速及掉帧瞬移问题。",
-        "精简仪表「仪表尺寸」与 CarPlay「输出设置 → 车型」选择列表，去除下方分辨率与协议副标题，界面更清爽。",
-        "高德骑行导航路线方案预览升级为真实 Apple MapKit 交互地图，支持双指缩放查看路口及直接点击编号切换备选方案。"
+        "Upgrade dual-track Wh/km and SOC battery range self-learning with live telemetry and cloud prior",
+        "Display learned range automatically on vehicle home, battery details, and CarPlay HUD"
       ]
     }
   },

@@ -692,6 +692,7 @@ struct RideHomeView: View {
         }
         nextPage += 1
         loadedTracks.append(contentsOf: fresh)
+        RangeLearningService.shared.ingestCloudTracks(vin: vehicle.vinNo, tracks: fresh)
         groups = Self.buildGroups(days: loadedDays, tracks: loadedTracks)
     }
 
@@ -708,6 +709,7 @@ struct RideHomeView: View {
             added = true
         }
         if added, !Task.isCancelled {
+            RangeLearningService.shared.ingestCloudTracks(vin: vehicle.vinNo, tracks: extra)
             groups = Self.buildGroups(days: loadedDays, tracks: loadedTracks)
         }
     }
@@ -764,6 +766,7 @@ struct RideHomeView: View {
         nextPage = 2
         noMorePages = first.isEmpty
         loadedTracks = merged
+        RangeLearningService.shared.ingestCloudTracks(vin: vehicle.vinNo, tracks: merged)
         groups = Self.buildGroups(days: days, tracks: merged)
 
         if merged.isEmpty, days.contains(where: { $0.mileage > 0 }) {

@@ -46,9 +46,11 @@ final class SharedInstrumentDeviceRuntime: ObservableObject {
             session?.reconnectSavedController()
         }
         while !Task.isCancelled {
+            let now = Date()
+            var hostSample: DashboardBatterySample?
             if session != nil {
-                let now = Date()
                 let sample = DashboardTelemetryAdapter.battery(now: now)
+                hostSample = sample
                 // Preserve the 250ms freshness check, but do not replace identical
                 // readings or extend their original monotonic observation time.
                 if batteryRelay.shouldRelay(sample) {
@@ -62,6 +64,24 @@ final class SharedInstrumentDeviceRuntime: ObservableObject {
                         hostBattery.clear()
                     }
                 }
+            }
+            // 双轨自学习续航实时采集：复用当前 250ms 主循环，不另起定时器或额外 BLE 轮询。
+            let battery = hostSample ?? DashboardTelemetryAdapter.projectionBattery(now: now)
+            let controller = session?.controllerReadings(now: now)
+            let packPower = battery?.normalizedPackPower(at: now)
+            let controllerPower = controller?.power.flatMap { ($0.isFinite && $0 > 0) ? $0 : nil }
+            let dischargeWatts = packPower ?? controllerPower
+            let isCharging = battery?.flow == .charging || (packPower ?? 0) < -10
+            if controller?.speed != nil || battery?.socPercent != nil || dischargeWatts != nil {
+                RangeLearningService.shared.ingestLiveFrame(
+                    speedKmh: controller?.speed,
+                    socPercent: battery?.socPercent,
+                    voltageV: battery?.voltageV ?? controller?.voltage,
+                    dischargeWatts: dischargeWatts,
+                    distanceKm: nil,
+                    isCharging: isCharging,
+                    now: now.timeIntervalSince1970
+                )
             }
             try? await Task.sleep(nanoseconds: 250_000_000)
         }
