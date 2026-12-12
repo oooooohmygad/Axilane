@@ -283,11 +283,7 @@ struct DeviceTabView: View {
         }) {
             VStack(spacing: 8) {
             HStack(spacing: 12) {
-                Image(systemName: PolarisDeviceIconCatalog.meterGroup)
-                    .font(.system(size: 20, weight: .semibold))
-                    .foregroundStyle(BentoTokens.coloredInk)
-                    .frame(width: 46, height: 46)
-                    .background(BentoAccent.sage.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius, style: .continuous))
+                PolarisDeviceBadge(symbol: PolarisDeviceIconCatalog.meterGroup, tint: PolarisDeviceStyle.meterGroupTint)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text("计量模块")
@@ -573,25 +569,25 @@ struct DeviceTabView: View {
         case .meterZX:
             let snap = zxStore.snapshot
             return AnyView(HStack(spacing: 8) {
-                summaryTile(value: snap.flatMap { $0.soc > 0 ? "\($0.soc)" : nil } ?? "--", unit: "%", label: "电量", color: Color(hex: 0x2BD1A0))
+                summaryTile(value: snap.flatMap { $0.soc > 0 ? "\($0.soc)" : nil } ?? "--", unit: "%", label: "电量", color: PolarisDeviceStyle.meterGroupTint)
                 summaryTile(value: snap.flatMap { $0.totalVoltage > 0 ? String(format: "%.1f", $0.totalVoltage) : nil } ?? "--", unit: "V", label: "电压", color: Theme.brand)
-                summaryTile(value: snap.flatMap { $0.dischargeCurrent > 0 ? String(format: "%.1f", $0.dischargeCurrent) : nil } ?? "--", unit: "A", label: "放电电流", color: .orange)
+                summaryTile(value: snap.flatMap { $0.dischargeCurrent > 0 ? String(format: "%.1f", $0.dischargeCurrent) : nil } ?? "--", unit: "A", label: "放电电流", color: Theme.orange)
                 summaryTile(value: snap.flatMap { $0.carModel.isEmpty ? nil : $0.carModel } ?? "--", unit: "", label: "车型", color: Theme.secondary)
             })
         case .meterBlueBabe:
             let t1 = blueBabeStore.table1
             return AnyView(HStack(spacing: 8) {
-                summaryTile(value: t1?.meterSOC.map { String(format: "%.0f", $0) } ?? "--", unit: "%", label: "电量", color: Color(hex: 0xF2730C))
+                summaryTile(value: t1?.meterSOC.map { String(format: "%.0f", $0) } ?? "--", unit: "%", label: "电量", color: PolarisDeviceStyle.meterGroupTint)
                 summaryTile(value: t1?.totalVoltage.map { String(format: "%.1f", $0) } ?? "--", unit: "V", label: "电压", color: Theme.brand)
-                summaryTile(value: t1?.totalCurrent.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
+                summaryTile(value: t1?.totalCurrent.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: PolarisDeviceStyle.lampTint)
                 summaryTile(value: t1?.batteryStatus ?? "--", unit: "", label: "状态", color: Theme.secondary)
             })
         case .meterDL:
             let snap = dlStore.snapshot
             return AnyView(HStack(spacing: 8) {
-                summaryTile(value: snap?.soc.map { String(format: "%.0f", $0) } ?? "--", unit: "%", label: "电量", color: Color(hex: 0x3B82F6))
+                summaryTile(value: snap?.soc.map { String(format: "%.0f", $0) } ?? "--", unit: "%", label: "电量", color: PolarisDeviceStyle.meterGroupTint)
                 summaryTile(value: snap?.totalVoltage.map { String(format: "%.1f", $0) } ?? "--", unit: "V", label: "电压", color: Theme.brand)
-                summaryTile(value: snap?.current.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: Color(hex: 0x0EA5E9))
+                summaryTile(value: snap?.current.map { String(format: "%.1f", $0) } ?? "--", unit: "A", label: "电流", color: PolarisDeviceStyle.lampTint)
                 summaryTile(value: snap?.statusText ?? "--", unit: "", label: "状态", color: Theme.secondary)
             })
         }

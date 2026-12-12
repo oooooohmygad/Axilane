@@ -2,6 +2,7 @@
   "schema": 1,
   "upstream": "zyfzsi/NinebotDash",
   "commit": "097a272dff87329dfd3f5669a5c93a4ef527a0ee",
+  "upstream_version": "1.7.1",
   "files": {
     "AudioSessionCoordinator.swift": "cf7c56c6cda8eb281b96bdab6aa55256e1c999bf",
     "BLESettingsView.swift": "51f59d7906841bcbe2a1804e9fe4662b8dd8e759",

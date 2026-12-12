@@ -25,11 +25,7 @@ struct PolarisControllerDeviceCard: View {
             }) {
                 VStack(spacing: 12) {
                     HStack(spacing: 12) {
-                        Image(systemName: DeviceKind.controllerIcon)
-                            .font(.system(size: 20, weight: .semibold))
-                            .foregroundStyle(BentoTokens.coloredInk)
-                            .frame(width: 46, height: 46)
-                            .background(BentoAccent.lavender.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius, style: .continuous))
+                        PolarisDeviceBadge(symbol: DeviceKind.controllerIcon, tint: PolarisDeviceStyle.controllerTint)
                         VStack(alignment: .leading, spacing: 4) {
                             HStack(spacing: 6) {
                                 Text("控制器").font(Theme.headline).foregroundStyle(Theme.label)
@@ -105,11 +101,7 @@ struct PolarisControllerScanEntry: View {
         if visible {
             Button(action: onSelect) {
                 HStack(spacing: 12) {
-                    Image(systemName: DeviceKind.controllerIcon)
-                        .font(.system(size: 19, weight: .semibold))
-                        .frame(width: 42, height: 42)
-                        .background(BentoAccent.lavender.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius))
-                        .foregroundStyle(BentoTokens.coloredInk)
+                    PolarisDeviceBadge(symbol: DeviceKind.controllerIcon, tint: PolarisDeviceStyle.controllerTint, size: 42, iconSize: 19)
                     VStack(alignment: .leading, spacing: 4) {
                         Text("控制器").font(Theme.headline).foregroundStyle(Theme.label)
                         Text("按控制器品牌及原有协议搜索")
@@ -135,11 +127,7 @@ struct PolarisControllerProtocolEntry: View {
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: 12) {
-                Image(systemName: DeviceKind.controllerIcon)
-                    .font(.system(size: 19, weight: .semibold))
-                    .frame(width: 42, height: 42)
-                    .background(BentoAccent.sage.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius))
-                    .foregroundStyle(BentoTokens.coloredInk)
+                PolarisDeviceBadge(symbol: DeviceKind.controllerIcon, tint: PolarisDeviceStyle.controllerTint, size: 42, iconSize: 19)
                 VStack(alignment: .leading, spacing: 4) {
                     HStack(spacing: 6) {
                         Text("控制器").font(Theme.headline).foregroundStyle(Theme.label)

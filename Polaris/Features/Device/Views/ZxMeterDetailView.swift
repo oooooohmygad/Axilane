@@ -192,7 +192,7 @@ struct ZxMeterDetailView: View {
         return AppleCard(padding: 14) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
-                    Text("保护板 BMS")
+                    Text("BMS 数据")
                         .font(.system(size: 14, weight: .bold))
                         .foregroundStyle(Theme.label)
                     Spacer()
@@ -313,7 +313,7 @@ struct ZxMeterDetailView: View {
                     metric("放电电流", snap.map { String(format: "%.1f", $0.dischargeCurrent) }, "A")
                     metric("温度", snap.flatMap { $0.temperature != 0 ? "\($0.temperature)" : nil }, "°C")
                     metric("平均单串电压", snap.map { String(format: "%.3f", $0.avgCellVoltage) }, "V")
-                    metric("保护板", snap?.protectionBoard, nil)
+                    metric("BMS", snap?.protectionBoard, nil)
                 }
             }
         }
@@ -365,11 +365,11 @@ struct ZxMeterDetailView: View {
     private func bmsBindCard(_ snap: ZxMeterSnapshot) -> some View {
         AppleCard(padding: 14) {
             VStack(alignment: .leading, spacing: 10) {
-                Text("已绑定保护板")
+                Text("已绑定 BMS")
                     .font(.system(size: 14, weight: .bold))
                     .foregroundStyle(Theme.label)
-                row("保护板名称", snap.bmsName.isEmpty ? nil : snap.bmsName)
-                row("保护板 MAC", snap.bmsMac.isEmpty ? nil : snap.bmsMac)
+                row("BMS 名称", snap.bmsName.isEmpty ? nil : snap.bmsName)
+                row("BMS MAC", snap.bmsMac.isEmpty ? nil : snap.bmsMac)
             }
         }
     }

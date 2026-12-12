@@ -55,6 +55,7 @@ public enum OrientationController {
 
 
 #if canImport(NinebotDashCore)
+import SwiftUI
 import NinebotDashCore
 
 /// 仪表「仪表尺寸」菜单：包内自足实现。
@@ -91,6 +92,23 @@ enum PolarisInstrumentMenu {
         UserDefaults.standard.string(forKey: sharedKey) ?? "auto"
     }
 
+    static func item(for id: String) -> Item? {
+        for group in groups {
+            if let match = group.items.first(where: { $0.id == id }) {
+                return match
+            }
+        }
+        return nil
+    }
+
+    static func displayTitle(for id: String, fallback: String) -> String {
+        item(for: id)?.title ?? fallback
+    }
+
+    static func displaySubtitle(for id: String, fallback: String) -> String {
+        item(for: id)?.subtitle ?? fallback
+    }
+
     static func apply(_ item: Item, controller: DashboardController) {
         UserDefaults.standard.set(item.id, forKey: sharedKey)
         guard !item.isAuto,
@@ -103,70 +121,177 @@ enum PolarisInstrumentMenu {
         selectedID == item.id
     }
 
-    // MARK: - 菜单内容
+    // MARK: - 菜单内容（与宿主 InstrumentDisplayCatalog 保持 1:1 分组与 ID 对齐）
 
-    static var groups: [Group] {
-        [
-            Group(id: "auto", title: "自动", items: [
-                Item(id: "auto", title: "自动适配", subtitle: "按仪表上报尺寸自动适配", baseModelRawValue: "")
-            ]),
-            Group(id: "ninebot", title: "九号", items: [
-                Item(id: "5inch", title: "九号 5 寸", subtitle: "848×480 · 主力推荐", baseModelRawValue: "5inch"),
-                Item(id: "4.3inch", title: "九号 4.3 寸", subtitle: "480×272 · 紧凑小屏（实验）", baseModelRawValue: "4.3inch"),
-                Item(id: "7inch", title: "九号 7 寸", subtitle: "1024×600 · 宽幅大屏（实验）", baseModelRawValue: "7inch"),
-            ]),
-            Group(id: "zeeho", title: "极核", items: [
-                Item(id: "zeeho6.2inch", title: "极核 6.2 寸", subtitle: "1024×480 · PXC", baseModelRawValue: "zeeho6.2inch"),
-                Item(id: "zeehoae3", title: "极核 AE3 5 寸", subtitle: "1600×770 · PXC", baseModelRawValue: "zeehoae3"),
-            ]),
-            Group(id: "tailing", title: "台铃", items: [
-                Item(id: "tailing43", title: "台铃 4.3 寸 TL-DASH-V2", subtitle: "480×272 · PXC", baseModelRawValue: "4.3inch"),
-                Item(id: "tailing7", title: "台铃 7 寸", subtitle: "1024×600 · 反向 TCP", baseModelRawValue: "7inch"),
-            ]),
-            Group(id: "cfmoto", title: "春风", items: [
-                Item(id: "cfmoto5", title: "春风 5 寸", subtitle: "800×386 · PXC", baseModelRawValue: "5inch"),
-                Item(id: "cfmoto62", title: "春风 6.2 寸", subtitle: "1024×515 · PXC", baseModelRawValue: "zeeho6.2inch"),
-                Item(id: "cfmoto800MTX", title: "春风 800MT-X", subtitle: "1024×515 · EasyConn", baseModelRawValue: "zeeho6.2inch"),
-            ]),
-            Group(id: "kove", title: "凯越", items: [
-                Item(id: "kove800XHard", title: "凯越 800X 硬汉", subtitle: "1280×640 · EYLink", baseModelRawValue: "7inch"),
-                Item(id: "kove625X", title: "凯越 625X", subtitle: "640×480 · Yunmo", baseModelRawValue: "5inch"),
-                Item(id: "kove450RR", title: "凯越 450RR / 450R", subtitle: "640×352 · EYLink", baseModelRawValue: "5inch"),
-                Item(id: "kove650", title: "凯越 650", subtitle: "640×480 · Erya", baseModelRawValue: "5inch"),
-            ]),
-            Group(id: "honda", title: "本田", items: [
-                Item(id: "hondaNS150LA", title: "本田 NS150LA", subtitle: "896×768 · EasyConn", baseModelRawValue: "7inch"),
-                Item(id: "hondaNS150GX", title: "本田 NS150GX", subtitle: "1600×700 · EasyConn", baseModelRawValue: "zeehoae3"),
-            ]),
-            Group(id: "zongshen", title: "赛科龙", items: [
-                Item(id: "zongshenRT150E", title: "赛科龙 RT150E 竖屏", subtitle: "480×720 · PXC", baseModelRawValue: "5inch"),
-            ]),
-            Group(id: "zxmoto", title: "张雪", items: [
-                Item(id: "zxmoto820R", title: "张雪 820R", subtitle: "800×400 · EYLink", baseModelRawValue: "5inch"),
-            ]),
-            Group(id: "qjiang", title: "钱江", items: [
-                Item(id: "qjSaisai600RS", title: "钱江 赛 600RS", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
-            ]),
-            Group(id: "haojue", title: "豪爵", items: [
-                Item(id: "sundiroUFR150", title: "豪爵 UFR150 VVL", subtitle: "800×384 · PXC", baseModelRawValue: "5inch"),
-            ]),
-            Group(id: "voge", title: "无极", items: [
-                Item(id: "voge250RR", title: "无极 250RR", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
-                Item(id: "vogeDS800X", title: "无极 DS800X", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
-            ]),
-            Group(id: "benelli", title: "贝纳利", items: [
-                Item(id: "benelli552X", title: "贝纳利 552X", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
-            ]),
-            Group(id: "zontes", title: "升仕", items: [
-                Item(id: "zontes150D", title: "升仕 150D", subtitle: "1280×720 · EasyConn", baseModelRawValue: "7inch"),
-                Item(id: "moriniXCape1200", title: "莫里尼 X-Cape 1200", subtitle: "1024×464 · Yunmo", baseModelRawValue: "zeeho6.2inch"),
-            ]),
-            Group(id: "shouqu", title: "首驱", items: [
-                Item(id: "shouqu43", title: "首驱 4.3 寸", subtitle: "960×416 · 首驱 TCP", baseModelRawValue: "4.3inch"),
-                Item(id: "shouqu5", title: "首驱 5 寸", subtitle: "800×432 · 首驱 TCP", baseModelRawValue: "5inch"),
-                Item(id: "shouqu62", title: "首驱 6.2 寸", subtitle: "1024×512 · 首驱 TCP", baseModelRawValue: "zeeho6.2inch"),
-            ]),
-        ]
+    static let groups: [Group] = [
+        Group(id: "auto", title: "自动", items: [
+            Item(id: "auto", title: "自动适配", subtitle: "按仪表上报尺寸自动适配", baseModelRawValue: "")
+        ]),
+        Group(id: "ninebot", title: "九号", items: [
+            Item(id: "5inch", title: "九号 5 寸", subtitle: "848×480 · 主力推荐", baseModelRawValue: "5inch"),
+            Item(id: "4.3inch", title: "九号 4.3 寸（实验）", subtitle: "480×272 · 紧凑小屏", baseModelRawValue: "4.3inch"),
+            Item(id: "7inch", title: "九号 7 寸（实验）", subtitle: "1024×600 · 宽幅大屏", baseModelRawValue: "7inch"),
+        ]),
+        Group(id: "zeeho", title: "极核", items: [
+            Item(id: "zeeho6.2inch", title: "极核 6.2 寸（实验）", subtitle: "1024×480 · PXC", baseModelRawValue: "zeeho6.2inch"),
+            Item(id: "zeehoae3", title: "极核 AE3 5 寸（实验）", subtitle: "1600×770 · PXC", baseModelRawValue: "zeehoae3"),
+            Item(id: "zeehoAE6", title: "极核 AE6", subtitle: "1024×484 · PXC", baseModelRawValue: "zeeho6.2inch"),
+            Item(id: "zeehoAE5i", title: "极核 AE5i / AE5i Pro", subtitle: "2048×968 · PXC", baseModelRawValue: "zeeho6.2inch"),
+            Item(id: "zeehoAE2Pro", title: "极核 AE2 Pro 5 寸", subtitle: "1600×770 · PXC", baseModelRawValue: "zeehoae3"),
+        ]),
+        Group(id: "tailing", title: "台铃", items: [
+            Item(id: "tailing43", title: "台铃 4.3 寸 TL-DASH-V2", subtitle: "480×272 · PXC", baseModelRawValue: "4.3inch"),
+            Item(id: "tailing7", title: "台铃 7 寸", subtitle: "1024×600 · 反向 TCP", baseModelRawValue: "7inch"),
+        ]),
+        Group(id: "cfmoto", title: "春风", items: [
+            Item(id: "cfmoto5", title: "春风 5 寸", subtitle: "800×386 · PXC", baseModelRawValue: "5inch"),
+            Item(id: "cfmoto62", title: "春风 6.2 寸", subtitle: "1024×515 · PXC", baseModelRawValue: "zeeho6.2inch"),
+            Item(id: "cfmoto800MTX", title: "春风 800MT-X（竖屏）", subtitle: "1024×515 · EasyConn", baseModelRawValue: "zeeho6.2inch"),
+            Item(id: "cfmoto700MT", title: "春风 700MT-ADV", subtitle: "1024×515 · EasyConn", baseModelRawValue: "zeeho6.2inch"),
+            Item(id: "cfmoto500SR", title: "春风 500SR", subtitle: "800×386 · EasyConn", baseModelRawValue: "5inch"),
+        ]),
+        Group(id: "kove", title: "凯越", items: [
+            Item(id: "kove800XHard", title: "凯越 800X 硬汉", subtitle: "1280×640 · EYLink", baseModelRawValue: "7inch"),
+            Item(id: "kove625X", title: "凯越 625X", subtitle: "640×480 · Yunmo", baseModelRawValue: "5inch"),
+            Item(id: "kove450RR", title: "凯越 450RR / 450R", subtitle: "640×352 · EYLink", baseModelRawValue: "5inch"),
+            Item(id: "kove450RRHighPerf", title: "凯越 450RR 高性能版", subtitle: "800×480 · Erya", baseModelRawValue: "5inch"),
+            Item(id: "kove450Rally", title: "凯越 450 Rally", subtitle: "1280×640 · ThinkerRide", baseModelRawValue: "7inch"),
+            Item(id: "kove800XTravel24", title: "凯越 800X 旅行版 24 款", subtitle: "600×1024 · Kove24", baseModelRawValue: "7inch"),
+            Item(id: "kove650", title: "凯越 650", subtitle: "640×480 · Erya", baseModelRawValue: "5inch"),
+            Item(id: "kove800XEasyConn", title: "凯越 800X（EasyConn 档）", subtitle: "448×832 · EasyConn", baseModelRawValue: "7inch"),
+        ]),
+        Group(id: "honda", title: "本田", items: [
+            Item(id: "hondaNS150LA", title: "本田 NS150LA", subtitle: "896×768 · EasyConn", baseModelRawValue: "7inch"),
+            Item(id: "hondaNS150GX", title: "本田 NS150GX 25 款", subtitle: "1600×700 · EasyConn", baseModelRawValue: "zeehoae3"),
+            Item(id: "hondaNS125LA", title: "本田 NS125LA ABS 5 寸", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
+            Item(id: "hondaNWG150", title: "五羊本田 NWG150", subtitle: "800×480 · PXC", baseModelRawValue: "5inch"),
+        ]),
+        Group(id: "zongshen", title: "赛科龙", items: [
+            Item(id: "zongshenRT150E", title: "赛科龙 RT150E 5 寸竖屏", subtitle: "480×720 · PXC", baseModelRawValue: "5inch"),
+        ]),
+        Group(id: "zxmoto", title: "张雪", items: [
+            Item(id: "zxmoto820R", title: "张雪 820R", subtitle: "800×400 · EYLink", baseModelRawValue: "5inch"),
+            Item(id: "zxmoto500RR", title: "张雪 500RR 25/26 款", subtitle: "800×400 · EYLink", baseModelRawValue: "5inch"),
+        ]),
+        Group(id: "qjiang", title: "钱江", items: [
+            Item(id: "qjSaisai600RS", title: "钱江 赛 600RS", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
+            Item(id: "qjSRT550", title: "钱江 SRT550", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
+        ]),
+        Group(id: "haojue", title: "豪爵", items: [
+            Item(id: "sundiroUFR150", title: "豪爵 UFR150 VVL", subtitle: "800×384 · PXC", baseModelRawValue: "5inch"),
+        ]),
+        Group(id: "voge", title: "无极", items: [
+            Item(id: "voge250RR", title: "无极 250RR", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
+            Item(id: "vogeSR150C", title: "无极 SR150C", subtitle: "480×800 · EasyConn", baseModelRawValue: "5inch"),
+            Item(id: "vogeDS800X", title: "无极 DS800X", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
+        ]),
+        Group(id: "benelli", title: "贝纳利", items: [
+            Item(id: "benelli552X", title: "贝纳利 552X", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
+            Item(id: "benelliTRK702", title: "贝纳利 TRK 702 / 702X", subtitle: "800×480 · EasyConn", baseModelRawValue: "5inch"),
+        ]),
+        Group(id: "zontes", title: "升仕", items: [
+            Item(id: "zontes150D", title: "升仕 150D", subtitle: "1280×720 · EasyConn", baseModelRawValue: "7inch"),
+            Item(id: "zontes368G", title: "升仕 368E / 368G", subtitle: "1280×720 · EasyConn", baseModelRawValue: "7inch"),
+            Item(id: "zontes703RR", title: "升仕 703RR", subtitle: "1280×720 · EasyConn", baseModelRawValue: "7inch"),
+            Item(id: "moriniXCape1200", title: "莫里尼 X-Cape 1200", subtitle: "1024×464 · Yunmo", baseModelRawValue: "zeeho6.2inch"),
+        ]),
+        Group(id: "shouqu", title: "首驱", items: [
+            Item(id: "shouqu43", title: "首驱 4.3 寸", subtitle: "960×416 · 首驱 TCP", baseModelRawValue: "4.3inch"),
+            Item(id: "shouqu5", title: "首驱 5 寸", subtitle: "800×432 · 首驱 TCP", baseModelRawValue: "5inch"),
+            Item(id: "shouqu62", title: "首驱 6.2 寸", subtitle: "1024×512 · 首驱 TCP", baseModelRawValue: "zeeho6.2inch"),
+        ]),
+    ]
+}
+
+/// 独立可滚动的仪表尺寸选择器：遵循 Apple HIG insetGrouped 分组列表与 POLARIS 极光蓝视觉。
+@MainActor
+struct PolarisInstrumentSizePickerSheet: View {
+    let selectedID: String
+    let onSelect: (PolarisInstrumentMenu.Item) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+
+    private var filteredGroups: [PolarisInstrumentMenu.Group] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return PolarisInstrumentMenu.groups }
+        return PolarisInstrumentMenu.groups.compactMap { group in
+            if group.title.localizedCaseInsensitiveContains(query) {
+                return group
+            }
+            let matched = group.items.filter {
+                $0.title.localizedCaseInsensitiveContains(query) ||
+                $0.subtitle.localizedCaseInsensitiveContains(query)
+            }
+            return matched.isEmpty ? nil : PolarisInstrumentMenu.Group(id: group.id, title: group.title, items: matched)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if filteredGroups.isEmpty {
+                    ContentUnavailableView.search(text: searchText)
+                } else {
+                    List {
+                        ForEach(filteredGroups) { group in
+                            Section {
+                                ForEach(group.items) { item in
+                                    let selected = item.id == selectedID
+                                    Button {
+                                        onSelect(item)
+                                        dismiss()
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(item.title)
+                                                    .font(.body.weight(selected ? .semibold : .regular))
+                                                    .foregroundStyle(selected ? DS.accentText : DS.textPrimary)
+                                                Text(item.subtitle)
+                                                    .font(.caption.monospacedDigit())
+                                                    .foregroundStyle(DS.textSecondary)
+                                            }
+                                            Spacer(minLength: 8)
+                                            if selected {
+                                                Image(systemName: "checkmark.circle.fill")
+                                                    .font(.system(size: 18, weight: .semibold))
+                                                    .foregroundStyle(DS.accent)
+                                            }
+                                        }
+                                        .padding(.vertical, 3)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .listRowBackground(selected ? DS.accent.opacity(0.10) : DS.surface)
+                                }
+                            } header: {
+                                Text(group.title)
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(DS.textSecondary)
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .background(DS.bg)
+            .navigationTitle("仪表尺寸")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "搜索品牌、车型或分辨率"
+            )
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                        .fontWeight(.semibold)
+                        .foregroundStyle(DS.accentText)
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 }
 #endif

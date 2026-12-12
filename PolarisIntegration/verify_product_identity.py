@@ -31,7 +31,7 @@ for info, package_type in ((app, "APPL"), (widget, "XPC!")):
     require(info.get("CFBundleInfoDictionaryVersion") == "6.0", package_type + " bundle info dictionary version")
 for key in ("CFBundleShortVersionString", "CFBundleVersion"):
     require(app[key] == widget[key], "app/widget " + key)
-require(re.fullmatch(r"\d+\.\d+\.\d+", app["CFBundleShortVersionString"]) is not None, "three-segment version")
+require(re.fullmatch(r"\d+\.[0-9]\.[0-9]", app["CFBundleShortVersionString"]) is not None, "three-segment base-10 version (minor/patch 0-9)")
 project = read("project.yml")
 for marker in ("name: Polaris\n", "  Polaris:\n", "  PolarisWidget:\n", "PRODUCT_NAME: Polaris\n", "PRODUCT_NAME: PolarisWidget\n", "        Polaris: all", "        PolarisWidget: all"):
     require(marker in project, marker)

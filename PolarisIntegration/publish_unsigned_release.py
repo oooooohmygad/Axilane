@@ -30,7 +30,7 @@ def main():
     require(cfg["release_enabled"] and cfg["release_repository"] == os.environ["GITHUB_REPOSITORY"], "release disabled")
     expected = cfg["release_candidate"]
     version = expected["version"]
-    require(re.fullmatch(r"[0-9]+\.[0-9]+\.[0-9]+", version), "invalid version")
+    require(re.fullmatch(r"[0-9]+\.[0-9]\.[0-9]", version), "invalid base-10 version (minor/patch 0-9)")
     require(isinstance(expected["build"], int) and expected["build"] > 0, "invalid build")
     tag = "v" + version
     require(expected["tag"] == tag and expected["ipa"] == "Polaris-" + version + ".ipa", "metadata mismatch")

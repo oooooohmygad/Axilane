@@ -490,7 +490,7 @@ struct BMSDetailView: View {
 
     private var cellsPlaceholder: String {
         if !connected { return "连接设备后显示单体电压" }
-        if source.supportsCells { return "等待保护板单体数据…" }
+        if source.supportsCells { return "等待 BMS 单体数据…" }
         return "该计量模块不上报逐串电压，仅提供最高/最低/压差"
     }
 

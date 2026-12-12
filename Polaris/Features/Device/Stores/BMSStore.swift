@@ -112,7 +112,7 @@ final class BMSStore: ObservableObject {
         huangjin.reset()
         if brand == .huangjin { realtime = nil; channelStatus = "等待黄金锂电数据" }
         daly.reset()
-        appendLog("保护板协议：\(brand.title)")
+        appendLog("BMS 协议：\(brand.title)")
         ble.registerDataHandler("bms") { [weak self] data in
             Task { @MainActor in
                 guard let self, self.dashboardConnection == connection else { return }

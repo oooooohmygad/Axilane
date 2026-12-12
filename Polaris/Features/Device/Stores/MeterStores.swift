@@ -419,7 +419,7 @@ final class ZxMeterStore: ObservableObject {
             case ZxMeterCommand.bms:
                 // 响应头按 [2]==01 [4]==10 [6]==0A 校验，不依赖 [5]==0xA0
                 guard frame[2] == 0x01, frame[4] == 0x10, let snap = snapshot else { continue }
-                let boardBound = !snap.protectionBoard.isEmpty && snap.protectionBoard != "未绑定保护板"
+                let boardBound = !snap.protectionBoard.isEmpty && snap.protectionBoard != "未绑定 BMS"
                 if let parsed = ZxMeterProtocol.parseBMS(frame,
                                                          firmware: snap.firmwareVersion,
                                                          software: snap.softwareVersion,

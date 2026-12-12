@@ -95,11 +95,11 @@ enum ZxMeterProtocol {
 
     /// 保护板类型（protection_board_list）
     static let protectionBoards: [UInt8: String] = [
-        0x01: "蚂蚁保护板", 0x05: "蚂蚁保护板", 0x03: "极空保护板", 0x04: "嘉百达保护板",
+        0x01: "蚂蚁 BMS", 0x05: "蚂蚁 BMS", 0x03: "极空 BMS", 0x04: "嘉百达 BMS",
         0x0D: "比亚迪电池", 0x06: "亿纬电池", 0x14: "国轩黄金锂电", 0x15: "天能-TN",
-        0x34: "超威锂电", 0x24: "闪充智行-嘉百达", 0x16: "明唐保护板", 0x17: "弗铭BMS",
-        0x18: "劲元BMS", 0x26: "闪充智行-明唐", 0x36: "新能安6058-M", 0x07: "达锂保护板",
-        0x08: "佰铭诚保护板", 0x09: "百维保护板", 0x0A: "星恒电池", 0x0B: "锂神锂保安-华集源",
+        0x34: "超威锂电", 0x24: "闪充智行-嘉百达", 0x16: "明唐 BMS", 0x17: "弗铭 BMS",
+        0x18: "劲元 BMS", 0x26: "闪充智行-明唐", 0x36: "新能安6058-M", 0x07: "达锂 BMS",
+        0x08: "佰铭诚 BMS", 0x09: "百维 BMS", 0x0A: "星恒电池", 0x0B: "锂神锂保安-华集源",
         0x0C: "小哈电池", 0x12: "彦阳BPU硬件板", 0x02: "彦阳BCU协议板", 0x19: "铁塔-天邦达",
         0x1A: "超力源", 0x1B: "厚能BMS", 0x1C: "新能安BMS", 0x1E: "锂动精灵",
         0x1F: "优旦", 0x20: "新途", 0x21: "澄芯", 0x22: "克林", 0x23: "乐充",
@@ -253,7 +253,7 @@ enum ZxMeterProtocol {
             snap.avgCellVoltage = Double(UInt16(t[40]) << 8 | UInt16(t[41])) * 0.001
         }
         if t.count > 42 {
-            snap.protectionBoard = protectionBoards[t[42]] ?? "未绑定保护板"
+            snap.protectionBoard = protectionBoards[t[42]] ?? "未绑定 BMS"
         }
         snap.isCharging = t.count > 43 ? t[43] == 1 : false
         if t.count > 47 {

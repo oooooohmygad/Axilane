@@ -281,7 +281,7 @@ enum BlueBabeMeterProtocol {
         t.connectionStatus = ["未连接", "连接中", "未激活", "已激活"][min(Int(connRaw), 3)]
         t.commStatus = uint(slice(hex, start: 49, length: 1)) == 1 ? "通信成功" : "未通信成功"
         let boardRaw = uint(slice(hex, start: 50, length: 1))
-        t.protectionBoard = ["蚂蚁保护板", "彦阳保护板", "极空保护板", "嘉佰达保护板"][min(Int(boardRaw), 3)]
+        t.protectionBoard = ["蚂蚁 BMS", "彦阳 BMS", "极空 BMS", "嘉佰达 BMS"][min(Int(boardRaw), 3)]
         let macHex = slice(hex, start: 51, length: 6)
         if !macHex.isEmpty, uint(macHex) != 0 {
             t.boundDeviceMac = (0..<macHex.count / 2).map { i in
@@ -297,7 +297,7 @@ enum BlueBabeMeterProtocol {
         let devMac = slice(hex, start: 105, length: 6)
         if !devMac.isEmpty, uint(devMac) != 0 { t.deviceMac = devMac }
         let calcRaw = uint(slice(hex, start: 111, length: 1))
-        t.batteryCalcMethod = ["同步保护板", "电量计OCV计算", "智能计算"][min(Int(calcRaw), 2)]
+        t.batteryCalcMethod = ["同步 BMS", "电量计OCV计算", "智能计算"][min(Int(calcRaw), 2)]
         t.ocvSoc = value(slice(hex, start: 112, length: 2), places: 1, signed: false)
         t.boardSyncedSoc = value(slice(hex, start: 114, length: 2), places: 1, signed: false)
         return t
@@ -320,7 +320,7 @@ enum BlueBabeMeterProtocol {
         t.batterySerial2 = ascii(slice(hex, start: 86, length: 24))
         t.batterySerial3 = ascii(slice(hex, start: 110, length: 24))
         let calcRaw = uint(slice(hex, start: 218, length: 1))
-        t.batteryCalcMethod = calcRaw == 0 ? nil : ["同步保护板", "电量计OCV计算", "智能计算"][min(Int(calcRaw), 2)]
+        t.batteryCalcMethod = calcRaw == 0 ? nil : ["同步 BMS", "电量计OCV计算", "智能计算"][min(Int(calcRaw), 2)]
         return t
     }
 }

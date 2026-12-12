@@ -119,14 +119,10 @@ struct PolarisCompatibleBatteryScanEntry: View {
     var body: some View {
         Button(action: onSelect) {
             HStack(spacing: 12) {
-                Image(systemName: PolarisDeviceIconCatalog.battery)
-                    .font(.system(size: 19, weight: .semibold))
-                    .frame(width: 42, height: 42)
-                    .background(BentoAccent.sage.fill, in: RoundedRectangle(cornerRadius: BentoTokens.controlRadius))
-                    .foregroundStyle(BentoTokens.coloredInk)
+                PolarisDeviceBadge(symbol: PolarisDeviceIconCatalog.battery, tint: PolarisDeviceStyle.bmsTint, size: 42, iconSize: 19)
                 VStack(alignment: .leading, spacing: 4) {
                     Text("兼容电池协议").font(Theme.headline).foregroundStyle(Theme.label)
-                    Text("保护板 / 计量模块 · 原有兼容协议及电量来源")
+                    Text("BMS / 计量模块 · 原有兼容协议及电量来源")
                         .font(Theme.caption).foregroundStyle(Theme.secondary)
                 }
                 Spacer(minLength: 4)

@@ -325,19 +325,19 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.40",
-      "build": 410,
-      "tag": "v1.0.40",
-      "name": "Polaris v1.0.40",
-      "ipa": "Polaris-1.0.40.ipa",
-      "state": "Rebranded to POLARIS with Kinetic P emblem, EV startup animation, Aurora Blue palette and NinebotDash v1.7.1 upstream sync",
-      "build_metadata": "<!-- Polaris build metadata\nbuild: 410\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.0",
+      "build": 1,
+      "tag": "v1.0.0",
+      "name": "Polaris v1.0.0",
+      "ipa": "Polaris-1.0.0.ipa",
+      "state": "POLARIS 1.0.0 initial release with Kinetic P brand, NinebotDash v1.7.1, Aurora Blue device UI, and picker/scale fixes",
+      "build_metadata": "<!-- Polaris build metadata\nbuild: 1\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "品牌全面升级为 POLARIS（仓库与工程同步更名为 Polaris）：03 极速折刃 P 车标级图标、5 阶段车机级开机扫光动画与极光渐变蓝主题。",
-        "同步上游 NinebotDash 至 v1.7.1 (Build 34 / 097a272d)：新增雁鑫（VIT MCU）只读蓝牙控制器支持与极核仪表记忆自动重连。",
-        "同步上游仪表增强：4.3 寸 TFT 投屏字体颜色切换、0% 壁纸暗度可读性提示、25 km/h 速度刻度限显与社区主题遥测修复。",
-        "修复上游 VCU 0x03 误判上电及投屏期间重新上电自动拉起 TFT 问题，补充 BLE 续航模式切换。",
-        "启用独立 Bundle ID（com.hanlin.polaris）与 App Group（group.com.hanlin.polaris），内置 MFi 打包规则保持不变。"
+        "POLARIS 1.0.0 正式首发：03 极速折刃 P 车标级图标、5 阶段车机级开机扫光动画与极光渐变蓝主题（深/浅双模对比度合规）。",
+        "同步内置上游 NinebotDash v1.7.1（097a272d）并自动对齐主题市场内核版本校验，完整支持热加载主题与新控制器协议。",
+        "重构仪表「仪表尺寸」与 CarPlay「输出设置 → 车型」为 Apple HIG 品牌分组搜索弹层，彻底修复下拉回弹与双侧同步问题。",
+        "设备页全部分类重设 iOS 17 实心车规图标并统一 POLARIS 极光蓝视觉色系，「保护板」全面更名为「BMS」。",
+        "修复速度表 25 km/h 满刻度重复档位导致的选中回显异常，移除「我的」右上角调试按钮并启用满 10 进 1 版本号递增规则。"
       ]
     }
   },
