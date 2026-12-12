@@ -18,12 +18,17 @@ struct ReplayProgressPrediction {
             velocity = 0
             return
         }
+        if nominalVelocity > 0 {
+            // 已知标称播放速率时直接锁定，避免主线程偶发掉帧把 velocity 清零造成“卡住→突进”
+            velocity = nominalVelocity
+            sampledAt = time
+            return
+        }
         if let sampledAt {
             let interval = time - sampledAt
             let delta = current - previous
             if interval > 0.002, interval < 0.25, delta >= 0, delta < 0.08 {
-                // 有标称速度时直接采用，不再从样本差分估计
-                let target = nominalVelocity > 0 ? nominalVelocity : delta / interval
+                let target = delta / interval
                 velocity += (target - velocity) * 0.4
             } else {
                 velocity = 0
@@ -34,7 +39,8 @@ struct ReplayProgressPrediction {
 
     func progress(from current: Double, at time: TimeInterval) -> Double {
         guard let sampledAt else { return current }
-        let elapsed = min(0.08, max(0, time - sampledAt))
+        let cap = nominalVelocity > 0 ? 0.16 : 0.08
+        let elapsed = min(cap, max(0, time - sampledAt))
         return min(1, max(0, current + velocity * elapsed))
     }
 }

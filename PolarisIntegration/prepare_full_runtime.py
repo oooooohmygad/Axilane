@@ -207,10 +207,6 @@ struct PolarisNativeDiagnosticLogs: View {
                         HStack(spacing: 12) {
                             SettingsLabel(
                                 title: "仪表尺寸",
-                                subtitle: PolarisInstrumentMenu.displaySubtitle(
-                                    for: polarisSelectedTargetID,
-                                    fallback: controller.dashboardModel.pickerSubtitle
-                                ),
                                 icon: "display",
                                 tint: DS.accent
                             )
@@ -486,6 +482,349 @@ def adapt_hot_theme_market(text):
     )
     return text
 
+def adapt_navigation_sheet(text):
+    text = replace_once(text, "import SwiftUI\n", "import SwiftUI\nimport MapKit\n")
+    text = replace_once(
+        text,
+        """                    RouteOptionsOverviewMap(routes: routes, selectedIndex: selectedIdx)
+                        .frame(height: 152)""",
+        """                    RouteOptionsOverviewMap(
+                        routes: routes,
+                        selectedIndex: selectedIdx,
+                        onSelectRoute: { controller.selectCandidateRoute(index: $0) }
+                    )
+                        .frame(height: 210)
+                        .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(DS.border.opacity(0.65), lineWidth: 0.75)
+                        )""",
+    )
+    marker = "/// Lightweight zero-API-cost vector comparison preview for up to 3 Amap candidate routes.\nprivate struct RouteOptionsOverviewMap: View {"
+    end_marker = "\n#endif"
+    if marker not in text:
+        raise ValueError("Host anchor changed: RouteOptionsOverviewMap")
+    start_idx = text.index(marker)
+    end_idx = text.rindex(end_marker)
+    replacement = '''/// Real Apple MapKit route comparison map for Amap candidate routes (GCJ-02 aligns natively on China MapKit).
+private struct RouteOptionsOverviewMap: View {
+    let routes: [NavigationRoute]
+    let selectedIndex: Int
+    var onSelectRoute: ((Int) -> Void)? = nil
+
+    var body: some View {
+        PolarisRouteOptionsMapView(
+            routes: routes,
+            selectedIndex: selectedIndex,
+            onSelectRoute: onSelectRoute
+        )
+    }
+}
+
+private final class PolarisRoutePolyline: MKPolyline {
+    var routeIndex: Int = 0
+    var isSelected: Bool = false
+    var isCasing: Bool = false
+}
+
+private final class PolarisRouteBadgeAnnotation: NSObject, MKAnnotation {
+    enum Kind {
+        case origin
+        case destination
+        case routeNumber(Int, Bool)
+    }
+    let coordinate: CLLocationCoordinate2D
+    let kind: Kind
+
+    init(coordinate: CLLocationCoordinate2D, kind: Kind) {
+        self.coordinate = coordinate
+        self.kind = kind
+    }
+}
+
+private struct PolarisRouteOptionsMapView: UIViewRepresentable {
+    let routes: [NavigationRoute]
+    let selectedIndex: Int
+    let onSelectRoute: ((Int) -> Void)?
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator(onSelectRoute: onSelectRoute)
+    }
+
+    func makeUIView(context: Context) -> MKMapView {
+        let map = MKMapView(frame: .zero)
+        map.delegate = context.coordinator
+        map.showsUserLocation = false
+        map.showsCompass = false
+        map.showsScale = false
+        map.isRotateEnabled = false
+        map.isPitchEnabled = false
+        map.isZoomEnabled = true
+        map.isScrollEnabled = true
+        let config = MKStandardMapConfiguration(elevationStyle: .flat, emphasisStyle: .muted)
+        config.pointOfInterestFilter = .excludingAll
+        map.preferredConfiguration = config
+        context.coordinator.apply(routes: routes, selectedIndex: selectedIndex, to: map)
+        return map
+    }
+
+    func updateUIView(_ map: MKMapView, context: Context) {
+        context.coordinator.onSelectRoute = onSelectRoute
+        context.coordinator.apply(routes: routes, selectedIndex: selectedIndex, to: map)
+    }
+
+    final class Coordinator: NSObject, MKMapViewDelegate {
+        var onSelectRoute: ((Int) -> Void)?
+        private var lastFingerprint: String = ""
+        private var lastSelectedIndex: Int = -1
+
+        init(onSelectRoute: ((Int) -> Void)?) {
+            self.onSelectRoute = onSelectRoute
+        }
+
+        func apply(routes: [NavigationRoute], selectedIndex: Int, to map: MKMapView) {
+            let sampled = routes.map { $0.sampledOverviewPoints(maxPoints: 180) }
+            let safeSel = max(0, min(sampled.count - 1, selectedIndex))
+            let fp = fingerprint(sampled)
+            let routesChanged = fp != lastFingerprint
+            guard routesChanged || safeSel != lastSelectedIndex else { return }
+            lastFingerprint = fp
+            lastSelectedIndex = safeSel
+
+            map.removeOverlays(map.overlays)
+            map.removeAnnotations(map.annotations)
+
+            var unionRect = MKMapRect.null
+
+            // Unselected routes first
+            for (idx, pts) in sampled.enumerated() where idx != safeSel && pts.count >= 2 {
+                let coords = pts.map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+                let poly = PolarisRoutePolyline(coordinates: coords, count: coords.count)
+                poly.routeIndex = idx
+                poly.isSelected = false
+                poly.isCasing = false
+                map.addOverlay(poly, level: .aboveRoads)
+                unionRect = unionRect.union(poly.boundingMapRect)
+            }
+
+            // Selected route on top (outer casing + inner Aurora Blue stroke)
+            if sampled.indices.contains(safeSel), sampled[safeSel].count >= 2 {
+                let coords = sampled[safeSel].map { CLLocationCoordinate2D(latitude: $0.latitude, longitude: $0.longitude) }
+                let casing = PolarisRoutePolyline(coordinates: coords, count: coords.count)
+                casing.routeIndex = safeSel
+                casing.isSelected = true
+                casing.isCasing = true
+                map.addOverlay(casing, level: .aboveRoads)
+
+                let line = PolarisRoutePolyline(coordinates: coords, count: coords.count)
+                line.routeIndex = safeSel
+                line.isSelected = true
+                line.isCasing = false
+                map.addOverlay(line, level: .aboveRoads)
+                unionRect = unionRect.union(line.boundingMapRect)
+            }
+
+            // Route number badges when multiple candidates exist
+            if sampled.count > 1 {
+                let order = sampled.indices.filter { $0 != safeSel } + [safeSel]
+                for idx in order {
+                    let pts = sampled[idx]
+                    guard pts.count >= 2 else { continue }
+                    let anchor = bestSeparatedPoint(for: idx, in: sampled)
+                    let coord = CLLocationCoordinate2D(latitude: anchor.latitude, longitude: anchor.longitude)
+                    map.addAnnotation(PolarisRouteBadgeAnnotation(coordinate: coord, kind: .routeNumber(idx, idx == safeSel)))
+                }
+            }
+
+            // Origin & Destination markers
+            if let activePts = sampled.indices.contains(safeSel) ? sampled[safeSel] : sampled.first,
+               let startPt = activePts.first,
+               let endPt = activePts.last {
+                map.addAnnotation(
+                    PolarisRouteBadgeAnnotation(
+                        coordinate: CLLocationCoordinate2D(latitude: startPt.latitude, longitude: startPt.longitude),
+                        kind: .origin
+                    )
+                )
+                map.addAnnotation(
+                    PolarisRouteBadgeAnnotation(
+                        coordinate: CLLocationCoordinate2D(latitude: endPt.latitude, longitude: endPt.longitude),
+                        kind: .destination
+                    )
+                )
+            }
+
+            if routesChanged, !unionRect.isNull, unionRect.size.width + unionRect.size.height > 0 {
+                let padding = UIEdgeInsets(top: 34, left: 32, bottom: 34, right: 32)
+                map.setVisibleMapRect(unionRect, edgePadding: padding, animated: false)
+            }
+        }
+
+        func mapView(_ mapView: MKMapView, rendererFor overlay: MKOverlay) -> MKOverlayRenderer {
+            guard let poly = overlay as? PolarisRoutePolyline else {
+                return MKOverlayRenderer(overlay: overlay)
+            }
+            let renderer = MKPolylineRenderer(polyline: poly)
+            renderer.lineCap = .round
+            renderer.lineJoin = .round
+            let isDark = mapView.traitCollection.userInterfaceStyle == .dark
+            if poly.isSelected {
+                if poly.isCasing {
+                    renderer.strokeColor = isDark
+                        ? UIColor(red: 0.02, green: 0.09, blue: 0.16, alpha: 0.90)
+                        : UIColor.white.withAlphaComponent(0.95)
+                    renderer.lineWidth = 7.5
+                } else {
+                    renderer.strokeColor = isDark
+                        ? UIColor(red: 0x5C / 255.0, green: 0xC8 / 255.0, blue: 1.0, alpha: 1.0)
+                        : UIColor(red: 0x0B / 255.0, green: 0x61 / 255.0, blue: 0xB8 / 255.0, alpha: 1.0)
+                    renderer.lineWidth = 4.6
+                }
+            } else {
+                renderer.strokeColor = isDark
+                    ? UIColor(red: 0.56, green: 0.67, blue: 0.80, alpha: 0.55)
+                    : UIColor(red: 0.36, green: 0.47, blue: 0.60, alpha: 0.62)
+                renderer.lineWidth = 3.6
+            }
+            return renderer
+        }
+
+        func mapView(_ mapView: MKMapView, viewFor annotation: MKAnnotation) -> MKAnnotationView? {
+            guard let badge = annotation as? PolarisRouteBadgeAnnotation else { return nil }
+            let reuseID = "polaris.nav.route.badge"
+            let view = mapView.dequeueReusableAnnotationView(withIdentifier: reuseID)
+                ?? MKAnnotationView(annotation: badge, reuseIdentifier: reuseID)
+            view.annotation = badge
+            view.canShowCallout = false
+            view.displayPriority = .required
+            let isDark = mapView.traitCollection.userInterfaceStyle == .dark
+            switch badge.kind {
+            case .origin:
+                view.image = badgeImage(
+                    text: "起",
+                    fill: UIColor(red: 0.06, green: 0.46, blue: 0.29, alpha: 1),
+                    textColor: .white,
+                    borderColor: .white,
+                    diameter: 24
+                )
+                view.zPriority = MKAnnotationViewZPriority(rawValue: 900)
+            case .destination:
+                view.image = badgeImage(
+                    text: "终",
+                    fill: UIColor(red: 0.86, green: 0.22, blue: 0.24, alpha: 1),
+                    textColor: .white,
+                    borderColor: .white,
+                    diameter: 24
+                )
+                view.zPriority = MKAnnotationViewZPriority(rawValue: 910)
+            case .routeNumber(let idx, let isSel):
+                let fill: UIColor
+                let textCol: UIColor
+                if isSel {
+                    fill = isDark
+                        ? UIColor(red: 0x5C / 255.0, green: 0xC8 / 255.0, blue: 1.0, alpha: 1.0)
+                        : UIColor(red: 0x0B / 255.0, green: 0x61 / 255.0, blue: 0xB8 / 255.0, alpha: 1.0)
+                    textCol = isDark ? UIColor(red: 0.02, green: 0.08, blue: 0.14, alpha: 1) : .white
+                } else {
+                    fill = isDark
+                        ? UIColor(red: 0.12, green: 0.18, blue: 0.27, alpha: 0.94)
+                        : UIColor(red: 0.24, green: 0.34, blue: 0.46, alpha: 0.92)
+                    textCol = .white
+                }
+                view.image = badgeImage(
+                    text: "\\(idx + 1)",
+                    fill: fill,
+                    textColor: textCol,
+                    borderColor: .white,
+                    diameter: isSel ? 23 : 20
+                )
+                view.zPriority = MKAnnotationViewZPriority(rawValue: isSel ? 850 : 750)
+            }
+            return view
+        }
+
+        func mapView(_ mapView: MKMapView, didSelect view: MKAnnotationView) {
+            guard let badge = view.annotation as? PolarisRouteBadgeAnnotation else { return }
+            mapView.deselectAnnotation(badge, animated: false)
+            if case .routeNumber(let idx, _) = badge.kind {
+                onSelectRoute?(idx)
+            }
+        }
+
+        private func badgeImage(
+            text: String,
+            fill: UIColor,
+            textColor: UIColor,
+            borderColor: UIColor,
+            diameter: CGFloat
+        ) -> UIImage {
+            let pad: CGFloat = 4
+            let size = CGSize(width: diameter + pad * 2, height: diameter + pad * 2)
+            return UIGraphicsImageRenderer(size: size).image { ctx in
+                let cg = ctx.cgContext
+                let circleRect = CGRect(x: pad, y: pad, width: diameter, height: diameter)
+                cg.setShadow(offset: CGSize(width: 0, height: 1.5), blur: 4, color: UIColor.black.withAlphaComponent(0.30).cgColor)
+                fill.setFill()
+                UIBezierPath(ovalIn: circleRect).fill()
+                cg.setShadow(offset: .zero, blur: 0, color: nil)
+                borderColor.setStroke()
+                let border = UIBezierPath(ovalIn: circleRect.insetBy(dx: 0.8, dy: 0.8))
+                border.lineWidth = 1.6
+                border.stroke()
+                let attrs: [NSAttributedString.Key: Any] = [
+                    .font: UIFont.systemFont(ofSize: diameter >= 23 ? 11 : 10, weight: .bold),
+                    .foregroundColor: textColor,
+                ]
+                let ns = text as NSString
+                let sz = ns.size(withAttributes: attrs)
+                ns.draw(
+                    at: CGPoint(x: circleRect.midX - sz.width / 2, y: circleRect.midY - sz.height / 2),
+                    withAttributes: attrs
+                )
+            }
+        }
+
+        private func fingerprint(_ sampled: [[NavigationGeoPoint]]) -> String {
+            sampled.map { pts in
+                guard let a = pts.first, let b = pts.last else { return "0" }
+                return "\\(pts.count):\\(Int(a.latitude * 10000)),\\(Int(a.longitude * 10000))->\\(Int(b.latitude * 10000)),\\(Int(b.longitude * 10000))"
+            }.joined(separator: "|")
+        }
+
+        private func bestSeparatedPoint(for routeIdx: Int, in all: [[NavigationGeoPoint]]) -> NavigationGeoPoint {
+            let pts = all[routeIdx]
+            let lo = max(1, pts.count / 5)
+            let hi = max(lo, min(pts.count - 2, (pts.count * 4) / 5))
+            let midLat = pts[pts.count / 2].latitude
+            let cosLat = max(0.15, cos(midLat * .pi / 180.0))
+            var bestPt = pts[pts.count / 2]
+            var bestMinDistSq: Double = -1.0
+            for i in lo...hi {
+                let p = pts[i]
+                var minDistSq: Double = .greatestFiniteMagnitude
+                for (otherIdx, otherPts) in all.enumerated() where otherIdx != routeIdx {
+                    let step = max(1, otherPts.count / 28)
+                    var j = 0
+                    while j < otherPts.count {
+                        let q = otherPts[j]
+                        let dx = (p.longitude - q.longitude) * cosLat
+                        let dy = p.latitude - q.latitude
+                        let d2 = dx * dx + dy * dy
+                        if d2 < minDistSq { minDistSq = d2 }
+                        j += step
+                    }
+                }
+                if minDistSq > bestMinDistSq {
+                    bestMinDistSq = minDistSq
+                    bestPt = p
+                }
+            }
+            return bestPt
+        }
+    }
+}'''
+    return text[:start_idx] + replacement + text[end_idx:]
+
 def adapt_ble(text):
     text = replace_once(text, "    override init() {\n        super.init()", """    private let hostBLE: PolarisBLEHooks
     private let hostBLEOwner = UUID()
@@ -630,6 +969,7 @@ def stage_runtime(upstream, destination):
             "ThemeGalleryView.swift": adapt_gallery,
             "ExternalControllerSettingsView.swift": adapt_external_controller_view,
             "HotThemeMarketView.swift": adapt_hot_theme_market,
+            "NavigationSheetView.swift": adapt_navigation_sheet,
         }
         if name in adapters:
             body = data.decode("utf-8")

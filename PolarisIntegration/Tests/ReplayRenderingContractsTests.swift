@@ -27,6 +27,14 @@ struct ReplayRenderingContractsTests {
         precondition(prediction.progress(from: 0.3, at: 31.5) == 0.3)
         prediction.record(from: 0.3, to: 0.3, at: 32, playing: true)
         precondition(prediction.progress(from: 0.3, at: 32.01) == 0.3)
+        // With nominalVelocity set, main-thread hiccups must not zero out velocity or stall playback.
+        prediction.setNominalVelocity(0.02)
+        prediction.record(from: 0.3, to: 0.3, at: 32.5, playing: true)
+        let advanced = prediction.progress(from: 0.3, at: 32.6)
+        precondition(abs(advanced - 0.302) < 1e-6)
+        prediction.setNominalVelocity(0)
+        prediction.record(from: 0.302, to: 0.302, at: 32.6, playing: false)
+        precondition(prediction.progress(from: 0.302, at: 34) == 0.302)
         print("Replay GLB validation, continuous chase windows and pause/resume passed")
     }
 }

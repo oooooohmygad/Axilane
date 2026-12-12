@@ -861,12 +861,46 @@ enum ReplayClock {
         return sa + (sb - sa) * fraction
     }
 
+    /// 构造「等距运动时间轴」（单位：有效米），专门驱动 3D/2D 车模匀速平滑重走：
+    /// - 4G 上报点密疏不一、红灯停顿或信号断档时，原始墙钟轴会让车模一会儿卡死不动、一会儿瞬移飞起；
+    /// - 改按相邻点真实地表弧长累积后，1x 播放下每秒在地图上推进相同的路面距离，全程匀速丝滑。
+    /// - 静止点簇（< 1m）压缩为 0.05m 过渡，多段合并断点压缩为 0.001m 瞬切，不跨城假飞。
+    static func makeMotionTimeline(
+        points: [Coordinate],
+        breaks: Set<Int> = []
+    ) -> (times: [TimeInterval], duration: TimeInterval) {
+        let count = points.count
+        guard count > 0 else { return ([], 1) }
+        guard count > 1 else { return ([0], 1) }
+
+        var acc: [TimeInterval] = Array(repeating: 0, count: count)
+        var total: Double = 0
+        for i in 0..<(count - 1) {
+            let step: Double
+            if breaks.contains(i + 1) {
+                step = 0.001
+            } else {
+                let meters = haversine(points[i], points[i + 1])
+                if meters < 1.0 {
+                    step = 0.05
+                } else {
+                    // 限制单段极端异常 GPS 飞点对整段进度的挤压
+                    step = min(meters, 1500)
+                }
+            }
+            total += step
+            acc[i + 1] = total
+        }
+        return (acc, max(total, 1))
+    }
+
     static func interpolate(
         points: [Coordinate],
         speeds: [Double],
         times: [TimeInterval],
         duration: TimeInterval,
-        progress: Double
+        progress: Double,
+        breaks: Set<Int> = []
     ) -> (point: Coordinate, speed: Double) {
         let clamped = min(max(progress, 0), 1)
         guard let first = points.first else {
@@ -881,15 +915,19 @@ enum ReplayClock {
         let n = points.count
         let i1 = index
         let i2 = min(index + 1, n - 1)
-        let i0 = max(0, index - 1)
-        let i3 = min(index + 2, n - 1)
         let t = fraction
-        let point = Coordinate(
-            latitude: catmull(points[i0].latitude, points[i1].latitude, points[i2].latitude, points[i3].latitude, t),
-            longitude: catmull(points[i0].longitude, points[i1].longitude, points[i2].longitude, points[i3].longitude, t)
-        )
         let sa = speeds.indices.contains(i1) ? speeds[i1] : 0
         let sb = speeds.indices.contains(i2) ? speeds[i2] : sa
+
+        // 跨分段断点：不做跨城插值，前半段停在上段终点、后半段直接落到下段起点
+        if breaks.contains(i2) {
+            let snap = t < 0.5 ? points[i1] : points[i2]
+            return (snap, t < 0.5 ? sa : sb)
+        }
+
+        let i0 = (i1 > 0 && !breaks.contains(i1)) ? i1 - 1 : i1
+        let i3 = (i2 + 1 < n && !breaks.contains(i2 + 1)) ? i2 + 1 : i2
+        let point = centripetalCatmullRom(points[i0], points[i1], points[i2], points[i3], t: t)
         return (point, sa + (sb - sa) * t)
     }
 
@@ -946,10 +984,60 @@ enum ReplayClock {
         return out
     }
 
-    private static func catmull(_ p0: Double, _ p1: Double, _ p2: Double, _ p3: Double, _ t: Double) -> Double {
-        let t2 = t * t
-        let t3 = t2 * t
-        return 0.5 * ((2 * p1) + (-p0 + p2) * t + (2 * p0 - 5 * p1 + 4 * p2 - p3) * t2 + (-p0 + 3 * p1 - 3 * p2 + p3) * t3)
+    /// 向心 Catmull-Rom（α = 0.5，Barry-Goldman 参数化）：
+    /// 相比均匀样条，当相邻 GPS 边长悬殊（如 0.5m 停顿后紧接 150m 断档）时，
+    /// 数学上保证零过冲、零打结、零弹射加速，弯道依然平滑自然。
+    private static func centripetalCatmullRom(
+        _ p0: Coordinate,
+        _ p1: Coordinate,
+        _ p2: Coordinate,
+        _ p3: Coordinate,
+        t u: Double
+    ) -> Coordinate {
+        let cosLat = max(0.2, cos(p1.latitude * .pi / 180))
+        let x0 = (p0.longitude - p1.longitude) * cosLat
+        let y0 = p0.latitude - p1.latitude
+        let x1 = 0.0
+        let y1 = 0.0
+        let x2 = (p2.longitude - p1.longitude) * cosLat
+        let y2 = p2.latitude - p1.latitude
+        let x3 = (p3.longitude - p1.longitude) * cosLat
+        let y3 = p3.latitude - p1.latitude
+
+        let d12 = hypot(x2 - x1, y2 - y1)
+        guard d12 > 1e-10 else { return p1 }
+
+        let d01 = hypot(x1 - x0, y1 - y0)
+        let d23 = hypot(x3 - x2, y3 - y2)
+        let dt12 = sqrt(d12)
+        let dt01 = d01 > 1e-10 ? sqrt(d01) : dt12
+        let dt23 = d23 > 1e-10 ? sqrt(d23) : dt12
+
+        let t0 = 0.0
+        let t1 = dt01
+        let t2 = t1 + dt12
+        let t3 = t2 + dt23
+        let t = t1 + u * dt12
+
+        func lerp2(_ ax: Double, _ ay: Double, _ bx: Double, _ by: Double, _ ta: Double, _ tb: Double) -> (Double, Double) {
+            let span = tb - ta
+            guard span > 1e-12 else { return (ax, ay) }
+            let w1 = (tb - t) / span
+            let w2 = (t - ta) / span
+            return (w1 * ax + w2 * bx, w1 * ay + w2 * by)
+        }
+
+        let (a1x, a1y) = lerp2(x0, y0, x1, y1, t0, t1)
+        let (a2x, a2y) = lerp2(x1, y1, x2, y2, t1, t2)
+        let (a3x, a3y) = lerp2(x2, y2, x3, y3, t2, t3)
+        let (b1x, b1y) = lerp2(a1x, a1y, a2x, a2y, t0, t2)
+        let (b2x, b2y) = lerp2(a2x, a2y, a3x, a3y, t1, t3)
+        let (cx, cy) = lerp2(b1x, b1y, b2x, b2y, t1, t2)
+
+        return Coordinate(
+            latitude: p1.latitude + cy,
+            longitude: p1.longitude + cx / cosLat
+        )
     }
 
     private static func haversine(_ a: Coordinate, _ b: Coordinate) -> Double {

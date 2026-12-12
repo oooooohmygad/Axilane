@@ -37,12 +37,14 @@ struct RideReplayView: View {
         self.tracks = [track]
         _replayGLB = State(initialValue: Self.cachedGLB(for: vehicle))
         self.track = track
-        clock = ReplayClock.make(track)
+        let breaks = Self.computeBreaks(from: [track])
+        let wallClock = ReplayClock.make(track)
+        clock = ReplayClock.makeMotionTimeline(points: track.points, breaks: Set(breaks))
         coordinates = track.points.map { $0.mapCoordinate }
-        speeds = Self.paddedSpeeds(track)
-        wallReal = Self.realTimes(track)
-        startClockText = Self.wallText(track, clock, wallReal, 0)
-        endClockText = Self.wallText(track, clock, wallReal, 1)
+        speeds = Self.paddedSpeeds(track, wallClock: wallClock)
+        wallReal = Self.realTimes(track, wallClock: wallClock)
+        startClockText = Self.wallText(track, clock, wallClock, wallReal, 0)
+        endClockText = Self.wallText(track, clock, wallClock, wallReal, 1)
     }
 
     init(vehicle: Vehicle, tracks: [RideTrack]) {
@@ -51,12 +53,14 @@ struct RideReplayView: View {
         _replayGLB = State(initialValue: Self.cachedGLB(for: vehicle))
         let merged = RideTrack.merged(tracks)
         track = merged
-        clock = ReplayClock.make(merged)
+        let breaks = Self.computeBreaks(from: tracks)
+        let wallClock = ReplayClock.make(merged)
+        clock = ReplayClock.makeMotionTimeline(points: merged.points, breaks: Set(breaks))
         coordinates = merged.points.map { $0.mapCoordinate }
-        speeds = Self.paddedSpeeds(merged)
-        wallReal = Self.realTimes(merged)
-        startClockText = Self.wallText(merged, clock, wallReal, 0)
-        endClockText = Self.wallText(merged, clock, wallReal, 1)
+        speeds = Self.paddedSpeeds(merged, wallClock: wallClock)
+        wallReal = Self.realTimes(merged, wallClock: wallClock)
+        startClockText = Self.wallText(merged, clock, wallClock, wallReal, 0)
+        endClockText = Self.wallText(merged, clock, wallClock, wallReal, 1)
     }
 
     private static func cachedGLB(for vehicle: Vehicle) -> URL? {
@@ -84,10 +88,14 @@ struct RideReplayView: View {
     /// 多段合并时的分段断点（points 下标），地图上段与段之间不连线。
     /// 顺序必须和 merged 内部的 startTime 升序一致。
     private var trackBreaks: [Int] {
+        Self.computeBreaks(from: tracks)
+    }
+
+    private static func computeBreaks(from tracks: [RideTrack]) -> [Int] {
         let sorted = tracks.sorted { ($0.startTime ?? "") < ($1.startTime ?? "") }
         var acc = 0
         var result: [Int] = []
-        for (index, item) in sorted.enumerated() where index > 0 {
+        for (index, _) in sorted.enumerated() where index > 0 {
             acc += sorted[index - 1].points.count
             result.append(acc)
         }
@@ -96,43 +104,60 @@ struct RideReplayView: View {
 
     // MARK: - 数据
 
-    /// 速度采样补齐到与轨迹点等长，并用轨迹距离把空洞/毛刺抹平
-    private static func paddedSpeeds(_ track: RideTrack) -> [Double] {
-        let clock = ReplayClock.make(track)
-        return ReplayClock.normalizedSpeeds(
+    /// 速度采样补齐到与轨迹点等长，并用真实墙钟时间把空洞/毛刺抹平
+    private static func paddedSpeeds(
+        _ track: RideTrack,
+        wallClock: (times: [TimeInterval], duration: TimeInterval)
+    ) -> [Double] {
+        ReplayClock.normalizedSpeeds(
             points: track.points,
             speeds: track.speedSamples,
-            times: clock.times
+            times: wallClock.times
         )
     }
 
-    private static func realTimes(_ track: RideTrack) -> [Double]? {
-        guard track.realTimestamps.count == track.points.count,
-              track.realTimestamps.contains(where: { $0 > 1_000_000_000 }) else { return nil }
-        return track.realTimestamps.map { Double($0) }
+    /// 每点对应的真实墙钟 epoch：优先用 realTimestamps，缺失时按墙钟时间轴重建，
+    /// 保证等距重走时顶部/底部时刻依然精准还原真实骑行时刻。
+    private static func realTimes(
+        _ track: RideTrack,
+        wallClock: (times: [TimeInterval], duration: TimeInterval)
+    ) -> [Double]? {
+        if track.realTimestamps.count == track.points.count,
+           track.realTimestamps.contains(where: { $0 > 1_000_000_000 }) {
+            return track.realTimestamps.map { Double($0) }
+        }
+        guard wallClock.times.count == track.points.count else { return nil }
+        if let start = track.startedAt, start > 1_000_000_000 {
+            return wallClock.times.map { start + $0 }
+        }
+        if let first = track.timestamps.first(where: { $0 > 1_000_000_000 }) {
+            let origin = wallClock.times.first ?? 0
+            return wallClock.times.map { first - origin + $0 }
+        }
+        return nil
     }
 
-    /// 墙钟文本：与 ReplayClock.wallDate 同逻辑，但吃缓存数据，不再每帧重新 make
+    /// 墙钟文本：在等距运动轴上按当前车模位置取样真实时刻，不再每帧重新 make
     private static func wallText(
         _ track: RideTrack,
-        _ clock: (times: [TimeInterval], duration: TimeInterval),
+        _ motionClock: (times: [TimeInterval], duration: TimeInterval),
+        _ wallClock: (times: [TimeInterval], duration: TimeInterval)? = nil,
         _ real: [Double]?,
         _ ratio: Double
     ) -> String {
-        let elapsed = clock.duration * min(max(ratio, 0), 1)
+        let clamped = min(max(ratio, 0), 1)
         var epoch: TimeInterval?
         if let real {
-            let sample = ReplayClock.sampleValue(real, times: clock.times, duration: clock.duration, progress: ratio)
+            let sample = ReplayClock.sampleValue(real, times: motionClock.times, duration: motionClock.duration, progress: clamped)
             if sample > 1_000_000_000 { epoch = sample }
-        }
-        if epoch == nil, let start = track.startedAt, start > 1_000_000_000 {
-            epoch = start + elapsed
-        }
-        if epoch == nil, let first = track.timestamps.first(where: { $0 > 1_000_000_000 }) {
-            epoch = first - (clock.times.first ?? 0) + elapsed
         }
         if let epoch {
             return clockFormatter.string(from: Date(timeIntervalSince1970: epoch))
+        }
+        let durationSec = wallClock?.duration ?? TimeInterval(max(track.durationMinutes, 1) * 60)
+        let elapsed = durationSec * clamped
+        if let start = track.startedAt, start > 1_000_000_000 {
+            return clockFormatter.string(from: Date(timeIntervalSince1970: start + elapsed))
         }
         let total = Int(elapsed.rounded())
         let hours = total / 3600
@@ -151,13 +176,11 @@ struct RideReplayView: View {
         return formatter
     }()
 
-    /// 回放墙钟时长：压缩真实行程（点与点之间的时间比例保持不变），
-    /// 同时按采样点数兜底——点多的长行程按每点约 0.15 秒计算，
-    /// 不再被 100 秒封顶压成快进；上限 10 分钟，可用倍速调节
+    /// 回放总时长：按等距运动轴总有效里程（米）换算为恒定巡航观感速度（约 55 m/s），
+    /// 夹在 28s–240s 之间，无论 4G 点疏密如何，1x 车模在地图上始终匀速推进。
     private var playbackSeconds: Double {
-        let real = max(clock.duration, 1)
-        let densityFloor = Double(max(track.points.count, 1)) * 0.15
-        return min(600, max(40, max(real / 24, densityFloor)))
+        let totalMeters = max(clock.duration, 1)
+        return min(240, max(28, totalMeters / 55.0))
     }
 
     private var currentSpeed: Double {
@@ -177,18 +200,16 @@ struct RideReplayView: View {
 
     var body: some View {
         fullMap
-        .task(id: playing) {
+        .task(id: "\(playing)-\(rate)") {
             guard playing else { return }
             if progress >= 1 { progress = 0 }
-            // 用单调时钟按「起始进度 + 已过时间」直接算目标进度：
-            // Task.sleep 在真机上会不定时超时（16ms 可能变成 30-50ms），
-            // 逐帧累加会让车模忽快忽慢地跳动；按绝对时间计算则不会累积误差。
+            // SwiftUI 进度条与速度曲线只需 30Hz 刷新（大幅降低主线程 diff 压力），
+            // 3D 车模与相机由 ReplayMap 内部 60fps CADisplayLink 按标称速度平滑插值。
             let base = progress
             let startedAt = CACurrentMediaTime()
             let perSecond = rate / playbackSeconds
             while playing && !Task.isCancelled {
-                // 超采样到约 120Hz：即便单次睡眠超时，写入步长也更细，运动更连续
-                try? await Task.sleep(nanoseconds: 8_000_000)
+                try? await Task.sleep(nanoseconds: 33_000_000)
                 if Task.isCancelled || !playing { break }
                 let elapsed = CACurrentMediaTime() - startedAt
                 let next = base + elapsed * perSecond
@@ -286,7 +307,14 @@ struct RideReplayView: View {
     }
 
     private func refreshLiveAddress() async {
-        let sample = ReplayClock.sample(track, progress: progress)
+        let sample = ReplayClock.interpolate(
+            points: track.points,
+            speeds: speeds,
+            times: clock.times,
+            duration: clock.duration,
+            progress: progress,
+            breaks: Set(trackBreaks)
+        )
         if let text = await AmapGeocode.reverse(
             longitude: sample.point.longitude,
             latitude: sample.point.latitude
@@ -977,7 +1005,7 @@ struct RideReplayView: View {
     /// 每帧调用的墙钟文本：走缓存数据 + 静态 formatter，
     /// 之前每次新建 DateFormatter + 重新 make 时间轴，回放时主线程吃不消
     private func wallClock(_ ratio: Double) -> String {
-        Self.wallText(track, clock, wallReal, ratio)
+        Self.wallText(track, clock, nil, wallReal, ratio)
     }
 }
 

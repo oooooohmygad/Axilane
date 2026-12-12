@@ -674,9 +674,7 @@ private struct CarPlayVehicleModelPickerSheet: View {
                 return bucket
             }
             let matched = bucket.entries.filter { entry in
-                entry.title.localizedCaseInsensitiveContains(query) ||
-                entry.family.title.localizedCaseInsensitiveContains(query) ||
-                entry.sizeText.localizedCaseInsensitiveContains(query)
+                entry.title.localizedCaseInsensitiveContains(query)
             }
             return matched.isEmpty ? nil : (bucket.group, matched)
         }
@@ -698,16 +696,9 @@ private struct CarPlayVehicleModelPickerSheet: View {
                                         dismiss()
                                     } label: {
                                         HStack(spacing: 12) {
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text(entry.title)
-                                                    .font(.body.weight(selected ? .semibold : .regular))
-                                                    .foregroundStyle(selected ? Theme.brand : Theme.label)
-                                                Text(entry.isAuto
-                                                     ? "按仪表上报尺寸自动适配"
-                                                     : "\(entry.width)×\(entry.height) · \(entry.family.title)")
-                                                    .font(.caption.monospacedDigit())
-                                                    .foregroundStyle(Theme.secondary)
-                                            }
+                                            Text(entry.title)
+                                                .font(.body.weight(selected ? .semibold : .regular))
+                                                .foregroundStyle(selected ? Theme.brand : Theme.label)
                                             Spacer(minLength: 8)
                                             if selected {
                                                 Image(systemName: "checkmark.circle.fill")
@@ -715,7 +706,7 @@ private struct CarPlayVehicleModelPickerSheet: View {
                                                     .foregroundStyle(Theme.brand)
                                             }
                                         }
-                                        .padding(.vertical, 3)
+                                        .padding(.vertical, 4)
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
@@ -738,7 +729,7 @@ private struct CarPlayVehicleModelPickerSheet: View {
             .searchable(
                 text: $searchText,
                 placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "搜索品牌、车型或分辨率"
+                prompt: "搜索品牌或车型"
             )
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
