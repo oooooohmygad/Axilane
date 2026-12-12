@@ -33,16 +33,16 @@ class SyncTests(unittest.TestCase):
 
     def test_local_customizations_are_review_protected(self):
         paths = (
-            "Axilane/Features/Device/Views/DeviceSharedViews.swift",
-            "Axilane/Features/Device/BLE/HuangjinProtocol.swift",
-            "Axilane/Customizations/Device/HuangjinProtocol.swift",
-            "Axilane/Features/Settings/AuthorRewardSheet.swift",
-            "Axilane/Assets.xcassets/AuthorWeChatReward.imageset/AuthorWeChatReward.png",
-            "Axilane/Features/Mirror/BMSOverlayCard.swift",
-            "Axilane/Customizations/Projection/CPVideoTranscoder.swift",
-            "Axilane/Customizations/Projection/MirrorView.swift",
-            "Axilane/Features/Mirror/MirrorView+Settings.swift",
-            "Axilane/App/MainTabView.swift",
+            "Polaris/Features/Device/Views/DeviceSharedViews.swift",
+            "Polaris/Features/Device/BLE/HuangjinProtocol.swift",
+            "Polaris/Customizations/Device/HuangjinProtocol.swift",
+            "Polaris/Features/Settings/AuthorRewardSheet.swift",
+            "Polaris/Assets.xcassets/AuthorWeChatReward.imageset/AuthorWeChatReward.png",
+            "Polaris/Features/Mirror/BMSOverlayCard.swift",
+            "Polaris/Customizations/Projection/CPVideoTranscoder.swift",
+            "Polaris/Customizations/Projection/MirrorView.swift",
+            "Polaris/Features/Mirror/MirrorView+Settings.swift",
+            "Polaris/App/MainTabView.swift",
         )
         for path in paths:
             with self.subTest(path=path):
@@ -60,8 +60,8 @@ class SyncTests(unittest.TestCase):
             ("JiHeDrive/Features/Mirror/MirrorView.swift", "removed", None),
             ("Sources/Moved.swift", "renamed", "JiHeDrive/Features/Settings/SettingsView.swift"),
             ("JiHeDriveWidget/NewWidget.swift", "added", None),
-            ("Axilane/Customizations/Design/BentoMainTabBar.swift", "modified", None),
-            ("Axilane/Customizations/Vehicle/VehicleActionControls.swift", "renamed", "Sources/Old.swift"),
+            ("Polaris/Customizations/Design/BentoMainTabBar.swift", "modified", None),
+            ("Polaris/Customizations/Vehicle/VehicleActionControls.swift", "renamed", "Sources/Old.swift"),
         )
         for source in ("jihe", "ninebot"):
             for path, status, previous in cases:

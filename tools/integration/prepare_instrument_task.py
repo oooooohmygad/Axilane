@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-REPOSITORY = "oooooohmygad/Axilane"
+REPOSITORY = "oooooohmygad/Polaris"
 UPSTREAM = "zyfzsi/NinebotDash"
 REQUIRED_CHECKS = [
     "stable_source",
@@ -53,17 +53,17 @@ def release_commit(tag):
 def prepare(revision):
     host = commit(command("git", "rev-parse", "--verify", "--end-of-options", f"{revision}^{{commit}}"))
     sync = file_at(host, "Sync/upstreams.json")["sources"]["ninebot"]
-    lock = file_at(host, "AxilaneIntegration/FullRuntimeLock.json")
-    contract = file_at(host, "AxilaneIntegration/NinebotDashContract.json")
+    lock = file_at(host, "PolarisIntegration/FullRuntimeLock.json")
+    contract = file_at(host, "PolarisIntegration/NinebotDashContract.json")
     if (sync["source_repo"], sync["release_repo"], lock["upstream"], contract["source"]["repository"]) != (UPSTREAM,) * 4:
-        raise ValueError("Axilane source configuration disagrees with its runtime provenance")
+        raise ValueError("Polaris source configuration disagrees with its runtime provenance")
 
     baseline = commit(sync["source_baseline"])
     installed = (
         lock["commit"], contract["source"]["commit"], contract["full_runtime"]["source_commit"]
     )
     if installed != (baseline,) * 3:
-        raise ValueError("Runtime, sync and contract pins disagree; review the Axilane baseline")
+        raise ValueError("Runtime, sync and contract pins disagree; review the Polaris baseline")
 
     release = json.loads(command("gh", "api", f"repos/{UPSTREAM}/releases/latest"))
     tag = release["tag_name"]
@@ -78,7 +78,7 @@ def prepare(revision):
         "status": "already_current" if current else "integration_review_required",
         "release": {"tag": tag, "id": identifier, "url": release["html_url"], "commit": target},
         "spec": {
-            "goal": f"Integrate and verify the NinebotDash {tag} instrument in Axilane",
+            "goal": f"Integrate and verify the NinebotDash {tag} instrument in Polaris",
             "repository": REPOSITORY,
             "target_branch": "main",
             "upstream_repository": UPSTREAM,
@@ -93,7 +93,7 @@ def prepare(revision):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--revision", default="origin/main", help="Fetched Axilane revision")
+    parser.add_argument("--revision", default="origin/main", help="Fetched Polaris revision")
     args = parser.parse_args()
     try:
         report = prepare(args.revision)

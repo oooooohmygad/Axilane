@@ -27,19 +27,19 @@ ZLink*/
 /build/
 /build-local.log
 /Payload/
-/Axilane-unsigned.ipa
-/Axilane.xcodeproj/
+/Polaris-unsigned.ipa
+/Polaris.xcodeproj/
 
 # Private accessory credentials: never commit, including in public history.
-/Axilane/Resources/Identity/
+/Polaris/Resources/Identity/
 
 # Zeeho 3D vehicle models shipped with the app so model switching works offline.
 # Owner approved bundling these official GLB files in the repository.
-!/Axilane/Resources/OfflineVehicleModels/
-!/Axilane/Resources/OfflineVehicleModels/models/
-!/Axilane/Resources/OfflineVehicleModels/models/pic3d/
-!/Axilane/Resources/OfflineVehicleModels/models/pic3d/*.glb
-!/Axilane/Resources/OfflineVehicleModels/models/pic3d.json
-!/Axilane/Resources/OfflineVehicleModels/models/pic/
-!/Axilane/Resources/OfflineVehicleModels/models/pic/*.png
-!/Axilane/Resources/OfflineVehicleModels/models/pic.json
+!/Polaris/Resources/OfflineVehicleModels/
+!/Polaris/Resources/OfflineVehicleModels/models/
+!/Polaris/Resources/OfflineVehicleModels/models/pic3d/
+!/Polaris/Resources/OfflineVehicleModels/models/pic3d/*.glb
+!/Polaris/Resources/OfflineVehicleModels/models/pic3d.json
+!/Polaris/Resources/OfflineVehicleModels/models/pic/
+!/Polaris/Resources/OfflineVehicleModels/models/pic/*.png
+!/Polaris/Resources/OfflineVehicleModels/models/pic.json

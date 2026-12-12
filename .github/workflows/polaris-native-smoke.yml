@@ -1,0 +1,57 @@
+name: Polaris isolated native renderer
+on:
+  pull_request:
+    paths:
+      - 'PolarisIntegration/NativeSmoke/**'
+      - 'PolarisIntegration/apply_transport_overlay.py'
+      - 'Polaris/Features/Dashboard/NativeProjectionTransport.swift'
+      - 'Polaris/Features/Dashboard/NativeProjectionFramePolicy.swift'
+      - 'Polaris/Features/Dashboard/ProjectionSessionGate.swift'
+      - 'Polaris/Features/Dashboard/NativeThemeSelection.swift'
+      - 'Polaris/Features/Dashboard/NativeThumbnailCache.swift'
+      - 'Polaris/Features/Dashboard/NativeProjectionConfiguration.swift'
+      - 'Polaris/Features/Dashboard/NativeLiveSnapshot.swift'
+      - 'Polaris/Features/Dashboard/DashboardTripStatistics.swift'
+      - 'Polaris/Features/Dashboard/NativeSpeedFusion.swift'
+      - 'Polaris/Features/Dashboard/NativeNitroPreview.swift'
+      - 'Polaris/Features/Dashboard/DashboardNavigationPolicy.swift'
+      - 'Polaris/Features/Dashboard/DashboardNavigationHUD.swift'
+      - 'Polaris/Features/Dashboard/DashboardTelemetry.swift'
+      - 'Polaris/Features/Dashboard/DashboardSuniuReadSession.swift'
+      - 'PolarisIntegration/NinebotDashContract.json'
+      - '.github/workflows/polaris-native-smoke.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: polaris-native-smoke-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  renderer:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select current Xcode
+        run: |
+          NEWEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$NEWEST/Contents/Developer"
+          swift --version
+      - name: Prepare separate public upstream checkout
+        run: |
+          set -euo pipefail
+          PIN=1387babacab52655fd154430186ae32234e2338f
+          git init "$RUNNER_TEMP/NinebotDash"
+          git -C "$RUNNER_TEMP/NinebotDash" fetch --depth=1 https://github.com/zyfzsi/NinebotDash.git "$PIN"
+          git -C "$RUNNER_TEMP/NinebotDash" checkout --detach FETCH_HEAD
+          test "$(git -C "$RUNNER_TEMP/NinebotDash" rev-parse HEAD)" = "$PIN"
+          test -f "$RUNNER_TEMP/NinebotDash/LICENSE"
+          test -f "$RUNNER_TEMP/NinebotDash/NOTICE"
+          python3 PolarisIntegration/apply_transport_overlay.py --upstream "$RUNNER_TEMP/NinebotDash" --acknowledge-disposable-checkout
+          cp -R PolarisIntegration/NativeSmoke "$RUNNER_TEMP/NativeSmoke"
+          cp Polaris/Features/Dashboard/NativeThemeSelection.swift Polaris/Features/Dashboard/NativeLiveSnapshot.swift Polaris/Features/Dashboard/DashboardTelemetry.swift Polaris/Features/Dashboard/NativeThumbnailCache.swift Polaris/Features/Dashboard/NativeProjectionConfiguration.swift Polaris/Features/Dashboard/NativeProjectionTransport.swift Polaris/Features/Dashboard/ProjectionSessionGate.swift Polaris/Features/Dashboard/NativeProjectionFramePolicy.swift Polaris/Features/Dashboard/NativeSpeedFusion.swift Polaris/Features/Dashboard/NativeNitroPreview.swift Polaris/Features/Dashboard/DashboardTripStatistics.swift Polaris/Features/Dashboard/DashboardNavigationPolicy.swift Polaris/Features/Dashboard/DashboardNavigationHUD.swift Polaris/Features/Dashboard/DashboardSuniuReadSession.swift "$RUNNER_TEMP/NativeSmoke/Sources/NativeSmoke/"
+      - name: Native pixel buffer validation (no signing, no package publication)
+        run: |
+          swift run --package-path "$RUNNER_TEMP/NativeSmoke" NativeSmoke

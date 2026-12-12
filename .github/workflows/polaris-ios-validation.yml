@@ -1,0 +1,42 @@
+name: Polaris legacy host regression (manual)
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: polaris-ios-validation-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          NEWEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$NEWEST/Contents/Developer"
+          xcodebuild -version
+      - name: Verify Polaris product identity
+        run: python3 PolarisIntegration/verify_product_identity.py
+      - name: Verify independent dashboard contracts
+        run: bash PolarisIntegration/run_portable_contracts.sh
+      - run: brew install xcodegen
+      - name: Generate explicit legacy host regression project
+        shell: bash
+        run: |
+          set -eu
+          python3 - <<'PY'
+          from pathlib import Path
+          spec = Path("project.yml").read_text()
+          anchor = "        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.polaris\n"
+          assert spec.count(anchor) == 1
+          Path(".polaris-host-regression.yml").write_text(spec.replace(anchor, anchor + '        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) POLARIS_REGRESSION_BUILD"\n'))
+          PY
+          xcodegen generate --spec .polaris-host-regression.yml
+      - name: Compile only (no signing, packaging or distribution)
+        run: |
+          set -o pipefail
+          xcodebuild -project Polaris.xcodeproj -scheme Polaris -configuration Debug -destination 'generic/platform=iOS Simulator' -derivedDataPath build CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" build 2>&1 | tee build.log

@@ -26,11 +26,11 @@ class WireTests(unittest.TestCase):
                 ledger.close()
                 params = StdioServerParameters(command=sys.executable,
                     args=[str(ROOT/"mcp_server.py")],
-                    env={"AXILANE_LEDGER_PATH":str(db)})
+                    env={"POLARIS_LEDGER_PATH":str(db)})
                 async with stdio_client(params) as (reader,writer):
                     async with ClientSession(reader,writer) as client:
                         init = await client.initialize()
-                        self.assertEqual(init.serverInfo.name,"axilane-maintenance")
+                        self.assertEqual(init.serverInfo.name,"polaris-maintenance")
                         tools = await client.list_tools()
                         self.assertEqual({t.name for t in tools.tools},
                             {"check_upstream","list_reports","get_report","list_candidates","plan_integration"})
@@ -50,12 +50,12 @@ class WireTests(unittest.TestCase):
                         self.assertTrue(bad.isError)
                         resources = await client.list_resources()
                         self.assertEqual(len(resources.resources),5)
-                        dashboard = await client.read_resource("axilane://dashboard-contract")
+                        dashboard = await client.read_resource("polaris://dashboard-contract")
                         contract = json.loads(dashboard.contents[0].text)
                         self.assertEqual(len(contract["preview"]["model_catalog"]),5)
                         self.assertEqual(contract["preview"]["render_test_cases"],15)
                         self.assertFalse(contract["preview"]["release_allowed"])
-                        result = await client.read_resource("axilane://upstreams")
+                        result = await client.read_resource("polaris://upstreams")
                         upstream = json.loads(result.contents[0].text)
                         self.assertEqual(upstream["interval_hours"],6)
                         self.assertFalse(upstream["sources"]["jihe"]["sync_enabled"])
@@ -75,7 +75,7 @@ class WireTests(unittest.TestCase):
                         self.assertEqual(policy["dashboard_structure"]["scope"], "third tab 仪表 only")
                         self.assertIn("standalone telemetry metric grid", policy["dashboard_structure"]["prohibited"])
                         self.assertTrue(policy["review"]["screenshot_review_required"])
-                        result = await client.read_resource("axilane://reports/"+rid)
+                        result = await client.read_resource("polaris://reports/"+rid)
                         self.assertEqual(json.loads(result.contents[0].text),report)
         asyncio.run(asyncio.wait_for(run(),timeout=45))
 

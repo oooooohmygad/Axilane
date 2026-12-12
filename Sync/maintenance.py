@@ -30,7 +30,7 @@ class Maintenance:
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument("--db", type=Path, default=Path.home()/".axilane"/"observations.sqlite3")
+    p.add_argument("--db", type=Path, default=Path.home()/".polaris"/"observations.sqlite3")
     sub = p.add_subparsers(dest="tool", required=True)
     sub.add_parser("check_upstream").add_argument("source", choices=CONFIG["sources"])
     h = sub.add_parser("list_reports")

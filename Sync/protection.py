@@ -47,7 +47,7 @@ def verify(repo, baseline, candidate):
     rules = json.loads(raw)["protected_paths"]
     if not isinstance(rules, list) or not rules or any(not isinstance(x,str) or not x for x in rules):
         raise ValueError("invalid trusted protection rules")
-    rules = sorted(set(rules + ["AGENTS.md", ".github/", "Sync/", "AxilaneIntegration/", ".gitmodules"]))
+    rules = sorted(set(rules + ["AGENTS.md", ".github/", "Sync/", "PolarisIntegration/", ".gitmodules"]))
     old, new = manifest(repo, baseline, rules), manifest(repo, candidate, rules)
     changes = []
     for path in sorted(old.keys() | new.keys()):

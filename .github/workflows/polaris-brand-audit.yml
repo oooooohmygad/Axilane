@@ -1,0 +1,25 @@
+name: Polaris product brand audit
+on:
+  push:
+    branches: [polaris/brand-cleanup, main]
+    paths:
+      - 'Polaris/**'
+      - 'PolarisWidget/**'
+      - 'PolarisIntegration/audit_product_brand.py'
+      - '.github/workflows/polaris-brand-audit.yml'
+  pull_request:
+    paths:
+      - 'Polaris/**'
+      - 'PolarisWidget/**'
+      - 'PolarisIntegration/audit_product_brand.py'
+      - '.github/workflows/polaris-brand-audit.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: python3 PolarisIntegration/audit_product_brand.py

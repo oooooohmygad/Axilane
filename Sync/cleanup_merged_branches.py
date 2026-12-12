@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Clean up only integrated, inactive Axilane development refs in this repository."""
+"""Clean up only integrated, inactive Polaris development refs in this repository."""
 import json
 import os
 import re
 import subprocess
 
-REPO = "oooooohmygad/Axilane"
-KEEP = {"main", "axilane/bootstrap", "jihe-baseline"}
+REPO = "oooooohmygad/Polaris"
+KEEP = {"main", "polaris/bootstrap", "jihe-baseline"}
 
 def run(*args):
     return subprocess.check_output(args, text=True).strip()
@@ -28,14 +28,14 @@ def active_branches():
 
 def main():
     if os.environ.get("GITHUB_REPOSITORY") != REPO or os.environ.get("GITHUB_REF") != "refs/heads/main":
-        raise SystemExit("Cleanup is restricted to trusted Axilane Main.")
+        raise SystemExit("Cleanup is restricted to trusted Polaris Main.")
     main_sha = api(f"repos/{REPO}/git/ref/heads/main")["object"]["sha"]
     if run("git", "rev-parse", "HEAD") != main_sha:
         raise SystemExit("Main changed during setup; no branches removed.")
     for item in api(f"repos/{REPO}/branches?per_page=100", True):
         branch = item["name"]
         sha = item["commit"]["sha"]
-        if branch in KEEP or not re.fullmatch(r"axilane/[A-Za-z0-9._/-]+", branch) or item.get("protected"):
+        if branch in KEEP or not re.fullmatch(r"polaris/[A-Za-z0-9._/-]+", branch) or item.get("protected"):
             continue
         if not re.fullmatch(r"[0-9a-f]{40}", sha):
             raise SystemExit("Invalid branch SHA.")

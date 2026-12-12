@@ -15,7 +15,7 @@ CONFIG = json.loads((ROOT / "upstreams.json").read_text())
 VERSION = "1.0.0"
 
 def api(path, token=None):
-    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Axilane-upstream-monitor", "X-GitHub-Api-Version": "2022-11-28"}
+    headers = {"Accept": "application/vnd.github+json", "User-Agent": "Polaris-upstream-monitor", "X-GitHub-Api-Version": "2022-11-28"}
     if token:
         headers["Authorization"] = "Bearer " + token
     with urllib.request.urlopen(urllib.request.Request("https://api.github.com/" + path, headers=headers), timeout=30) as res:
@@ -46,7 +46,7 @@ def classify(path):
     # Jihe candidates may still use the original product directory names.
     # Compare their known namespace aliases as well as the unchanged evidence path.
     root, sep, tail = path.partition("/")
-    aliases = {"jihedrive": "Axilane", "jihedrivewidget": "AxilaneWidget"}
+    aliases = {"jihedrive": "Polaris", "jihedrivewidget": "PolarisWidget"}
     product_path = aliases.get(root.lower(), root) + sep + tail
     if any(candidate.startswith(rule) if rule.endswith("/") else candidate == rule
            for candidate in (path, product_path) for rule in CONFIG["protected_paths"]):
