@@ -325,19 +325,17 @@
       "status": "main fast-forward promotion completed at 28dd61f55e27; six independent candidate checks passed; historic refs remain exposed"
     },
     "release_candidate": {
-      "version": "1.0.0",
-      "build": 1,
-      "tag": "v1.0.0",
-      "name": "Polaris v1.0.0",
-      "ipa": "Polaris-1.0.0.ipa",
-      "state": "POLARIS 1.0.0 initial release with Kinetic P brand, NinebotDash v1.7.1, Aurora Blue device UI, and picker/scale fixes",
-      "build_metadata": "<!-- Polaris build metadata\nbuild: 1\nSHA256: <64 hex>\nsize: <bytes>\n-->",
+      "version": "1.0.1",
+      "build": 2,
+      "tag": "v1.0.1",
+      "name": "Polaris v1.0.1",
+      "ipa": "Polaris-1.0.1.ipa",
+      "state": "Polaris 1.0.1: smooth 3D ride replay, clean pickers, and real MapKit route preview",
+      "build_metadata": "<!-- Polaris build metadata\nbuild: 2\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "POLARIS 1.0.0 正式首发：03 极速折刃 P 车标级图标、5 阶段车机级开机扫光动画与极光渐变蓝主题（深/浅双模对比度合规）。",
-        "同步内置上游 NinebotDash v1.7.1（097a272d）并自动对齐主题市场内核版本校验，完整支持热加载主题与新控制器协议。",
-        "重构仪表「仪表尺寸」与 CarPlay「输出设置 → 车型」为 Apple HIG 品牌分组搜索弹层，彻底修复下拉回弹与双侧同步问题。",
-        "设备页全部分类重设 iOS 17 实心车规图标并统一 POLARIS 极光蓝视觉色系，「保护板」全面更名为「BMS」。",
-        "修复速度表 25 km/h 满刻度重复档位导致的选中回显异常，移除「我的」右上角调试按钮并启用满 10 进 1 版本号递增规则。"
+        "优化骑行记录 3D 车模轨迹重走：改用等距弧长运动轴与向心 Catmull-Rom 样条，彻底解决途中卡住不动、突然加速及掉帧瞬移问题。",
+        "精简仪表「仪表尺寸」与 CarPlay「输出设置 → 车型」选择列表，去除下方分辨率与协议副标题，界面更清爽。",
+        "高德骑行导航路线方案预览升级为真实 Apple MapKit 交互地图，支持双指缩放查看路口及直接点击编号切换备选方案。"
       ]
     }
   },

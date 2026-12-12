@@ -86,6 +86,7 @@ struct ReplayMap: UIViewRepresentable {
 
         private var allPoints: [CLLocationCoordinate2D] = []
         private var speeds: [Double] = []
+        private var breaks: Set<Int> = []
         private var maxSpeed: Double = 40
         private var lineColors: [ObjectIdentifier: UIColor] = [:]
         private var lineWidths: [ObjectIdentifier: CGFloat] = [:]
@@ -137,17 +138,16 @@ struct ReplayMap: UIViewRepresentable {
             tickProxy.owner = self
             allPoints = points
             modelPoints = points.map { Coordinate(latitude: $0.latitude, longitude: $0.longitude) }
-            let padded = speeds.count == points.count ? speeds : {
+            self.breaks = Set(breaks.filter { $0 > 0 && $0 < points.count })
+            if speeds.count == points.count {
+                // RideReplayView 已按真实墙钟完成速度归一化，避免再拿等距轴重复算速度
+                self.speeds = speeds
+            } else {
                 var extra = speeds
                 if extra.count > points.count { extra = Array(extra.prefix(points.count)) }
                 extra.append(contentsOf: Array(repeating: extra.last ?? 0, count: max(0, points.count - extra.count)))
-                return extra
-            }()
-            self.speeds = ReplayClock.normalizedSpeeds(
-                points: points.map { Coordinate(latitude: $0.latitude, longitude: $0.longitude) },
-                speeds: padded,
-                times: times
-            )
+                self.speeds = extra
+            }
             guard points.count > 1 else { return }
 
             maxSpeed = max(self.speeds.max() ?? 0, 1)
@@ -155,7 +155,7 @@ struct ReplayMap: UIViewRepresentable {
             let overlay = ReplayTrackOverlay(
                 coordinates: points,
                 speeds: self.speeds,
-                breaks: Set(breaks.filter { $0 > 0 && $0 < points.count }),
+                breaks: self.breaks,
                 maxSpeed: maxSpeed
             )
             routeOverlay = overlay
@@ -494,7 +494,8 @@ struct ReplayMap: UIViewRepresentable {
                 speeds: speeds,
                 times: times,
                 duration: duration,
-                progress: progress
+                progress: progress,
+                breaks: breaks
             )
             let current = CLLocationCoordinate2D(
                 latitude: sample.point.latitude,
@@ -529,7 +530,8 @@ struct ReplayMap: UIViewRepresentable {
                     speeds: speeds,
                     times: times,
                     duration: duration,
-                    progress: look
+                    progress: look,
+                    breaks: breaks
                 ).point
                 dest = CLLocationCoordinate2D(latitude: ahead.latitude, longitude: ahead.longitude)
                 reached = here.distance(from: CLLocation(latitude: dest.latitude, longitude: dest.longitude))
@@ -603,7 +605,8 @@ struct ReplayMap: UIViewRepresentable {
                     speeds: speeds,
                     times: times,
                     duration: duration,
-                    progress: cursor
+                    progress: cursor,
+                    breaks: breaks
                 ).point
                 let point = CLLocation(latitude: sample.latitude, longitude: sample.longitude)
                 if here.distance(from: point) >= distance {
@@ -659,9 +662,6 @@ struct ReplayMap: UIViewRepresentable {
             let now = CACurrentMediaTime()
             let predicted = prediction.progress(from: progress, at: now)
             let target = applyPose(progress: predicted, on: map)
-            // 车模已经按 predicted 移动：路线窗口和光标必须同帧跟上，
-            // 否则小帧率下会出现“车跑在前面、路线迟到”的错位。
-            refreshCursor(on: map)
             if now < lerpUntil { return }
 
             // 平滑系数按真实帧间隔算：CADisplayLink.duration 是屏幕刷新周期，
@@ -677,9 +677,8 @@ struct ReplayMap: UIViewRepresentable {
                                   map.camera.centerCoordinate.longitude - camera.centerCoordinate.longitude)
                 var turned = abs(map.camera.heading - camera.heading)
                 if turned > 180 { turned = 360 - turned }
-                // 位移太小就不改镜头，避免每帧重投影把播放卡一下
-                guard moved > 0.000004 || turned > 0.35
-                        || abs(map.camera.centerCoordinateDistance - camera.centerCoordinateDistance) > 8 else {
+                guard moved > 0.0000005 || turned > 0.1
+                        || abs(map.camera.centerCoordinateDistance - camera.centerCoordinateDistance) > 2 else {
                     return
                 }
                 CATransaction.begin()

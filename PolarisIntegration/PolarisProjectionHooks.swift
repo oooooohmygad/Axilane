@@ -219,8 +219,7 @@ struct PolarisInstrumentSizePickerSheet: View {
                 return group
             }
             let matched = group.items.filter {
-                $0.title.localizedCaseInsensitiveContains(query) ||
-                $0.subtitle.localizedCaseInsensitiveContains(query)
+                $0.title.localizedCaseInsensitiveContains(query)
             }
             return matched.isEmpty ? nil : PolarisInstrumentMenu.Group(id: group.id, title: group.title, items: matched)
         }
@@ -242,14 +241,9 @@ struct PolarisInstrumentSizePickerSheet: View {
                                         dismiss()
                                     } label: {
                                         HStack(spacing: 12) {
-                                            VStack(alignment: .leading, spacing: 3) {
-                                                Text(item.title)
-                                                    .font(.body.weight(selected ? .semibold : .regular))
-                                                    .foregroundStyle(selected ? DS.accentText : DS.textPrimary)
-                                                Text(item.subtitle)
-                                                    .font(.caption.monospacedDigit())
-                                                    .foregroundStyle(DS.textSecondary)
-                                            }
+                                            Text(item.title)
+                                                .font(.body.weight(selected ? .semibold : .regular))
+                                                .foregroundStyle(selected ? DS.accentText : DS.textPrimary)
                                             Spacer(minLength: 8)
                                             if selected {
                                                 Image(systemName: "checkmark.circle.fill")
@@ -257,7 +251,7 @@ struct PolarisInstrumentSizePickerSheet: View {
                                                     .foregroundStyle(DS.accent)
                                             }
                                         }
-                                        .padding(.vertical, 3)
+                                        .padding(.vertical, 4)
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
@@ -280,7 +274,7 @@ struct PolarisInstrumentSizePickerSheet: View {
             .searchable(
                 text: $searchText,
                 placement: .navigationBarDrawer(displayMode: .always),
-                prompt: "搜索品牌、车型或分辨率"
+                prompt: "搜索品牌或车型"
             )
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
