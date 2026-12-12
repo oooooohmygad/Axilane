@@ -388,7 +388,7 @@ extension MirrorView {
 
                     Text(overlaySource.previewConnected
                          ? "位置也可以直接在预览画面上拖。"
-                         : "尚无有效电池数据（保护板或计量模块），电池字段显示 --。")
+                         : "尚无有效电池数据（BMS 或计量模块），电池字段显示 --。")
                         .font(.system(size: 11))
                         .foregroundStyle(Theme.tertiary)
                     }
@@ -491,21 +491,10 @@ extension MirrorView {
                         }
                     }
 
-                    Menu {
-                        ForEach(CPMirrorController.zeehoModels, id: \.id) { model in
-                            Button {
-                                controller.setZeehoModel(model.id)
-                                if let profile = CPMirrorController.profile(for: model.id) {
-                                    store.applyKnownGateway(profile.gateway)
-                                }
-                            } label: {
-                                if controller.zeehoModelID == model.id {
-                                    Label(model.name, systemImage: "checkmark")
-                                } else {
-                                    Text(model.name)
-                                }
-                            }
-                        }
+                    // 使用独立分组列表弹层替代 44 项长 Menu：
+                    // 避免 MirrorView 高频刷新（叠画 1Hz / Wi-Fi 轮询）重建 UIMenu 导致下拉滚动回弹到顶部。
+                    Button {
+                        showVehicleModelPicker = true
                     } label: {
                         HStack(spacing: 8) {
                             Image(systemName: "car.fill")
@@ -516,16 +505,29 @@ extension MirrorView {
                                 .foregroundStyle(Theme.label)
                             Spacer(minLength: 8)
                             Text(controller.zeehoModelName)
-                                .font(.system(size: 13, weight: .medium))
-                                .foregroundStyle(Theme.secondary)
+                                .font(.system(size: 13, weight: .semibold))
+                                .foregroundStyle(Theme.brand)
                                 .lineLimit(1)
                             Image(systemName: "chevron.up.chevron.down")
                                 .font(.system(size: 11, weight: .semibold))
-                                .foregroundStyle(Theme.tertiary)
+                                .foregroundStyle(Theme.brand.opacity(0.75))
                         }
                         .padding(.horizontal, 12)
                         .frame(height: 40)
                         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(Theme.surfaceAlt))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.98, brightness: 0))
+                    .sheet(isPresented: $showVehicleModelPicker) {
+                        CarPlayVehicleModelPickerSheet(
+                            selectedID: controller.zeehoModelID,
+                            onSelect: { modelID in
+                                controller.setZeehoModel(modelID)
+                                if let profile = CPMirrorController.profile(for: modelID) {
+                                    store.applyKnownGateway(profile.gateway)
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -653,5 +655,100 @@ extension MirrorView {
         !store.resolvedSSID.isEmpty
             && UserDefaults.standard.string(forKey: "cp.wifi.ssid") == store.resolvedSSID
             && (store.rememberedPassword || MirrorStore.savedPassword(for: store.resolvedSSID) != nil)
+    }
+}
+
+/// 独立隔离的 CarPlay 车型选择弹层：仅接收值类型 `selectedID`，不受 MirrorView 定时刷新干扰，
+/// 与仪表设置「仪表尺寸」保持一致的 Apple HIG 分组列表与极光蓝视觉规范。
+private struct CarPlayVehicleModelPickerSheet: View {
+    let selectedID: String
+    let onSelect: (String) -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var searchText = ""
+
+    private var filteredGroups: [(group: String, entries: [InstrumentDisplayCatalog.Entry])] {
+        let query = searchText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !query.isEmpty else { return InstrumentDisplayCatalog.grouped }
+        return InstrumentDisplayCatalog.grouped.compactMap { bucket in
+            if bucket.group.localizedCaseInsensitiveContains(query) {
+                return bucket
+            }
+            let matched = bucket.entries.filter { entry in
+                entry.title.localizedCaseInsensitiveContains(query) ||
+                entry.family.title.localizedCaseInsensitiveContains(query) ||
+                entry.sizeText.localizedCaseInsensitiveContains(query)
+            }
+            return matched.isEmpty ? nil : (bucket.group, matched)
+        }
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if filteredGroups.isEmpty {
+                    ContentUnavailableView.search(text: searchText)
+                } else {
+                    List {
+                        ForEach(filteredGroups, id: \.group) { bucket in
+                            Section {
+                                ForEach(bucket.entries) { entry in
+                                    let selected = entry.id == selectedID
+                                    Button {
+                                        onSelect(entry.id)
+                                        dismiss()
+                                    } label: {
+                                        HStack(spacing: 12) {
+                                            VStack(alignment: .leading, spacing: 3) {
+                                                Text(entry.title)
+                                                    .font(.body.weight(selected ? .semibold : .regular))
+                                                    .foregroundStyle(selected ? Theme.brand : Theme.label)
+                                                Text(entry.isAuto
+                                                     ? "按仪表上报尺寸自动适配"
+                                                     : "\(entry.width)×\(entry.height) · \(entry.family.title)")
+                                                    .font(.caption.monospacedDigit())
+                                                    .foregroundStyle(Theme.secondary)
+                                            }
+                                            Spacer(minLength: 8)
+                                            if selected {
+                                                Image(systemName: "checkmark.circle.fill")
+                                                    .font(.system(size: 18, weight: .semibold))
+                                                    .foregroundStyle(Theme.brand)
+                                            }
+                                        }
+                                        .padding(.vertical, 3)
+                                        .contentShape(Rectangle())
+                                    }
+                                    .buttonStyle(.plain)
+                                    .listRowBackground(selected ? AppleProColors.selectionFill.opacity(0.65) : Theme.surface)
+                                }
+                            } header: {
+                                Text(bucket.group)
+                                    .font(.footnote.weight(.semibold))
+                                    .foregroundStyle(Theme.secondary)
+                            }
+                        }
+                    }
+                    .listStyle(.insetGrouped)
+                    .scrollContentBackground(.hidden)
+                }
+            }
+            .background(Theme.groupedBackground)
+            .navigationTitle("选择车型")
+            .navigationBarTitleDisplayMode(.inline)
+            .searchable(
+                text: $searchText,
+                placement: .navigationBarDrawer(displayMode: .always),
+                prompt: "搜索品牌、车型或分辨率"
+            )
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("完成") { dismiss() }
+                        .fontWeight(.semibold)
+                        .foregroundStyle(Theme.brand)
+                }
+            }
+        }
+        .presentationDetents([.large])
+        .presentationDragIndicator(.visible)
     }
 }

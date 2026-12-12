@@ -17,8 +17,8 @@ enum BatterySource: Hashable {
         }
     }
 
-    /// 页面标题：保护板就写保护板，计量模块统一叫计量模块
-    var title: String { self == .bms ? "保护板" : "计量模块" }
+    /// 页面标题：BMS 就写 BMS，计量模块统一叫计量模块
+    var title: String { self == .bms ? "BMS" : "计量模块" }
 
     var isMeter: Bool { self != .bms }
 
@@ -161,8 +161,8 @@ extension BatteryPanelData {
             ("软件版本", snap.softwareVersion.isEmpty ? "--" : snap.softwareVersion),
             ("MC 硬件", snap.mcHardware.isEmpty ? "--" : snap.mcHardware),
             ("MC 软件", snap.mcSoftware.isEmpty ? "--" : snap.mcSoftware),
-            ("绑定保护板", snap.protectionBoard.isEmpty ? "--" : snap.protectionBoard),
-            ("保护板名称", snap.bmsName.isEmpty ? "--" : snap.bmsName),
+            ("绑定 BMS", snap.protectionBoard.isEmpty ? "--" : snap.protectionBoard),
+            ("BMS 名称", snap.bmsName.isEmpty ? "--" : snap.bmsName),
             ("设备 MAC", snap.deviceMac.isEmpty ? "--" : snap.deviceMac),
             ("通讯状态", snap.commOnline ? "在线" : "离线"),
         ]

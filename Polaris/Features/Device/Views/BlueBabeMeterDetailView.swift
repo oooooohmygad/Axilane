@@ -141,7 +141,7 @@ struct BlueBabeMeterDetailView: View {
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.secondary)
                     } else {
-                        Text(connected ? "每 0.4s 轮询表1实时数据" : "连接设备后开始读取保护板数据")
+                        Text(connected ? "每 0.4s 轮询表1实时数据" : "连接设备后开始读取 BMS 数据")
                             .font(.system(size: 11))
                             .foregroundStyle(Theme.secondary)
                     }
@@ -280,7 +280,7 @@ struct BlueBabeMeterDetailView: View {
                     metric("实时功率", t1?.realtimePower.map { String(format: "%.0f", $0) }, "W")
                     metric("当前温度", t1?.currentTemperature.map { String(format: "%.0f", $0) }, "°C")
                     metric("OCV 电量", t1?.ocvSoc.map { String(format: "%.1f", $0) }, "%")
-                    metric("同步保护板电量", t1?.boardSyncedSoc.map { String(format: "%.1f", $0) }, "%")
+                    metric("同步 BMS 电量", t1?.boardSyncedSoc.map { String(format: "%.1f", $0) }, "%")
                     metric("充电能量记录", t1?.chargeEnergy.map { String(format: "%.0f", $0) }, "Wh")
                     metric("放电能量记录", t1?.dischargeEnergy.map { String(format: "%.0f", $0) }, "Wh")
                     metric("总节能记录", t1?.totalEnergySaving.map { String(format: "%.2f", $0) }, "Wh")
@@ -289,7 +289,7 @@ struct BlueBabeMeterDetailView: View {
                     metric("充电器信号", t1?.chargerSignal, nil)
                     metric("运行状态", t1?.runStatus, nil)
                     metric("电量计算方式", t1?.batteryCalcMethod, nil)
-                    metric("保护板类型", t1?.protectionBoard, nil)
+                    metric("BMS 类型", t1?.protectionBoard, nil)
                 }
             }
         }

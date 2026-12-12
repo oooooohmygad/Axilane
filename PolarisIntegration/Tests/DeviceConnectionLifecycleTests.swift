@@ -61,19 +61,19 @@ typealias DashcamStore = TestStore
 struct DeviceConnectionLifecycleTests {
     @MainActor
     static func main() {
-        // Assert the existing symbol mapping, including the distinct grouped meter icon.
+        // Assert the unified POLARIS automotive SF Symbol mapping.
         let symbols: [DeviceKind: String] = [
-            .bms: "battery.100.bolt", .shilanLight: "headlight.low.beam",
-            .charger: "powerplug", .dianjingMeter: "speedometer", .lamp: "headlight.daytime",
-            .dashcam: "videocam", .meterBlueBabe: "gauge.with.dots.needle.50percent",
-            .meterZX: "gauge.with.dots.needle.50percent", .meterDL: "gauge.with.dots.needle.50percent"
+            .bms: "bolt.batteryblock.fill", .shilanLight: "headlight.low.beam.fill",
+            .charger: "powerplug.fill", .dianjingMeter: "speedometer", .lamp: "headlight.daytime.fill",
+            .dashcam: "video.fill", .meterBlueBabe: "gauge.medium",
+            .meterZX: "gauge.medium", .meterDL: "gauge.medium"
         ]
         precondition(symbols.count == DeviceKind.allCases.count)
         for kind in DeviceKind.allCases {
             precondition(PolarisDeviceIconCatalog.symbol(for: kind) == symbols[kind])
         }
-        precondition(PolarisDeviceIconCatalog.controller == "memorychip")
-        precondition(PolarisDeviceIconCatalog.meterGroup == "gauge")
+        precondition(PolarisDeviceIconCatalog.controller == "cpu.fill")
+        precondition(PolarisDeviceIconCatalog.meterGroup == "gauge.medium")
         precondition(PolarisDeviceIconCatalog.battery == symbols[.bms])
 
         let calls = Calls()

@@ -26,11 +26,10 @@ def replace_once(text, before, after):
     return text.replace(before, after, 1)
 
 def adapt_content(text):
-    # 速度表满刻度补 25 km/h 档：上游只有 60/80/100/120，
-    # 低速场景（限速路段、儿童车）看不清刻度差，宿主侧统一补一档。
-    text = replace_once(text, """                            Text("60").tag(60.0)""",
-                        """                            Text("25").tag(25.0)
-                            Text("60").tag(60.0)""")
+    # 上游 NinebotDash v1.7.1 已原生内置 25 km/h 满刻度档位及持久化（nd_max_scale）。
+    # 校验只有一个 25.0 tag，避免历史补丁重复插入两个 25 导致 segmented Picker 回显与记忆异常。
+    if text.count('Text("25").tag(25.0)') != 1:
+        raise ValueError("Expected exactly one 25 km/h maxScaleKmh segment in ContentView.swift")
     text = replace_once(text, "isActiveTab: primaryTab == .themes", "isActiveTab: primaryTab == .themes && hostVisible")
     text = replace_once(text, "struct ContentView: View {", """struct ContentView: View {
     let onCarPlay: () -> Void
@@ -151,11 +150,19 @@ struct PolarisNativeDiagnosticLogs: View {
     colors = native_phone_colors(ROOT)
     for before, after in colors.items():
         text = replace_once(text, before, after)
-    # 仪表尺寸菜单：运行时库 NinebotDashboardModel 是 enum，只有 5 个 case，
-    # 无法从外部扩展。宿主 InstrumentDisplayCatalog 已收录自动适配、台铃与摩托车，
-    # 因此把菜单数据源换成该目录，选择结果经 PolarisInstrumentSelection 写回，
-    # 渲染与投屏链路仍使用条目对应的真实面板型号。
-    text = replace_once(text, """                        ForEach(NinebotDashboardModel.groupedByBrand) { group in
+    # 仪表尺寸选择：CarPlay 风格胶囊值 + Apple HIG 独立分组列表（支持搜索），
+    # 同时通过 @AppStorage 绑定共享键 polaris.instrument.target，确保两侧即时同步。
+    text = replace_once(
+        text,
+        '    @State private var navigationPath: [Subpage] = []',
+        '    @State private var navigationPath: [Subpage] = []\n'
+        '    @State private var polarisShowSizePicker = false\n'
+        '    @AppStorage(PolarisInstrumentMenu.sharedKey) private var polarisSelectedTargetID = "auto"',
+    )
+    text = replace_once(
+        text,
+        """                    Menu {
+                        ForEach(NinebotDashboardModel.groupedByBrand) { group in
                             Section(group.brand.displayName) {
                                 ForEach(group.models) { model in
                                     Button {
@@ -169,25 +176,78 @@ struct PolarisNativeDiagnosticLogs: View {
                                     }
                                 }
                             }
-                        }""", """                        ForEach(PolarisInstrumentMenu.groups, id: \\.id) { group in
-                            Section(group.title) {
-                                ForEach(group.items) { item in
-                                    Button {
-                                        PolarisInstrumentMenu.apply(item, controller: controller)
-                                    } label: {
-                                        Text(item.title)
-                                        Text(item.subtitle)
-                                        if PolarisInstrumentMenu.isSelected(item, controller: controller) {
-                                            Image(systemName: "checkmark")
-                                        }
-                                    }
-                                }
+                        }
+                    } label: {
+                        HStack(spacing: 12) {
+                            SettingsLabel(
+                                title: "仪表尺寸",
+                                subtitle: controller.dashboardModel.pickerSubtitle,
+                                icon: "display",
+                                tint: DS.accent
+                            )
+                            Spacer(minLength: 8)
+                            HStack(spacing: 4) {
+                                Text(controller.dashboardModel.compactTitle)
+                                    .font(.subheadline.weight(.semibold))
+                                    .foregroundStyle(DS.accentText)
+                                    .lineLimit(1)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption.weight(.semibold))
+                                    .foregroundStyle(.tertiary)
                             }
-                        }""")
-    # 仪表尺寸菜单在 SettingsSheet 结构体内：@State 与 sheet 都加在那里；Menu 换成可滚动列表。
-    text = replace_once(text, '    @State private var navigationPath: [Subpage] = []', '    @State private var navigationPath: [Subpage] = []\n    /// 仪表尺寸选择列表（条目较多，用可滚动列表而非 Menu）\n    @State private var polarisShowSizePicker = false')
-    text = replace_once(text, 'Menu {\n                        ForEach(PolarisInstrumentMenu.groups, id: \\.id) { group in\n                            Section(group.title) {\n                                ForEach(group.items) { item in\n                                    Button {\n                                        PolarisInstrumentMenu.apply(item, controller: controller)\n                                    } label: {\n                                        Text(item.title)\n                                        Text(item.subtitle)\n                                        if PolarisInstrumentMenu.isSelected(item, controller: controller) {\n                                            Image(systemName: "checkmark")\n                                        }\n                                    }\n                                }\n                            }\n                        }\n                    } label: {', '                    Button {\n                        polarisShowSizePicker = true\n                    } label: {')
-    text = replace_once(text, '                    .tint(.primary)\n', '                    .tint(.primary)\n                        // 仪表尺寸选择：Menu 在下滑后会立即收起，改用独立可滚动列表。\n                        .sheet(isPresented: $polarisShowSizePicker) {\n                            NavigationStack {\n                                List {\n                                    ForEach(PolarisInstrumentMenu.groups, id: \\.id) { group in\n                                        Section(group.title) {\n                                            ForEach(group.items) { item in\n                                                Button {\n                                                    PolarisInstrumentMenu.apply(item, controller: controller)\n                                                    polarisShowSizePicker = false\n                                                } label: {\n                                                    Text(item.title)\n                                                    Text(item.subtitle)\n                                                    if PolarisInstrumentMenu.isSelected(item, controller: controller) {\n                                                        Image(systemName: "checkmark")\n                                                    }\n                                                }\n                                            }\n                                        }\n                                    }\n                                }\n                                .navigationTitle("仪表尺寸")\n                                .navigationBarTitleDisplayMode(.inline)\n                                .toolbar {\n                                    ToolbarItem(placement: .confirmationAction) {\n                                        Button("完成") { polarisShowSizePicker = false }\n                                    }\n                                }\n                            }\n                        }')
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .tint(.primary)""",
+        """                    Button {
+                        polarisShowSizePicker = true
+                    } label: {
+                        HStack(spacing: 12) {
+                            SettingsLabel(
+                                title: "仪表尺寸",
+                                subtitle: PolarisInstrumentMenu.displaySubtitle(
+                                    for: polarisSelectedTargetID,
+                                    fallback: controller.dashboardModel.pickerSubtitle
+                                ),
+                                icon: "display",
+                                tint: DS.accent
+                            )
+                            Spacer(minLength: 8)
+                            HStack(spacing: 5) {
+                                Text(
+                                    PolarisInstrumentMenu.displayTitle(
+                                        for: polarisSelectedTargetID,
+                                        fallback: controller.dashboardModel.compactTitle
+                                    )
+                                )
+                                .font(.subheadline.weight(.semibold))
+                                .foregroundStyle(DS.accentText)
+                                .lineLimit(1)
+                                Image(systemName: "chevron.up.chevron.down")
+                                    .font(.caption2.weight(.semibold))
+                                    .foregroundStyle(DS.accentText.opacity(0.75))
+                            }
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 6)
+                            .background(DS.surfaceHigh, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                            .fixedSize(horizontal: true, vertical: false)
+                        }
+                        .padding(.vertical, 2)
+                        .contentShape(Rectangle())
+                    }
+                    .tint(.primary)
+                    .sheet(isPresented: $polarisShowSizePicker) {
+                        PolarisInstrumentSizePickerSheet(
+                            selectedID: polarisSelectedTargetID,
+                            onSelect: { item in
+                                polarisSelectedTargetID = item.id
+                                PolarisInstrumentMenu.apply(item, controller: controller)
+                            }
+                        )
+                    }""",
+    )
     return text
 
 def adapt_external_controller_view(text):
@@ -380,6 +440,21 @@ def adapt_controller(text):
         """                    self.lastPeriodicWiFiCheckUptime = ProcessInfo.processInfo.systemUptime
                     self.polarisCheckStreamLiveness(now: ProcessInfo.processInfo.systemUptime)
                     self.evaluateDashboardWiFiAutoTrigger(reason: "Wi-Fi 状态巡检")""")
+    # 暴露锁定的上游 NinebotDash 内核版本号，供主题市场兼容性校验使用，
+    # 避免误用宿主 Polaris 独立版本号（1.0.x）导致拦截新主题。
+    upstream_version = LOCK["upstream_version"]
+    text = replace_once(
+        text,
+        """    var currentAppShortVersion: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+    }""",
+        f"""    var currentAppShortVersion: String {{
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "1.0.0"
+    }}
+
+    /// 随上游同步锁定的内置 NinebotDash 仪表内核版本号（用于主题市场兼容校验）。
+    var embeddedNinebotDashVersion: String {{ "{upstream_version}" }}""",
+    )
     a = text.index("    func checkForUpdates(manual: Bool = false) {")
     b = text.index("    func toggleNinebotStreaming()", a)
     return text[:a] + """    func checkForUpdates(manual: Bool = false) {
@@ -391,6 +466,25 @@ def adapt_controller(text):
     }
 
 """ + text[b:]
+
+def adapt_hot_theme_market(text):
+    text = replace_once(
+        text,
+        """        let isCompatibleApp = ThemeRegistryClient.isAppVersionCompatible(
+            minAppVersion: entry.minAppVersion,
+            currentAppVersion: controller.currentAppShortVersion
+        )""",
+        """        let isCompatibleApp = ThemeRegistryClient.isAppVersionCompatible(
+            minAppVersion: entry.minAppVersion,
+            currentAppVersion: controller.embeddedNinebotDashVersion
+        )""",
+    )
+    text = replace_once(
+        text,
+        '                Text("需要 NinebotDash v\\(minVer) 或更高版本（当前 v\\(controller.currentAppShortVersion)）")',
+        '                Text("需要仪表内核 NinebotDash v\\(minVer) 或更高版本（当前内置 v\\(controller.embeddedNinebotDashVersion)）")',
+    )
+    return text
 
 def adapt_ble(text):
     text = replace_once(text, "    override init() {\n        super.init()", """    private let hostBLE: PolarisBLEHooks
@@ -485,6 +579,13 @@ def verify_host_capabilities(upstream):
     """Check the original runtime's OS declarations survive host integration."""
     with (upstream / "iOSApp" / "Info.plist").open("rb") as f:
         original = plistlib.load(f)
+    actual_version = original.get("CFBundleShortVersionString")
+    expected_version = LOCK.get("upstream_version")
+    if not expected_version or actual_version != expected_version:
+        raise ValueError(
+            f"Upstream version mismatch: FullRuntimeLock.json has {expected_version!r}, "
+            f"upstream iOSApp/Info.plist has {actual_version!r}"
+        )
     with (ROOT / "Polaris" / "Info.plist").open("rb") as f:
         host = plistlib.load(f)
     for key, value in original.items():
@@ -521,12 +622,18 @@ def stage_runtime(upstream, destination):
         shutil.copyfile(upstream / name, destination / name)
     for name in LOCK["files"]:
         data = (upstream / "iOSApp" / name).read_bytes()
-        if name in ("ContentView.swift", "DashboardController.swift", "CoreBluetoothTransport.swift", "KeychainCredentialStore.swift", "ThemeGalleryView.swift", "ExternalControllerSettingsView.swift"):
+        adapters = {
+            "ContentView.swift": adapt_content,
+            "DashboardController.swift": adapt_controller,
+            "CoreBluetoothTransport.swift": adapt_ble,
+            "KeychainCredentialStore.swift": adapt_credentials,
+            "ThemeGalleryView.swift": adapt_gallery,
+            "ExternalControllerSettingsView.swift": adapt_external_controller_view,
+            "HotThemeMarketView.swift": adapt_hot_theme_market,
+        }
+        if name in adapters:
             body = data.decode("utf-8")
-            body = {"ContentView.swift": adapt_content, "DashboardController.swift": adapt_controller,
-                    "CoreBluetoothTransport.swift": adapt_ble,
-                    "KeychainCredentialStore.swift": adapt_credentials, "ThemeGalleryView.swift": adapt_gallery,
-                    "ExternalControllerSettingsView.swift": adapt_external_controller_view}[name](body)
+            body = adapters[name](body)
             data = ("// Modified 2026-12-07 for unofficial Polaris integration.\n" + body).encode("utf-8")
         (sources / name).write_bytes(data)
     (sources / "PolarisInstrumentRoot.swift").write_text("""// Polaris integration adapter, 2026-12-07.

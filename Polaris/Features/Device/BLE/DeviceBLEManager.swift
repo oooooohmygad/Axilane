@@ -681,13 +681,13 @@ final class DeviceBLEManager: NSObject, ObservableObject {
         if device.kind == .bms {
             for meter in DeviceKind.meterKinds {
                 if let existing = sessionByKind[meter] {
-                    log("计量模块与保护板互斥：断开 \(existing.device.displayName)")
+                    log("计量模块与 BMS 互斥：断开 \(existing.device.displayName)")
                     disconnectSession(existing, keepArchive: true, announce: true)
                 }
             }
         } else if DeviceKind.meterKinds.contains(device.kind) {
             if let existing = sessionByKind[.bms] {
-                log("计量模块与保护板互斥：断开 \(existing.device.displayName)")
+                log("计量模块与 BMS 互斥：断开 \(existing.device.displayName)")
                 disconnectSession(existing, keepArchive: true, announce: true)
             }
         }

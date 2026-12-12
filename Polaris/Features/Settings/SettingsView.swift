@@ -22,18 +22,13 @@ struct SettingsView: View {
         var id: Self { self }
     }
     @State private var pageSheet: PageSheet?
-    /// 调试模式（全局）：开启后投屏/蓝牙等模块才写日志文件；右上角瓢虫图标直达
-    @ObservedObject private var debugMode = DebugModeStore.shared
     @StateObject private var signin = SigninStore()
     @StateObject private var profileStore = UserProfileStore()
 
     var body: some View {
         VStack(spacing: 0) {
             LargeTitle("我的") {
-                HStack(spacing: 10) {
-                    debugModeButton
-                    appearanceMenu
-                }
+                appearanceMenu
             }
             .padding(.horizontal, Theme.page)
             .padding(.top, 8)
@@ -85,32 +80,7 @@ struct SettingsView: View {
         }
     }
 
-    // MARK: - 调试模式 / 外观（右上角图标切换）
-
-    /// 调试模式：开启后投屏/蓝牙等模块才写日志文件；图标高亮表示已开
-    private var debugModeButton: some View {
-        Button {
-            let turningOn = !debugMode.isEnabled
-            debugMode.isEnabled.toggle()
-            if !turningOn {
-                DeviceBLEManager.shared.clearLogs()
-            }
-            MirrorLogStore.append(turningOn ? "调试模式已开启：全部日志开始落盘"
-                                            : "调试模式已关闭：全部日志停止落盘")
-        } label: {
-            Text(debugMode.isEnabled ? "调试开" : "调试")
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(debugMode.isEnabled ? BentoTokens.coloredInk : Theme.secondary)
-                .padding(.horizontal, 12)
-                .frame(height: 44)
-                .background(
-                    debugMode.isEnabled ? AppleProColors.selectionFill : Theme.surface,
-                    in: Capsule()
-                )
-        }
-        .buttonStyle(PressableStyle(scale: 0.9, brightness: 0))
-        .accessibilityLabel(debugMode.isEnabled ? "调试模式已开，点按关闭" : "调试模式已关，点按开启")
-    }
+    // MARK: - 外观（右上角图标切换）
 
     /// 外观切换：右上角图标显示当前模式，点开菜单三选（跟随系统/浅色/深色）
     private var appearanceMenu: some View {

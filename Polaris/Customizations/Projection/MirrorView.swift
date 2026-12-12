@@ -23,6 +23,7 @@ struct MirrorView: View {
     @State var showLogs = false
     @State var showSettings = false
     @State var showQRScan = false
+    @State var showVehicleModelPicker = false
     /// 自动投屏看护任务：App 前台时周期检测是否连上已存 Wi-Fi
     @State private var autoStartTask: Task<Void, Never>?
     @State private var mirrorStartTask: Task<Void, Never>?

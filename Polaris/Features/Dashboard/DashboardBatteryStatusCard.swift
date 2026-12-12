@@ -52,7 +52,7 @@ struct DashboardBatteryStatusCard: View {
 
     private func label(_ source: DashboardBatterySample.Source) -> String {
         switch source {
-        case .bms: return "蓝牙保护板"
+        case .bms: return "蓝牙 BMS"
         case .blueBabe: return "蓝宝计量"
         case .zx: return "ZX 计量"
         case .dl: return "达锂计量"

@@ -29,7 +29,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .bms: return "保护板"
+        case .bms: return "BMS"
         case .shilanLight: return "LED大灯"
         case .charger: return "充电器"
         case .dianjingMeter: return "点睛仪表"
@@ -43,7 +43,7 @@ enum DeviceKind: String, CaseIterable, Identifiable {
 
     var shortTitle: String {
         switch self {
-        case .bms: return "保护板"
+        case .bms: return "BMS"
         case .shilanLight: return "LED大灯"
         case .charger: return "充电器"
         case .dianjingMeter: return "点睛仪表"
@@ -84,19 +84,9 @@ enum DeviceKind: String, CaseIterable, Identifiable {
     /// 蓝牙扫描筛选里出现的类型（记录仪走 WiFi 直连，不进蓝牙扫描）
     static let scannableKinds: [DeviceKind] = [.bms, .shilanLight, .charger, .dianjingMeter, .lamp, .meterZX, .meterBlueBabe, .meterDL]
 
-    /// 各设备类主题色（设备卡 / 扫描列表共用一套视觉语言）
+    /// 各设备类主题色（与设备卡 / 扫描列表共用 POLARIS 极光蓝体系配色）
     var accent: Color {
-        switch self {
-        case .bms: return .green
-        case .shilanLight: return .teal
-        case .charger: return .orange
-        case .dianjingMeter: return .indigo
-        case .lamp: return Color(hex: 0xF59E0B)
-        case .dashcam: return Color(hex: 0x8B5CF6)
-        case .meterZX: return Color(hex: 0x2BD1A0)
-        case .meterBlueBabe: return Color(hex: 0xF2730C)
-        case .meterDL: return Color(hex: 0x3B82F6)
-        }
+        PolarisDeviceStyle.tint(for: self)
     }
 
     /// 蚂蚁广播数据设备类型：
@@ -199,7 +189,7 @@ enum DeviceBLEError: LocalizedError {
         case .notConnected: return "设备未连接"
         case .characteristicMissing: return "设备服务或特征不匹配"
         case .cancelled: return "操作已取消"
-        case .batterySourceConflict: return "已有兼容电量来源连接，请在电量来源设置中先断开，再连接保护板或计量模块"
+        case .batterySourceConflict: return "已有兼容电量来源连接，请在电量来源设置中先断开，再连接 BMS 或计量模块"
         case .connectionInProgress: return "蓝牙连接正在建立或释放，请完成当前操作后再试"
         case .invalidFrame(let text): return "数据帧无效：\(text)"
         case .invalidHex: return "十六进制格式不正确"

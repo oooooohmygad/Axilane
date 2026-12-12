@@ -503,9 +503,9 @@ struct DeviceScanSheet: View {
                 ForEach(DeviceKind.scannableKinds.filter { !DeviceKind.meterKinds.contains($0) }) { kind in
                     filterChip(.kind(kind), title: kind.shortTitle, icon: kind.icon, tint: kind.accent)
                 }
-                filterChip(.meterGroup, title: "计量模块", icon: PolarisDeviceIconCatalog.meterGroup, tint: Color(hex: 0x2BD1A0))
+                filterChip(.meterGroup, title: "计量模块", icon: PolarisDeviceIconCatalog.meterGroup, tint: PolarisDeviceStyle.meterGroupTint)
                 if onOpenController != nil {
-                    filterChip(.controller, title: "控制器", icon: DeviceKind.controllerIcon, tint: Theme.green)
+                    filterChip(.controller, title: "控制器", icon: DeviceKind.controllerIcon, tint: PolarisDeviceStyle.controllerTint)
                         .disabled(connectingID != nil || handingOff)
                 }
             }
@@ -524,7 +524,7 @@ struct DeviceScanSheet: View {
                 Text(title)
                     .font(.system(size: 13, weight: selected ? .semibold : .regular))
             }
-            .foregroundStyle(selected ? Color.white : Theme.label)
+            .foregroundStyle(selected ? AppleProColors.onAction : Theme.label)
             .padding(.horizontal, 13)
             .padding(.vertical, 7)
             .background(selected ? tint : Theme.surface, in: Capsule())
@@ -554,20 +554,8 @@ struct DeviceScanSheet: View {
         let isConnecting = connectingID == device.id
         let accent = device.kind.accent
         return HStack(spacing: 12) {
-            // 类别徽标：与设备页卡片同一套渐变视觉
-            ZStack {
-                RoundedRectangle(cornerRadius: 12, style: .continuous)
-                    .fill(
-                        LinearGradient(
-                            colors: [accent.opacity(0.24), accent.opacity(0.08)],
-                            startPoint: .topLeading, endPoint: .bottomTrailing
-                        )
-                    )
-                Image(systemName: device.kind.icon)
-                    .font(.system(size: 18, weight: .semibold))
-                    .foregroundStyle(accent)
-            }
-            .frame(width: 42, height: 42)
+            // 类别徽标：与设备页卡片共用同一套 POLARIS 极光蓝徽章
+            PolarisDeviceBadge(symbol: device.kind.icon, tint: accent, size: 42, iconSize: 18, cornerRadius: 12)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(scanTitle(device))
@@ -631,7 +619,7 @@ struct DeviceScanSheet: View {
                 } else {
                     Text("连接")
                         .font(.system(size: 13, weight: .semibold))
-                        .foregroundStyle(.white)
+                        .foregroundStyle(AppleProColors.onAction)
                         .padding(.horizontal, 15)
                         .padding(.vertical, 7)
                         .background(
