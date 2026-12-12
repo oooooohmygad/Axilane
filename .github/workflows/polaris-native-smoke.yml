@@ -42,7 +42,7 @@ jobs:
       - name: Prepare separate public upstream checkout
         run: |
           set -euo pipefail
-          PIN=1387babacab52655fd154430186ae32234e2338f
+          PIN=097a272dff87329dfd3f5669a5c93a4ef527a0ee
           git init "$RUNNER_TEMP/NinebotDash"
           git -C "$RUNNER_TEMP/NinebotDash" fetch --depth=1 https://github.com/zyfzsi/NinebotDash.git "$PIN"
           git -C "$RUNNER_TEMP/NinebotDash" checkout --detach FETCH_HEAD
