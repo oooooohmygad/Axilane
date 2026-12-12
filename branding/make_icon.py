@@ -12,12 +12,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 N = 1024
-PALETTE = ROOT / "Axilane/Customizations/Design/AppleProPalette.swift"
-BRAND_SWIFT = ROOT / "Axilane/Branding/AxilaneBrand.swift"
-MARK = ROOT / "Axilane/Assets.xcassets/BrandMark.imageset/BrandMark.png"
-ICON = ROOT / "Axilane/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
+PALETTE = ROOT / "Polaris/Customizations/Design/AppleProPalette.swift"
+BRAND_SWIFT = ROOT / "Polaris/Branding/PolarisBrand.swift"
+MARK = ROOT / "Polaris/Assets.xcassets/BrandMark.imageset/BrandMark.png"
+ICON = ROOT / "Polaris/Assets.xcassets/AppIcon.appiconset/icon-1024.png"
 SVG = ROOT / "branding/ApplePro.svg"
-LAUNCH = ROOT / "Axilane/Assets.xcassets/LaunchBackground.colorset/Contents.json"
+LAUNCH = ROOT / "Polaris/Assets.xcassets/LaunchBackground.colorset/Contents.json"
 MAGIC = b"\x89PNG\r\n\x1a\n"
 
 EXPECTED_ICON_SHA256 = "ff528d55ceb5075c265c9b8636b393dae78af53c17679342289a4eba5a658e21"
@@ -97,7 +97,7 @@ def main():
         launch_hex = "".join(f"{round(float(c[k]) * 255):02X}" for k in ("red", "green", "blue"))
         assert launch_hex == colors["canvasDark"], f"launch background drift: {launch_hex} != {colors['canvasDark']}"
         brand_src = BRAND_SWIFT.read_text(encoding="utf-8")
-        assert 'static let name = "POLARIS"' in brand_src, "AxilaneBrand name drift"
+        assert 'static let name = "POLARIS"' in brand_src, "PolarisBrand name drift"
         print("POLARIS Kinetic P assets: 1024px opaque AppIcon, transparent BrandMark, vector SVG and obsidian launch background verified")
     else:
         SVG.write_text(art, encoding="utf-8")

@@ -75,15 +75,15 @@ class ProtectionTests(unittest.TestCase):
         # Test the repository's real path rules, not just a synthetic Custom/ directory.
         rules = json.loads((Path(__file__).resolve().parent / "upstreams.json").read_text())["protected_paths"]
         names = (
-            "Axilane/Features/Device/Views/DeviceSharedViews.swift",
-            "Axilane/Features/Device/BLE/HuangjinProtocol.swift",
-            "Axilane/Customizations/Device/HuangjinProtocol.swift",
-            "Axilane/Features/Settings/AuthorRewardSheet.swift",
-            "Axilane/Assets.xcassets/AuthorWeChatReward.imageset/AuthorWeChatReward.png",
-            "Axilane/Features/Mirror/BMSOverlayCard.swift",
-            "Axilane/Customizations/Projection/CPVideoTranscoder.swift",
-            "Axilane/Customizations/Projection/MirrorView.swift",
-            "Axilane/App/MainTabView.swift",
+            "Polaris/Features/Device/Views/DeviceSharedViews.swift",
+            "Polaris/Features/Device/BLE/HuangjinProtocol.swift",
+            "Polaris/Customizations/Device/HuangjinProtocol.swift",
+            "Polaris/Features/Settings/AuthorRewardSheet.swift",
+            "Polaris/Assets.xcassets/AuthorWeChatReward.imageset/AuthorWeChatReward.png",
+            "Polaris/Features/Mirror/BMSOverlayCard.swift",
+            "Polaris/Customizations/Projection/CPVideoTranscoder.swift",
+            "Polaris/Customizations/Projection/MirrorView.swift",
+            "Polaris/App/MainTabView.swift",
         )
         with tempfile.TemporaryDirectory() as d:
             p = Path(d)

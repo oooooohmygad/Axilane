@@ -1,6 +1,6 @@
-# Host template. Generate the integrated app via AxilaneIntegration/prepare_full_runtime.py.
+# Host template. Generate the integrated app via PolarisIntegration/prepare_full_runtime.py.
 # Plain generation requires an explicit regression mode and is not the product build.
-name: Axilane
+name: Polaris
 
 options:
   bundleIdPrefix: com.hanlin
@@ -19,15 +19,15 @@ settings:
     ENABLE_BITCODE: "NO"
 
 targets:
-  Axilane:
+  Polaris:
     type: application
     platform: iOS
     sources:
-      - path: Axilane
+      - path: Polaris
         excludes:
           - "Info.plist"
-          - "Axilane.entitlements"
-          # Reviewed Axilane-owned projection replacements; originals stay available for upstream comparison.
+          - "Polaris.entitlements"
+          # Reviewed Polaris-owned projection replacements; originals stay available for upstream comparison.
           - "Core/CarPlayMirror/CPVideoTranscoder.swift"
           - "Features/Mirror/BMSOverlayCard.swift"
           - "Features/Mirror/MirrorView.swift"
@@ -35,15 +35,15 @@ targets:
           - "Features/Device/BLE/HuangjinProtocol.swift"
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane
-        PRODUCT_NAME: Axilane
-        INFOPLIST_FILE: Axilane/Info.plist
-        CODE_SIGN_ENTITLEMENTS: Axilane/Axilane.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.polaris
+        PRODUCT_NAME: Polaris
+        INFOPLIST_FILE: Polaris/Info.plist
+        CODE_SIGN_ENTITLEMENTS: Polaris/Polaris.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         SUPPORTS_MACCATALYST: "NO"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
     dependencies:
-      - target: AxilaneWidget
+      - target: PolarisWidget
       - sdk: AppIntents.framework
       - sdk: MapKit.framework
       - sdk: CoreLocation.framework
@@ -65,36 +65,36 @@ targets:
       - sdk: ExternalAccessory.framework
     # Use the tracked App entitlements via CODE_SIGN_ENTITLEMENTS.
 
-  AxilaneWidget:
+  PolarisWidget:
     type: app-extension
     platform: iOS
     sources:
-      - path: AxilaneWidget
+      - path: PolarisWidget
         excludes:
           - "Info.plist"
-          - "AxilaneWidget.entitlements"
-      - path: Axilane/Core/WidgetSnapshot.swift
-      - path: Axilane/Core/WidgetLiveSync.swift
-      - path: Axilane/Core/ZeehoClient.swift
-      - path: Axilane/Core/ZeehoSigner.swift
-      - path: Axilane/Core/H5Client.swift
-      - path: Axilane/Core/KeychainStore.swift
-      - path: Axilane/Core/Models.swift
-      - path: Axilane/Core/TireService.swift
-      - path: Axilane/Core/RideTrackService.swift
-      - path: Axilane/Core/CommunityTask.swift
-      - path: Axilane/Core/SigninInfo.swift
-      - path: Axilane/Customizations/Design/AppleProPalette.swift
-      - path: Axilane/Customizations/Design/AppleProColors.swift
-      - path: Axilane/Core/ChargeActivityAttributes.swift
-      - path: Axilane/Core/CastActivityAttributes.swift
-      - path: Axilane/Core/BatteryInfo.swift
+          - "PolarisWidget.entitlements"
+      - path: Polaris/Core/WidgetSnapshot.swift
+      - path: Polaris/Core/WidgetLiveSync.swift
+      - path: Polaris/Core/ZeehoClient.swift
+      - path: Polaris/Core/ZeehoSigner.swift
+      - path: Polaris/Core/H5Client.swift
+      - path: Polaris/Core/KeychainStore.swift
+      - path: Polaris/Core/Models.swift
+      - path: Polaris/Core/TireService.swift
+      - path: Polaris/Core/RideTrackService.swift
+      - path: Polaris/Core/CommunityTask.swift
+      - path: Polaris/Core/SigninInfo.swift
+      - path: Polaris/Customizations/Design/AppleProPalette.swift
+      - path: Polaris/Customizations/Design/AppleProColors.swift
+      - path: Polaris/Core/ChargeActivityAttributes.swift
+      - path: Polaris/Core/CastActivityAttributes.swift
+      - path: Polaris/Core/BatteryInfo.swift
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.axilane.widget
-        PRODUCT_NAME: AxilaneWidget
-        INFOPLIST_FILE: AxilaneWidget/Info.plist
-        CODE_SIGN_ENTITLEMENTS: AxilaneWidget/AxilaneWidget.entitlements
+        PRODUCT_BUNDLE_IDENTIFIER: com.hanlin.polaris.widget
+        PRODUCT_NAME: PolarisWidget
+        INFOPLIST_FILE: PolarisWidget/Info.plist
+        CODE_SIGN_ENTITLEMENTS: PolarisWidget/PolarisWidget.entitlements
         TARGETED_DEVICE_FAMILY: "1"
         LD_RUNPATH_SEARCH_PATHS: "$(inherited) @executable_path/Frameworks @executable_path/../../Frameworks"
         SKIP_INSTALL: "YES"
@@ -110,11 +110,11 @@ targets:
     # Use the tracked Widget Info.plist via INFOPLIST_FILE; do not regenerate it.
 
 schemes:
-  Axilane:
+  Polaris:
     build:
       targets:
-        Axilane: all
-        AxilaneWidget: all
+        Polaris: all
+        PolarisWidget: all
     run:
       config: Debug
     archive:

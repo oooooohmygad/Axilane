@@ -10,7 +10,7 @@ from check_upstream import candidates
 
 ROOT = Path(__file__).resolve().parent.parent
 POLICY = json.loads((ROOT / "Sync/upstreams.json").read_text())
-OVERLAY = json.loads((ROOT / "AxilaneIntegration/CustomizationOverlay.json").read_text())
+OVERLAY = json.loads((ROOT / "PolarisIntegration/CustomizationOverlay.json").read_text())
 
 
 class CustomizationConflictTests(unittest.TestCase):
@@ -23,7 +23,7 @@ class CustomizationConflictTests(unittest.TestCase):
         self.git("config", "user.email", "fixture@example.invalid")
         self.git("config", "core.filemode", "true")
         self.write("Sync/upstreams.json", json.dumps(POLICY))
-        self.write("AxilaneIntegration/CustomizationOverlay.json", json.dumps(OVERLAY))
+        self.write("PolarisIntegration/CustomizationOverlay.json", json.dumps(OVERLAY))
         self.paths = sorted({m["base_path"] for m in OVERLAY["replacements"]}
                             | {m["local_path"] for m in OVERLAY["replacements"]}
                             | {m["path"] for m in OVERLAY["local_modules"]})
@@ -69,7 +69,7 @@ class CustomizationConflictTests(unittest.TestCase):
         deleted = OVERLAY["replacements"][0]["base_path"]
         renamed = OVERLAY["local_modules"][0]["path"]
         mode_changed = OVERLAY["local_modules"][1]["path"]
-        added = "Axilane/Customizations/Unexpected.swift"
+        added = "Polaris/Customizations/Unexpected.swift"
         (self.repo / deleted).unlink()
         destination = self.repo / "Sources/Moved.swift"
         destination.parent.mkdir(parents=True)

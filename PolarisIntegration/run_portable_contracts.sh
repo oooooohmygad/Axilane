@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Pure Swift host-boundary checks; works on Linux/macOS, no upstream fetch,
+# Apple frameworks, credentials, signing, hardware or release.
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT"
+WORK="$(mktemp -d)"
+trap 'rm -rf "$WORK"' EXIT
+sources=(
+  Polaris/Features/Dashboard/DashboardTelemetry.swift
+  Polaris/Customizations/Projection/ProjectionPerformanceContracts.swift
+  Polaris/Customizations/Dashboard/BatteryRelay.swift
+  Polaris/Features/Dashboard/ProjectionSessionGate.swift
+  Polaris/Features/Dashboard/InstrumentPeripheralOwnership.swift
+  PolarisIntegration/Tests/DashboardContractsTests.swift
+)
+python3 PolarisIntegration/test_customization_overlay.py
+swiftc --version
+for source in "${sources[@]}"; do
+  printf '%s %s\n' "$(git hash-object "$source")" "$source"
+done
+swiftc -swift-version 5 "${sources[@]}" -o "$WORK/contracts"
+"$WORK/contracts"
+
+# Golden lithium captured-frame regression; no CoreBluetooth or hardware required.
+swiftc -swift-version 5 Polaris/Customizations/Device/HuangjinProtocol.swift Polaris/Customizations/Device/HuangjinDiscovery.swift PolarisIntegration/Tests/HuangjinProtocolTests.swift -o "$WORK/huangjin"
+"$WORK/huangjin"
+
+# Exercise the actual host device coordinator against deterministic store/transport stand-ins.
+swiftc -swift-version 5 Polaris/Customizations/Device/DeviceIconCatalog.swift Polaris/Customizations/Device/DeviceConnectionLifecycle.swift PolarisIntegration/Tests/DeviceConnectionLifecycleTests.swift -o "$WORK/device_lifecycle"
+"$WORK/device_lifecycle"
+
+# Phone navigation symbol identities remain stable across design refactors.
+swiftc -swift-version 5 Polaris/Customizations/Design/MainTabIconCatalog.swift PolarisIntegration/Tests/MainTabIconCatalogTests.swift -o "$WORK/tab_icons"
+"$WORK/tab_icons"
+
+# Foreground charging request single-flight and vehicle-switch cancellation.
+swiftc -swift-version 5 Polaris/Customizations/Charging/ChargeRefreshCoordinator.swift PolarisIntegration/Tests/ChargeRefreshTests.swift -o "$WORK/charge_refresh"
+"$WORK/charge_refresh"
+
+# Real battery parser and live-SOC source precedence (no cloud credentials).
+swiftc -swift-version 5 Polaris/Core/BatteryInfo.swift Polaris/Customizations/Charging/ChargeBatteryFusion.swift PolarisIntegration/Tests/ChargeBatteryFusionTests.swift -o "$WORK/charge_battery"
+"$WORK/charge_battery"
+
+# Apple Pro shared design palette contrast, independent of iOS framework rendering.
+swiftc -swift-version 5 Polaris/Customizations/Design/AppleProPalette.swift PolarisIntegration/Tests/AppleProPaletteTests.swift -o "$WORK/apple_pro_palette"
+"$WORK/apple_pro_palette"
+
+# Non-destructive one-time polaris.* -> polaris.* UserDefaults migration.
+swiftc -swift-version 5 Polaris/Branding/PolarisStorageMigration.swift PolarisIntegration/Tests/PolarisStorageMigrationTests.swift -o "$WORK/polaris_migration"
+"$WORK/polaris_migration"
+
+# Reject invalid or truncated GLB downloads and prevent chase windows crossing ride breaks.
+swiftc -swift-version 5 Polaris/Features/Vehicle/GLBContainer.swift Polaris/Features/Ride/ReplayRouteWindow.swift Polaris/Features/Ride/ReplayProgressPrediction.swift PolarisIntegration/Tests/ReplayRenderingContractsTests.swift -o "$WORK/replay-rendering"
+"$WORK/replay-rendering"

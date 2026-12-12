@@ -1,6 +1,6 @@
 # INACTIVE TEMPLATE ONLY. Copy into .github/workflows only after authorized source access,
 # baseline approval and explicit config/test review. Not executed in Sync/templates.
-name: Axilane upstream jihe
+name: Polaris upstream jihe
 on:
   schedule:
     - cron: '15 4,10,16,22 * * *'
@@ -8,11 +8,11 @@ on:
   pull_request:
     paths:
       - 'Sync/**'
-      - '.github/workflows/axilane-sync-jihe.yml'
+      - '.github/workflows/polaris-sync-jihe.yml'
 permissions:
   contents: read
 concurrency:
-  group: axilane-sync-jihe-${{ github.ref }}
+  group: polaris-sync-jihe-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   verify:

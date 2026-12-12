@@ -1,0 +1,219 @@
+{
+  "schema_version": 1,
+  "reference_product_commit": "e0790188689103f71144e119941cb6a86a33a4db",
+  "reference_note": "Reviewed Polaris Main before PR #28, NOT a pristine or verified current Jihe source snapshot. Jihe source sync remains paused.",
+  "local_root": "Polaris/Customizations/",
+  "replacements": [
+    {
+      "base_path": "Polaris/Core/CarPlayMirror/CPVideoTranscoder.swift",
+      "local_path": "Polaris/Customizations/Projection/CPVideoTranscoder.swift",
+      "reviewed_base_blob": "de9dd416e79c0d0bcc1869827082c0264bfdc500",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
+    },
+    {
+      "base_path": "Polaris/Features/Mirror/BMSOverlayCard.swift",
+      "local_path": "Polaris/Customizations/Projection/BMSOverlayCard.swift",
+      "reviewed_base_blob": "92a1edb4ff82919ed70d876fc9c66c3a18d2a1ab",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
+    },
+    {
+      "base_path": "Polaris/Features/Mirror/MirrorView.swift",
+      "local_path": "Polaris/Customizations/Projection/MirrorView.swift",
+      "reviewed_base_blob": "496f34df3f4d912432a52ef5eb3a675251028ece",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
+    },
+    {
+      "base_path": "Polaris/Features/Mirror/MirrorView+Settings.swift",
+      "local_path": "Polaris/Customizations/Projection/MirrorView+Settings.swift",
+      "reviewed_base_blob": "89d3b084753e56d3b5bfbc7d33746e07536aac05",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
+    },
+    {
+      "base_path": "Polaris/Features/Device/BLE/HuangjinProtocol.swift",
+      "local_path": "Polaris/Customizations/Device/HuangjinProtocol.swift",
+      "reviewed_base_blob": "74a344410819bef5b81fc2bbc31adde766553bfb",
+      "upstream_family": "jihe",
+      "strategy": "explicit_build_replacement"
+    }
+  ],
+  "local_owned_roots": [
+    "Polaris/Customizations/",
+    "Polaris/Features/Dashboard/",
+    "Polaris/Core/Design/",
+    "Polaris/Branding/",
+    "PolarisIntegration/",
+    "Sync/"
+  ],
+  "policy": "Keep originals separately tracked, compile exactly one local implementation, fail closed on base drift; review upstream changes and ports explicitly. Do not claim full project isolation until remaining inherited seams are migrated.",
+  "local_modules": [
+    {
+      "path": "Polaris/Customizations/Projection/ProjectionPerformanceContracts.swift",
+      "owner": "local",
+      "role": "pure projection cache identities and codec queue contracts"
+    },
+    {
+      "path": "Polaris/Customizations/Dashboard/BatteryRelay.swift",
+      "owner": "local",
+      "role": "native instrument host battery relay deduplication"
+    },
+    {
+      "path": "Polaris/Customizations/Projection/ProjectionRenderResources.swift",
+      "owner": "local",
+      "role": "transport-independent Core Image resources and bounded Core Video buffer pools"
+    },
+    {
+      "path": "Polaris/Customizations/Projection/BMSOverlayBurnIn.swift",
+      "owner": "local",
+      "role": "HUD refresh, bitmap identity and host telemetry adapter"
+    },
+    {
+      "path": "Polaris/Customizations/Projection/OverlayPlacementCache.swift",
+      "owner": "local",
+      "role": "transport-independent immutable overlay placement cache"
+    },
+    {
+      "path": "Polaris/Customizations/Device/HuangjinDiscovery.swift",
+      "owner": "local",
+      "role": "independent Golden lithium discovery and GATT compatibility policy"
+    },
+    {
+      "path": "Polaris/Customizations/Device/HuangjinTelemetryAdapter.swift",
+      "owner": "local",
+      "role": "Golden lithium reading to host telemetry mapping"
+    },
+    {
+      "path": "Polaris/Customizations/Device/ControllerDeviceViews.swift",
+      "owner": "local",
+      "role": "controller card, scanner entry and native scanner presentation adapters"
+    },
+    {
+      "path": "Polaris/Customizations/Device/BatteryDeviceViews.swift",
+      "owner": "local",
+      "role": "shared protection board and meter native battery presentation and compatible scan entry"
+    },
+    {
+      "path": "Polaris/Customizations/Device/DeviceSheets.swift",
+      "owner": "local",
+      "role": "device scanner presentation, dismissal handoff and auxiliary sheet lifecycle"
+    },
+    {
+      "path": "Polaris/Customizations/Device/DeviceConnectionLifecycle.swift",
+      "owner": "local",
+      "role": "existing host device polling, reconnect, tab-exit and cache-clear lifecycle coordination"
+    },
+    {
+      "path": "Polaris/Customizations/Device/DeviceIconCatalog.swift",
+      "owner": "local",
+      "role": "shared SF Symbol identities for device list, scanner, controller and battery entries"
+    },
+    {
+      "path": "Polaris/Customizations/Device/DeviceIconViews.swift",
+      "owner": "local",
+      "role": "reviewed device card icon rendering, dashcam artwork and Bento accent selection"
+    },
+    {
+      "path": "Polaris/Customizations/Design/BentoMainTabBar.swift",
+      "owner": "local",
+      "role": "phone-only Liquid Glass tab bar rendering, accessibility and animation fallback"
+    },
+    {
+      "path": "Polaris/Customizations/Design/MainTabIconCatalog.swift",
+      "owner": "local",
+      "role": "stable SF Symbol identities for the four host navigation destinations"
+    },
+    {
+      "path": "Polaris/Customizations/Design/BentoPhoneTheme.swift",
+      "owner": "local",
+      "role": "phone-only Color Bento surfaces, spacing, typography and shadows with preserved host compatibility bridge"
+    },
+    {
+      "path": "Polaris/Customizations/Settings/SettingsCustomEntries.swift",
+      "owner": "local",
+      "role": "owner reward and native instrument diagnostic entry rows and sheet presentation"
+    },
+    {
+      "path": "Polaris/Customizations/Settings/AuthorRewardContent.swift",
+      "owner": "local",
+      "role": "owner-supplied WeChat-only voluntary support UI and missing-resource state"
+    },
+    {
+      "path": "Polaris/Customizations/Vehicle/VehicleActionControls.swift",
+      "owner": "local",
+      "role": "vehicle action control presentation while the host retains all vehicle command execution"
+    },
+    {
+      "path": "Polaris/Customizations/Vehicle/VehicleSettingsSectionHeader.swift",
+      "owner": "local",
+      "role": "vehicle settings group header presentation and semantic icon selection"
+    },
+    {
+      "path": "Polaris/Customizations/Device/ControllerDeviceDetail.swift",
+      "owner": "local",
+      "role": "controller overview using existing session, host metric cards and original configuration sheet"
+    },
+    {
+      "path": "Polaris/Customizations/Charging/ChargeRefreshCoordinator.swift",
+      "owner": "local",
+      "role": "single-flight selected-vehicle charging refresh coordination"
+    },
+    {
+      "path": "Polaris/Customizations/Charging/ChargeRefreshModifier.swift",
+      "owner": "local",
+      "role": "foreground charging refresh independent of tab lifetime"
+    },
+    {
+      "path": "Polaris/Customizations/Charging/ChargeActivitySync.swift",
+      "owner": "local",
+      "role": "ActivityKit synchronization and stale-data policy"
+    },
+    {
+      "path": "Polaris/Customizations/Charging/ChargeBatteryFusion.swift",
+      "owner": "local",
+      "role": "fresh cloud battery source precedence and charging activity eligibility"
+    },
+    {
+      "path": "Polaris/Customizations/Design/AppleProPalette.swift",
+      "owner": "local",
+      "role": "single Apple Pro colour source, platform independent"
+    },
+    {
+      "path": "Polaris/Customizations/Design/AppleProColors.swift",
+      "owner": "local",
+      "role": "adaptive phone and widget colours and readable button foregrounds"
+    },
+    {
+      "path": "Polaris/Customizations/Design/AppleProSurfaces.swift",
+      "owner": "local",
+      "role": "shared solid card surface styling"
+    },
+    {
+      "path": "Polaris/Customizations/Design/AppleProPageLayout.swift",
+      "owner": "local",
+      "role": "Apple Pro page hierarchy, accessible header actions and native settings group layout"
+    },
+    {
+      "path": "Polaris/Customizations/Settings/AppleProSettingsRows.swift",
+      "owner": "local",
+      "role": "shared Apple Pro settings rows and presentation-only link controls"
+    },
+    {
+      "path": "Polaris/Customizations/Device/AppleProDeviceDetailLayout.swift",
+      "owner": "local",
+      "role": "shared device detail spacing and section hierarchy; no protocol, store or action ownership"
+    },
+    {
+      "path": "Polaris/Customizations/Design/AppleProSelectionStyle.swift",
+      "owner": "local",
+      "role": "Apple Pro reusable selection filters and accessible touch target"
+    },
+    {
+      "path": "Polaris/Customizations/Vehicle/AppleProBatteryStyle.swift",
+      "owner": "local",
+      "role": "battery hero and progress semantic visual style only"
+    }
+  ]
+}

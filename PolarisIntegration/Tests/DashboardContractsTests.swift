@@ -1,0 +1,188 @@
+import Foundation
+
+@main
+struct DashboardContractsTests {
+    static func main() {
+        let now = Date(timeIntervalSince1970: 100)
+        func sample(_ source: DashboardBatterySample.Source, _ age: Double,
+                    _ soc: Double? = 50) -> DashboardBatterySample {
+            .validated(source: source, observedAt: now.addingTimeInterval(-age),
+                       soc: soc, voltage: 72, current: -12, power: -864)
+        }
+        let connection = UUID(), replacement = UUID()
+        precondition(DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: replacement, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: nil, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: nil, connected: nil, observedAt: now, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: nil, now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now.addingTimeInterval(1), now: now))
+        precondition(DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now.addingTimeInterval(-8), now: now))
+        precondition(!DashboardBatterySessionFreshness.accepts(attached: connection, connected: connection, observedAt: now.addingTimeInterval(-8.001), now: now))
+        let old = sample(.bms, 9)
+        let fresh = sample(.bms, 1)
+        let zx = sample(.zx, 2)
+        let dl = sample(.dl, 0)
+        precondition(DashboardBatterySelection.select(bms: fresh, meters: [zx, dl], now: now) == fresh)
+        precondition(DashboardBatterySelection.select(bms: old, meters: [zx, dl], now: now) == dl)
+        // Native instrument and CarPlay use the same three-second host projection window.
+        precondition(DashboardBatterySelection.select(bms: sample(.bms, 3), meters: [dl], now: now, maxAge: 3)?.source == .bms)
+        precondition(DashboardBatterySelection.select(bms: sample(.bms, 3.001), meters: [zx, dl], now: now, maxAge: 3) == dl)
+        precondition(DashboardBatterySelection.select(bms: nil, meters: [sample(.zx, 4)], now: now, maxAge: 3) == nil)
+        precondition(DashboardBatterySelection.select(bms: old, meters: [sample(.zx, 9)], now: now) == nil)
+        precondition(DashboardBatterySelection.select(bms: sample(.bms, -1), meters: [], now: now) == nil)
+        // Single-pass selection must retain timestamp and deterministic source tie-break.
+        let tiedZX = sample(.zx, 0)
+        precondition(DashboardBatterySelection.select(bms: nil, meters: [tiedZX, dl], now: now) == dl)
+        precondition(DashboardBatterySelection.select(bms: nil, meters: [dl, tiedZX], now: now) == dl)
+        precondition(DashboardBatterySelection.select(bms: fresh, meters: [dl, tiedZX], now: now, maxAge: 3) == fresh)
+        var relay = DashboardBatteryRelay()
+        precondition(relay.shouldRelay(nil))
+        precondition(!relay.shouldRelay(nil))
+        precondition(relay.shouldRelay(fresh))
+        precondition(!relay.shouldRelay(fresh))
+        precondition(relay.shouldRelay(sample(.bms, 0)))
+        precondition(!relay.shouldRelay(sample(.bms, 0)))
+        precondition(relay.shouldRelay(dl))
+        precondition(relay.shouldRelay(nil))
+        precondition(!relay.shouldRelay(nil))
+        relay.reset()
+        precondition(relay.shouldRelay(nil))
+        precondition(relay.shouldRelay(fresh))
+        relay.reset()
+        precondition(relay.shouldRelay(fresh))
+        let invalid = DashboardBatterySample.validated(source: .zx, observedAt: now, soc: 101,
+                                                       voltage: 0, current: .nan, power: nil)
+        precondition(!invalid.hasAnyValue)
+        precondition(sample(.dl, 0, 0).socPercent == 0)
+        precondition(DashboardBatterySelection.select(bms: nil, meters: [invalid], now: now) == nil)
+        func pack(_ flow: DashboardBatterySample.Flow, current: Double = -12, power: Double = -864,
+                  age: Double = 0) -> DashboardBatterySample {
+            .validated(source: .zx, observedAt: now.addingTimeInterval(-age), soc: 50,
+                       voltage: 72, current: current, power: power, flow: flow)
+        }
+        precondition(pack(.discharging).normalizedPackPower(at: now) == 864)
+        precondition(pack(.charging, current: 12, power: 864).normalizedPackPower(at: now) == -864)
+        precondition(pack(.unknown).normalizedPackPower(at: now) == nil)
+        precondition(pack(.discharging, power: -100).normalizedPackPower(at: now) == nil)
+        precondition(pack(.discharging, power: 864).normalizedPackPower(at: now) == nil)
+        precondition(pack(.discharging, age: 4).normalizedPackPower(at: now) == nil)
+        precondition(pack(.idle, current: 0, power: 0).normalizedPackPower(at: now) == 0)
+        precondition(pack(.idle).normalizedPackPower(at: now) == nil)
+        func hud(connected: Bool = true, status: String = "电池", accent: String = "secondary",
+                 showsSOC: Bool = true, soc: Int? = 50, metrics: String? = "72.0V · 12.0A",
+                 controller: String? = nil, footer: String? = nil) -> DashboardOverlayContentIdentity {
+            DashboardOverlayContentIdentity(connected: connected, status: status, accent: accent,
+                showsSOC: showsSOC, soc: soc, metrics: metrics, controller: controller, footer: footer)
+        }
+        precondition(hud() == hud())
+        precondition(hud() != hud(metrics: "72.1V · 12.0A"))
+        precondition(hud() != hud(connected: false, status: "未连接"))
+        precondition(hud() != hud(accent: "充电中"))
+        precondition(hud() != hud(soc: nil))
+        precondition(hud(soc: nil) != hud(showsSOC: false, soc: nil))
+        precondition(hud() != hud(controller: "控制器 0.0 km/h"))
+        precondition(hud() != hud(footer: "24串 · 30°"))
+        precondition(hud(metrics: nil) != hud(metrics: ""))
+        let overlayRevision = UUID()
+        func jpeg(_ frame: Int = 1, overlay: UUID? = nil, quality: Double = 0.6)
+            -> DashboardPreviewJPEGIdentity {
+            DashboardPreviewJPEGIdentity(frame: frame, overlayRevision: overlay, quality: quality)
+        }
+        precondition(jpeg() == jpeg())
+        precondition(jpeg() != jpeg(2))
+        precondition(jpeg() != jpeg(overlay: overlayRevision))
+        precondition(jpeg(overlay: overlayRevision) == jpeg(overlay: overlayRevision))
+        precondition(jpeg(overlay: overlayRevision) != jpeg(overlay: UUID()))
+        precondition(jpeg(overlay: overlayRevision) != jpeg())
+        precondition(jpeg() != jpeg(quality: 0.8))
+        var encodeTickets = DashboardEncodeTickets()
+        let oldTicket = encodeTickets.begin()
+        precondition(oldTicket != 0 && encodeTickets.accepts(oldTicket))
+        encodeTickets.cancel()
+        precondition(!encodeTickets.accepts(oldTicket))
+        let newTicket = encodeTickets.begin()
+        precondition(newTicket != oldTicket && encodeTickets.accepts(newTicket))
+        precondition(!encodeTickets.accepts(oldTicket))
+        encodeTickets.cancel()
+        precondition(!encodeTickets.accepts(newTicket))
+        var decodeBacklog = DashboardDecodeBacklog(limit: 2)
+        let retired = decodeBacklog.admit(isKeyframe: { false })!
+        precondition(decodeBacklog.admit(isKeyframe: { false }) == retired)
+        precondition(decodeBacklog.admit(isKeyframe: { true }) == nil)
+        precondition(decodeBacklog.pending == 2 && decodeBacklog.needsKeyframe)
+        decodeBacklog.finish()
+        precondition(decodeBacklog.admit(isKeyframe: { false }) == nil)
+        precondition(decodeBacklog.admit(isKeyframe: { true }) == retired)
+        decodeBacklog.reset()
+        precondition(!decodeBacklog.accepts(retired) && decodeBacklog.pending == 2)
+        precondition(decodeBacklog.admit(isKeyframe: { true }) == nil)
+        decodeBacklog.finish()
+        decodeBacklog.finish()
+        precondition(decodeBacklog.pending == 0)
+        let current = decodeBacklog.admit(isKeyframe: { true })!
+        precondition(current != retired && decodeBacklog.accepts(current))
+        decodeBacklog.finish()
+        precondition(decodeBacklog.pending == 0)
+        let canvas = CGSize(width: 1000, height: 500)
+        let imageSize = CGSize(width: 400, height: 200)
+        func position(_ corner: PolarisOverlayCorner, _ point: CGPoint? = nil) -> PolarisOverlayPlacement {
+            PolarisOverlayPlacement.resolve(imageSize: imageSize, canvasSize: canvas,
+                corner: corner, widthRatio: 0.2, marginRatio: 0.05, point: point)
+        }
+        func matchesOrigin(_ placement: PolarisOverlayPlacement, _ x: CGFloat, _ y: CGFloat) -> Bool {
+            placement.origin.x == x && placement.origin.y == y
+        }
+        precondition(position(.topLeading).scale == 0.5)
+        precondition(matchesOrigin(position(.topLeading), 50, 375))
+        precondition(matchesOrigin(position(.topTrailing), 750, 375))
+        precondition(matchesOrigin(position(.bottomLeading), 50, 25))
+        precondition(matchesOrigin(position(.bottomTrailing), 750, 25))
+        precondition(matchesOrigin(position(.topLeading, CGPoint(x: 0.5, y: 0.5)), 400, 200))
+        precondition(matchesOrigin(position(.topLeading, CGPoint(x: 0, y: 0)), 4, 4))
+        precondition(matchesOrigin(position(.bottomTrailing, CGPoint(x: 1, y: 1)), 796, 396))
+        precondition(position(.topLeading, CGPoint(x: 0, y: 0)) == position(.bottomTrailing, CGPoint(x: 0, y: 0)))
+        let gate = ProjectionSessionGate()
+        guard let first = gate.acquire(.carPlay) else { fatalError("first lease denied") }
+        precondition(gate.acquire(.nativeDashboard) == nil)
+        precondition(gate.acquire(.carPlay) == nil)
+        precondition(gate.release(first))
+        guard let second = gate.acquire(.nativeDashboard) else { fatalError("second lease denied") }
+        precondition(!gate.release(first))
+        precondition(gate.owner == .nativeDashboard)
+        precondition(gate.release(second))
+        precondition(gate.owner == nil)
+        let diagnostic = gate.acquire(.controllerDiagnostic)!
+        precondition(gate.acquire(.carPlay) == nil && gate.acquire(.nativeDashboard) == nil)
+        precondition(!gate.release(first))
+        precondition(gate.release(diagnostic) && gate.owner == nil)
+        let ownership = InstrumentPeripheralOwnership()
+        let a = UUID(), b = UUID(), device = UUID(), otherDevice = UUID()
+        precondition(ownership.acquire(device, owner: a))
+        precondition(!ownership.acquire(device, owner: a))
+        precondition(!ownership.acquire(device, owner: b))
+        precondition(ownership.acquire(otherDevice, owner: b))
+        ownership.release(device, owner: b)
+        precondition(!ownership.acquire(device, owner: b))
+        ownership.releaseAll(owner: b)
+        precondition(!ownership.acquire(device, owner: b))
+        precondition(ownership.acquire(otherDevice, owner: a))
+        ownership.release(device, owner: a)
+        precondition(ownership.acquire(device, owner: b))
+        ownership.release(device, owner: a)
+        precondition(!ownership.acquire(device, owner: a))
+        ownership.releaseAll(owner: b)
+        precondition(ownership.acquire(device, owner: a))
+        let batteryGate = InstrumentPeripheralOwnership()
+        let battery1 = UUID(), battery2 = UUID(), motor = UUID()
+        precondition(batteryGate.acquire(battery1, owner: a, battery: true))
+        precondition(!batteryGate.acquire(battery2, owner: b, battery: true))
+        precondition(batteryGate.acquire(motor, owner: b))
+        batteryGate.release(battery1, owner: b)
+        precondition(!batteryGate.acquire(battery2, owner: b, battery: true))
+        batteryGate.release(battery1, owner: a)
+        precondition(batteryGate.acquire(battery2, owner: b, battery: true))
+        batteryGate.releaseAll(owner: b)
+        precondition(batteryGate.acquire(battery1, owner: a, battery: true))
+        print("Dashboard battery selection, projection lease and peripheral ownership tests passed")
+    }
+}

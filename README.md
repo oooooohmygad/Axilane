@@ -65,7 +65,7 @@ POLARIS 把散落在多个应用里的电动车信息收拢到一处。打开它
 
 ## 开始使用
 
-1. 从 [Releases](https://github.com/oooooohmygad/Axilane/releases) 下载最新安装包
+1. 从 [Releases](https://github.com/oooooohmygad/Polaris/releases) 下载最新安装包
 2. 按提示完成安装
 3. 登录并绑定你的极核车辆
 4. 骑一段，然后在「骑行记录」里回看它

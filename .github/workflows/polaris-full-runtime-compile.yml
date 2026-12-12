@@ -1,0 +1,35 @@
+name: Polaris full upstream runtime compile
+on:
+  pull_request:
+    paths:
+      - 'Polaris/**'
+      - 'PolarisWidget/**'
+      - 'project.yml'
+      - 'Sync/upstreams.json'
+      - 'DISCLAIMER.md'
+      - 'branding/**'
+      - '.github/workflows/polaris-mfi-secret-preflight.yml'
+      - 'PolarisIntegration/**'
+      - '.github/workflows/polaris-full-runtime-compile.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: polaris-full-runtime-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  compile:
+    runs-on: macos-15
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select Xcode
+        run: |
+          NEWEST="$(ls -d /Applications/Xcode*.app | sort -V | tail -1)"
+          sudo xcode-select -s "$NEWEST/Contents/Developer"
+          xcodebuild -version
+      - run: brew install xcodegen
+      - name: Validate complete integrated app using the canonical local/CI path
+        run: bash PolarisIntegration/validate_full_runtime.sh --acknowledge-private-evaluation

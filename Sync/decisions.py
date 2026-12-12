@@ -49,7 +49,7 @@ class Decisions:
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--db", type=Path, default=Path.home()/".axilane"/"observations.sqlite3")
+    p.add_argument("--db", type=Path, default=Path.home()/".polaris"/"observations.sqlite3")
     sub = p.add_subparsers(dest="command",required=True)
     for name in ("record","history"):
         q = sub.add_parser(name)
