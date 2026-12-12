@@ -30,9 +30,9 @@
     "ninebot": {
       "source_repo": "zyfzsi/NinebotDash",
       "source_branch": "main",
-      "source_baseline": "1387babacab52655fd154430186ae32234e2338f",
+      "source_baseline": "097a272dff87329dfd3f5669a5c93a4ef527a0ee",
       "release_repo": "zyfzsi/NinebotDash",
-      "release_baseline_id": 471015289,
+      "release_baseline_id": 478077286,
       "sync_enabled": true
     }
   },
@@ -330,14 +330,14 @@
       "tag": "v1.0.40",
       "name": "Polaris v1.0.40",
       "ipa": "Polaris-1.0.40.ipa",
-      "state": "Rebranded to POLARIS with Kinetic P automotive emblem, Aurora Blue palette, EV startup animation and lossless storage key migration",
+      "state": "Rebranded to POLARIS with Kinetic P emblem, EV startup animation, Aurora Blue palette and NinebotDash v1.7.1 upstream sync",
       "build_metadata": "<!-- Polaris build metadata\nbuild: 410\nSHA256: <64 hex>\nsize: <bytes>\n-->",
       "changes": [
-        "品牌全面升级为 POLARIS：采用 03 极速折刃 P 车标级图标（1024px 渐变蓝图标 + 透明立体 BrandMark）。",
-        "全新 5 阶段车机级开机启动动画：斜刃点火 → 双刃激光勾勒 → 钛刃合铸显影 → 45° 棱脊扫光 → 宽字距 POLARIS 揭幕。",
-        "全套主题切为极光渐变蓝（深海曜黑 #060D18 + 极光冰蓝 #5CC8FF / 极昼蓝白 #0B61B8），28 组深浅对比度均 ≥ 5.57:1。",
-        "本地偏好存储键由 polaris.* 自动无损迁移至 polaris.*，旧骑行/仪表/续航学习数据不丢失。",
-        "内部 Bundle ID / App Group / Keychain 组与 MFi 打包规则保持不变，支持覆盖升级。"
+        "品牌全面升级为 POLARIS（仓库与工程同步更名为 Polaris）：03 极速折刃 P 车标级图标、5 阶段车机级开机扫光动画与极光渐变蓝主题。",
+        "同步上游 NinebotDash 至 v1.7.1 (Build 34 / 097a272d)：新增雁鑫（VIT MCU）只读蓝牙控制器支持与极核仪表记忆自动重连。",
+        "同步上游仪表增强：4.3 寸 TFT 投屏字体颜色切换、0% 壁纸暗度可读性提示、25 km/h 速度刻度限显与社区主题遥测修复。",
+        "修复上游 VCU 0x03 误判上电及投屏期间重新上电自动拉起 TFT 问题，补充 BLE 续航模式切换。",
+        "启用独立 Bundle ID（com.hanlin.polaris）与 App Group（group.com.hanlin.polaris），内置 MFi 打包规则保持不变。"
       ]
     }
   },
