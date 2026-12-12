@@ -18,6 +18,7 @@ struct BatterySheet: View {
     @State private var refreshing = false
     @State private var fetchedAt: Date?
     @State private var todayKm: Double?
+    @ObservedObject private var rangeLearning = RangeLearningService.shared
 
     var body: some View {
         SheetShell(
@@ -134,11 +135,33 @@ struct BatterySheet: View {
         return min(Int(km.rounded()), 300)
     }
 
-    /// hero 右列续航：云端优先，缺失回落本地估算
-    private var displayRange: (value: Int, estimated: Bool) {
-        if cloudRangeKm > 0 { return (cloudRangeKm, false) }
-        if let est = estimatedRangeKm { return (est, true) }
-        return (0, false)
+    private enum RangeKind { case learned, official, estimated, none }
+
+    private var learnedHomeRange: (value: Int, isLearned: Bool) {
+        rangeLearning.homeRange(
+            forVin: vehicle.vinNo,
+            socPercent: soc,
+            officialRangeKm: cloudRangeKm,
+            packNominalWh: RangeLearningService.inferredPackWh(from: battery)
+        )
+    }
+
+    /// hero 右列续航：自学习实测优先 → 官方表显 → 今日实测电耗估算兜底
+    private var displayRange: (value: Int, kind: RangeKind) {
+        if learnedHomeRange.isLearned, learnedHomeRange.value > 0 {
+            return (learnedHomeRange.value, .learned)
+        }
+        if cloudRangeKm > 0 { return (cloudRangeKm, .official) }
+        if let est = estimatedRangeKm { return (est, .estimated) }
+        return (0, .none)
+    }
+
+    private var rangeTitle: String {
+        switch displayRange.kind {
+        case .learned: return "剩余可骑 · 实测"
+        case .estimated: return "剩余可骑 · 估算"
+        case .official, .none: return "剩余可骑"
+        }
     }
 
     /// 充满时间两级兜底：云端文案 → chargeMinutes
@@ -213,7 +236,7 @@ struct BatterySheet: View {
                 }
                 Spacer(minLength: 12)
                 VStack(alignment: .trailing, spacing: 7) {
-                    Text(displayRange.estimated ? "剩余可骑 · 估算" : "剩余可骑")
+                    Text(rangeTitle)
                         .font(.system(size: 12.5, weight: .semibold))
                         .foregroundStyle(Theme.secondary)
                     HStack(alignment: .firstTextBaseline, spacing: 3) {
@@ -350,7 +373,24 @@ struct BatterySheet: View {
             }
             .padding(.top, 13)
 
-            if let consumption = todayConsumption {
+            if displayRange.kind == .learned {
+                HStack(spacing: 4) {
+                    Image(systemName: "gauge.medium")
+                        .font(.system(size: 10, weight: .semibold))
+                    if let whPerKm = rangeLearning.effectiveWhPerKm {
+                        Text("自学习电耗 \(String(format: "%.1f", whPerKm)) Wh/km")
+                    } else {
+                        Text("已学习 \(max(rangeLearning.sampleCount, 1)) km")
+                    }
+                    if cloudRangeKm > 0 {
+                        Text("· 官方表显 \(cloudRangeKm) km")
+                    }
+                }
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(Theme.tertiary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.top, 10)
+            } else if let consumption = todayConsumption {
                 HStack(spacing: 4) {
                     Image(systemName: "gauge.medium")
                         .font(.system(size: 10, weight: .semibold))
@@ -638,6 +678,11 @@ struct BatterySheet: View {
         async let batteryTask: Void = model.loadBattery(vin: vehicle.vinNo, quiet: quietLoad)
         async let rideTask: Void = loadTodayKm()
         _ = await (batteryTask, rideTask)
+        RangeLearningService.shared.ingestCloudBattery(
+            vin: vehicle.vinNo,
+            battery: battery,
+            todayKm: todayKm
+        )
         fetchedAt = Date()
         if manual { refreshing = false }
     }

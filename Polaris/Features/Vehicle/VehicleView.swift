@@ -32,6 +32,7 @@ struct VehicleView: View {
     /// 定位隐私遮挡：开启后首页地图/地址模糊隐藏（记忆在本地设置）
     @AppStorage("privacy.hideLocation") var hideLocation = false
     @StateObject private var signin = SigninStore()
+    @ObservedObject private var rangeLearning = RangeLearningService.shared
 
     @State var showMap = false
     @State private var showPicker = false
@@ -222,6 +223,15 @@ struct VehicleView: View {
             async let addr: Void = resolveAddressIfNeeded()
             async let inbox: Void = messages.refresh()
             _ = await (modelTask, photo, ride, battery, detail, tire, sign, addr, inbox)
+            RangeLearningService.shared.ingestCloudBattery(
+                vin: vin,
+                battery: model.liveBatteryOfSelected,
+                todayKm: rideExtra?.todayKm
+            )
+            if !RangeLearningService.shared.hasLearnedModel,
+               let recentTracks = await RideTrackService.tracks(vin: vin, days: 30, page: 1, pageSize: 20) {
+                RangeLearningService.shared.ingestCloudTracks(vin: vin, tracks: recentTracks)
+            }
             await signin.syncWidget(model: model, ride: rideExtra)
             model.markUpdated()
 
@@ -236,6 +246,11 @@ struct VehicleView: View {
                 if let current = model.selectedVehicle?.vinNo {
                     await loadRideSummary(vin: current)
                     await model.loadTire(vin: current)
+                    RangeLearningService.shared.ingestCloudBattery(
+                        vin: current,
+                        battery: model.liveBatteryOfSelected,
+                        todayKm: rideExtra?.todayKm
+                    )
                     await signin.syncWidget(model: model, ride: rideExtra)
                 }
             }
@@ -297,6 +312,11 @@ struct VehicleView: View {
                 await messages.refresh()
                 if let vin = model.selectedVehicle?.vinNo {
                     await loadRideSummary(vin: vin)
+                    RangeLearningService.shared.ingestCloudBattery(
+                        vin: vin,
+                        battery: model.liveBatteryOfSelected,
+                        todayKm: rideExtra?.todayKm
+                    )
                     await signin.syncWidget(model: model, ride: rideExtra)
                 }
             }
@@ -308,6 +328,13 @@ struct VehicleView: View {
     private func hero(_ vehicle: Vehicle, proxy: GeometryProxy) -> some View {
         let bar = ScreenMetrics.statusBarHeight
         let fullHeight = proxy.size.height + bar
+        let packWh = RangeLearningService.inferredPackWh(from: model.liveBatteryOfSelected)
+        let learnedHome = rangeLearning.homeRange(
+            forVin: vehicle.vinNo,
+            socPercent: vehicle.soc,
+            officialRangeKm: vehicle.rangeKm,
+            packNominalWh: packWh
+        )
 
         return HeroStage(
             vehicle: vehicle,
@@ -370,7 +397,8 @@ struct VehicleView: View {
             onInteract: { pinningHero = $0 },
             canSwitchVehicle: model.vehicles.count > 1,
             cameraReset: cameraReset,
-            showsTopRow: false
+            showsTopRow: false,
+            learnedRangeKm: learnedHome.isLearned ? learnedHome.value : nil
         )
     }
 
@@ -490,6 +518,11 @@ struct VehicleView: View {
         async let seat: Void = model.refreshSeat(vin: vin)
         _ = await (battery, detail, tire, seat)
         await loadRideSummary(vin: vin)
+        RangeLearningService.shared.ingestCloudBattery(
+            vin: vin,
+            battery: model.liveBatteryOfSelected,
+            todayKm: rideExtra?.todayKm
+        )
         await resolveAddressIfNeeded()
         await signin.syncWidget(model: model, ride: rideExtra)
         await messages.refresh()

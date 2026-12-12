@@ -54,3 +54,7 @@ swiftc -swift-version 5 Polaris/Branding/PolarisStorageMigration.swift PolarisIn
 # Reject invalid or truncated GLB downloads and prevent chase windows crossing ride breaks.
 swiftc -swift-version 5 Polaris/Features/Vehicle/GLBContainer.swift Polaris/Features/Ride/ReplayRouteWindow.swift Polaris/Features/Ride/ReplayProgressPrediction.swift PolarisIntegration/Tests/ReplayRenderingContractsTests.swift -o "$WORK/replay-rendering"
 "$WORK/replay-rendering"
+
+# Dual-track battery range self-learning (Wh/km priority, SOC fallback, soft weights, decay, legacy decode).
+swiftc -swift-version 5 Polaris/Core/Range/RangeLearner.swift PolarisIntegration/Tests/RangeLearnerTests.swift -o "$WORK/range-learner"
+"$WORK/range-learner"

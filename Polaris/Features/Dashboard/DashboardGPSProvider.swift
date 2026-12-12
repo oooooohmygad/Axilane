@@ -90,18 +90,37 @@ final class DashboardGPSProvider: NSObject, ObservableObject, CLLocationManagerD
 
     func locationManager(_ manager: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
         guard token != nil, let latest = locations.last else { return }
+        let now = Date()
         let value = DashboardGPSReading(observedAt: latest.timestamp,
             speedMetersPerSecond: latest.speed, horizontalAccuracy: latest.horizontalAccuracy,
             speedAccuracy: latest.speedAccuracy)
-        reading = value.speed(at: Date()) == nil ? nil : value
+        let speedKmh = value.speed(at: now)
+        reading = speedKmh == nil ? nil : value
         navigationFix = capturesNavigation && reading != nil ? DashboardNavigationFix(
             point: .init(latitude: latest.coordinate.latitude, longitude: latest.coordinate.longitude),
             reading: value, course: latest.courseAccuracy >= 0 && latest.courseAccuracy <= 45 ? latest.course : nil) : nil
         if let reading {
-            fusion.ingestGPS(reading, now: Date(), uptime: ProcessInfo.processInfo.systemUptime,
+            fusion.ingestGPS(reading, now: now, uptime: ProcessInfo.processInfo.systemUptime,
                              course: latest.course >= 0 ? latest.course : nil, courseAccuracy: latest.courseAccuracy)
         }
         if tracksTrip, let token { DashboardTripStore.shared.ingest(reading, token: token) }
+        if let speedKmh {
+            let battery = DashboardTelemetryAdapter.projectionBattery(now: now)
+            let packPower = battery?.normalizedPackPower(at: now)
+            let controllerPower = DashboardTelemetryAdapter.projectionController(now: now)?.powerW.flatMap { $0 > 0 ? $0 : nil }
+            let dischargeWatts = packPower ?? controllerPower
+            let isCharging = battery?.flow == .charging || (packPower ?? 0) < -10
+            let tripKm: Double? = tracksTrip ? DashboardTripStore.shared.statistics.distanceKm : nil
+            RangeLearningService.shared.ingestLiveFrame(
+                speedKmh: speedKmh,
+                socPercent: battery?.socPercent,
+                voltageV: battery?.voltageV,
+                dischargeWatts: dischargeWatts,
+                distanceKm: tripKm,
+                isCharging: isCharging,
+                now: now.timeIntervalSince1970
+            )
+        }
         status = reading == nil ? "GPS 速度暂不可用" : "手机 GPS 已就绪"
     }
 

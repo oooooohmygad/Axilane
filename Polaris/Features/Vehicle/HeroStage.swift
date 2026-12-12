@@ -74,6 +74,8 @@ struct HeroStage: View {
     /// 顶栏是否内置于主视觉。首页整页滚动后顶栏由外层固定渲染（不随页面滚走），
     /// 这里只留等高占位，保证电量区位置不变
     var showsTopRow: Bool = true
+    /// 自学习剩余续航（km）；有稳定样本时替代官方表显续航并附带「实测」标识
+    var learnedRangeKm: Int? = nil
 
     @State private var renderedGLB: URL?
     @State private var failedGLB: URL?
@@ -543,13 +545,29 @@ struct HeroStage: View {
                         .foregroundStyle(charging ? Theme.green.opacity(0.85) : secondaryText)
                         .padding(.trailing, 9)
 
-                    Text("\(vehicle.rangeKm)")
+                    let shownRange = learnedRangeKm ?? vehicle.rangeKm
+                    Text("\(shownRange)")
                         .font(.system(size: 15, weight: .semibold))
                         .foregroundStyle(primary)
                         .monospacedDigit()
                     Text("km")
                         .font(.system(size: 13, weight: .medium))
                         .foregroundStyle(secondaryText)
+                    if learnedRangeKm != nil {
+                        Text("实测")
+                            .font(.system(size: 9.5, weight: .semibold))
+                            .foregroundStyle(onDark ? Color.white.opacity(0.92) : AppleProColors.action)
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 1.5)
+                            .background(
+                                Capsule().fill(
+                                    onDark
+                                        ? Color.white.opacity(0.18)
+                                        : AppleProColors.action.opacity(0.12)
+                                )
+                            )
+                            .padding(.leading, 4)
+                    }
                 }
 
                 ChargingBar(
