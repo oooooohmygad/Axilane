@@ -37,12 +37,9 @@ def main():
     root = Path(sys.argv[1]).resolve(strict=True)
     ipa = root / expected["ipa"]
     checksum = root / "SHA256SUMS.txt"
-    license_file = root / "NinebotDash-LICENSE.txt"
-    notice_file = root / "NinebotDash-NOTICE.txt"
-    require(set(p.name for p in root.iterdir()) == {ipa.name, checksum.name, license_file.name, notice_file.name}, "unexpected release files")
+    require(set(p.name for p in root.iterdir()) == {ipa.name, checksum.name}, "unexpected release files")
     digest = verify(ipa, expected, allow_mfi=True, expected_mfi=True)
     require(checksum.read_text() == f"{digest}  {ipa.name}\n", "artifact checksum mismatch")
-    require(license_file.stat().st_size > 0 and notice_file.stat().st_size > 0, "missing attribution")
     repo = cfg["release_repository"]
     # Existing releases are immutable; rebuilds must use a new three-part version.
     existing = subprocess.run(["gh", "release", "view", tag, "--repo", repo, "--json", "isDraft,tagName,assets"], text=True, capture_output=True)
@@ -70,7 +67,7 @@ def main():
         f"### 来源与授权\n"
         f"本包由 {date} 构建。Polaris 是基于 NinebotDash 的非官方二次集成项目，并非 NinebotDash 官方发布版本。"
         f"原作者署名：Fancy（zyfzsi），项目地址 https://github.com/zyfzsi/NinebotDash 。"
-        f"上游许可证与 NOTICE 已随包附带。"
+        f"上游许可证与 NOTICE 详见原项目仓库。"
         f"对应源码：https://github.com/{repo}/tree/{sha} ；"
         f"锁定的上游版本：https://github.com/zyfzsi/NinebotDash/tree/{pin} 。"
         "第三方主题署名与素材使用限制同样适用。\n\n"
@@ -79,7 +76,7 @@ def main():
     )
     # gh creates the release after uploading assets; no clobber or force-tag behavior.
     subprocess.run(["gh", "release", "create", tag, str(ipa), str(checksum),
-                    str(license_file), str(notice_file), "--repo", repo,
+                    "--repo", repo,
                     "--target", sha, "--title", expected["name"], "--notes-file", str(notes)], check=True)
 
 if __name__ == "__main__":

@@ -154,8 +154,6 @@ jobs:
           printf '%s' "$AXILANE_MFI_LEAF_CER_B64" | base64 --decode > "$APP/leaf.cer"
           printf '%s' "$AXILANE_MFI_PRIVATE_X963_B64" | base64 --decode > "$APP/private.x963"
           python3 PolarisIntegration/validate_ipa_layout.py --app "$APP" --output-dir "$OUT" --allow-mfi --expected-mfi
-          cp "$RUNNER_TEMP/NinebotDash/LICENSE" "$OUT/NinebotDash-LICENSE.txt"
-          cp "$RUNNER_TEMP/NinebotDash/NOTICE" "$OUT/NinebotDash-NOTICE.txt"
       - name: Transfer verified unsigned release files
         if: github.ref == 'refs/heads/main' && vars.POLARIS_MFI_REMEDIATED == 'true' && vars.POLARIS_DISTRIBUTION_AUTHORIZED == 'true' && steps.mfi_pairing.outputs.validated == 'true'
         uses: actions/upload-artifact@v4
